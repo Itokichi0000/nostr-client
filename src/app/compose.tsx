@@ -1,6 +1,5 @@
 import { NDKKind, nip19, type NDKEvent } from "@nostr-dev-kit/ndk";
 import {
-  useFollows,
   useNDKSessionSigners,
   useProfileValue,
   useUserProfilesStore,
@@ -11,20 +10,17 @@ import {
   Keyboard,
   type LayoutChangeEvent,
   Platform,
-  Pressable,
   ScrollView,
   TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
 
-import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
-import { Kick, useRiseCount } from "@/components/Flair";
-import { Enter, MOTION, RowPress, Squish } from "@/components/motion";
+import { Enter } from "@/components/motion";
 import { DashedLine } from "@/components/DashedLine";
 import { DeliveryView } from "@/components/Delivery";
-import { Icon, type IconName } from "@/components/icons/Icon";
+import { Icon } from "@/components/icons/Icon";
 import { QuoteCard } from "@/components/note/NoteContent";
 import { NoteBody } from "@/components/note/NoteRow";
 import { openSheet } from "@/components/overlay/ActionSheet";
@@ -57,9 +53,8 @@ import { noteComposeTime } from "@/nostr/publishTimes";
 import { warmRemoteSigners } from "@/nostr/nip46";
 import { checkRelaysBeforeSending } from "@/nostr/relayHealth";
 // Zap を分ける（NIP-57 付録 G。Amethyst・お金）
-import { useZapSplit, ZapSplitChip, ZapSplitPanel } from "@/components/compose/ZapSplit";
-import { useHomeDigest } from "@/components/home/homeDigest";
-import { hashtagCandidates, hashtagQuery, rememberHashtags, tagsInEvents, useUsedHashtags } from "@/lib/hashtagHistory";
+import { useZapSplit, ZapSplitPanel } from "@/components/compose/ZapSplit";
+import { rememberHashtags } from "@/lib/hashtagHistory";
 import { usePrefs } from "@/lib/prefs";
 import { imetaTag, pickMedia, type UploadedMedia } from "@/lib/upload";
 import { numberThread, splitThread, THREAD_CHUNK } from "@/lib/thread";
@@ -75,14 +70,10 @@ import { POLL_KIND, pollTags } from "@/nostr/polls";
 import { scheduleNotes, useSchedule } from "@/nostr/schedule";
 import { ndk } from "@/nostr/ndk";
 import { SIGNER_LABEL, useAccount, useAccounts } from "@/nostr/account";
-import {
-  usePreloadProfiles,
-  type DirectoryEntry,
-} from "@/nostr/directory";
+import type { DirectoryEntry } from "@/nostr/directory";
 import { useNote } from "@/nostr/eventCache";
-import { useFollowedTags, useMyLists } from "@/nostr/lists";
+import { useMyLists } from "@/nostr/lists";
 import { AttachmentStrip, useAttachments, useWebFileDrop } from "@/components/compose/Attachments";
-import { Handle } from "@/components/Handle";
 import { ensureStampUrl, STAMPS } from "@/nostr/stamps";
 import { useTheme } from "@/theme/ThemeProvider";
 import { RewriteModeChoice } from "@/components/compose/RewriteMode";
@@ -91,7 +82,6 @@ import { canEditAsModification, publishEdit } from "@/nostr/edits";
 import { useDraftSyncWhileComposing } from "@/nostr/draftSync";
 // 落書き（docs/doodle.md）・写真として出す（NIP-68）
 import { DrawPad, type DrawTarget } from "@/components/draw/DrawPad";
-import { DrawPlayTools } from "@/components/compose/DrawPlayTools";
 import { doodleForSha } from "@/components/draw/doodleRegistry";
 import { cardBase } from "@/components/draw/noteCard";
 import { parseContent, readableRefs } from "@/lib/content";
@@ -102,217 +92,31 @@ import { personColor } from "@/theme/postLook";
 import { canPostAsPicture, PICTURE_KIND, pictureImages, pictureTags } from "@/nostr/mediaPosts";
 // Amethyst・細かい動き（書く）：返信の「通知が届く人」・@ の候補の並び・秘密鍵を書いたまま送らない・文字の大きさ・リンクのプレビュー
 import { ReplyAudienceRow } from "@/components/compose/ReplyAudience";
-import { rankedMentions, recentPeople } from "@/components/compose/mentionRank";
 import { ComposeLinkPreview, duplicatePollOptions } from "@/components/compose/ComposeExtras";
 import { rememberMentioned } from "@/lib/mentionHistory";
 import { stopIfSecret } from "@/lib/secretGuard";
 import { useTextScale } from "@/lib/uxPrefs";
 import { t, tc } from "@/i18n";
-
-/** 消えるまでの時間（NIP-40） */
-const EXPIRE_CHOICES: { label: string; sec: number }[] = [
-  { label: "1 時間", sec: 3600 }, // i18n-ignore（出すところで t() で訳す）
-  { label: "24 時間", sec: 86400 }, // i18n-ignore（出すところで t() で訳す）
-  { label: "7 日", sec: 7 * 86400 }, // i18n-ignore（出すところで t() で訳す）
-];
-
-/** 投票の締め切り */
-const POLL_ENDS: { label: string; sec: number | null }[] = [
-  { label: "1 日", sec: 86400 }, // i18n-ignore（出すところで t() で訳す）
-  { label: "3 日", sec: 3 * 86400 }, // i18n-ignore（出すところで t() で訳す）
-  { label: "7 日", sec: 7 * 86400 }, // i18n-ignore（出すところで t() で訳す）
-  { label: "なし", sec: null }, // i18n-ignore（出すところで t() で訳す）
-];
-
-/**
- * 入力の前後を比べて、変わったところの直後（＝カーソルの位置）を求める。
- * onSelectionChange は入力より遅れて届くことがあるので、こちらを基準にする
- */
-function cursorAfterEdit(prev: string, next: string): number {
-  const max = Math.min(prev.length, next.length);
-  let head = 0;
-  while (head < max && prev[head] === next[head]) head++;
-  let tail = 0;
-  while (
-    tail < max - head &&
-    prev[prev.length - 1 - tail] === next[next.length - 1 - tail]
-  )
-    tail++;
-  return next.length - tail;
-}
-
-/** カーソルの直前が「@名前」のときは、その名前（候補を出す） */
-function mentionQuery(text: string, cursor: number): string | null {
-  const m = text.slice(0, cursor).match(/(^|\s)@([^\s@]{0,30})$/);
-  return m ? m[2] : null;
-}
-
-/** 投稿の設定の札（予約・消える・閲覧注意・投票・ライブ配信）。名前つきで、決めたものは中身を出して色を付ける */
-function OptionChip({ icon, label, text, active, onPress }: { icon: IconName; label: string; text: string; active: boolean; onPress: () => void }) {
-  // 決めた（予約の時刻を選んだ・閲覧注意にした）瞬間に、札がぷにっと弾む
-  const turnedOn = useRiseCount(active);
-  return (
-    <Squish
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityHint={active ? text : undefined}
-      accessibilityState={{ selected: active }}
-      onPress={onPress}
-    >
-      <Kick fire={turnedOn} kind="nudge">
-        <View className={`h-[32px] flex-row items-center gap-[5px] rounded-full border px-[11px] ${active ? "border-accent bg-soft" : "border-line bg-panel"}`}>
-          <Icon name={icon} size={14} tone={active ? "accent" : "sub"} />
-          <Txt tone={active ? "accent" : "fg"} className="text-[12.5px] font-bold" numberOfLines={1}>
-            {text}
-          </Txt>
-          {active ? <Icon name="chevron-down" size={12} tone="accent" /> : null}
-        </View>
-      </Kick>
-    </Squish>
-  );
-}
-
-/**
- * 投稿画面の道具（写真・メンション・落書き・そのほか）。アイコンの下に短い名前を出す（何の道具かわかるように。2026-11-19 案B）。
- * 読み上げは label（長い名前）。badge は「そのほか」の中で決めてある数
- */
-function LabeledTool({ icon, label, short, active, badge, onPress }: { icon: IconName; label: string; short: string; active?: boolean; badge?: number; onPress: () => void }) {
-  return (
-    <Squish accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: !!active }} hitSlop={4} onPress={onPress} to={MOTION.pressIcon}>
-      <View className="items-center" style={{ minWidth: 48, gap: 1 }}>
-        <View>
-          <Icon name={icon} size={22} tone={active ? "accent" : "fg"} weight={2.1} />
-          {badge ? (
-            <View className="absolute -right-[7px] -top-[5px] h-[16px] min-w-[16px] items-center justify-center rounded-full bg-accent px-[3px]">
-              <Txt tone="panel" className="text-[10px] font-bold" maxFontSizeMultiplier={1}>
-                {badge}
-              </Txt>
-            </View>
-          ) : null}
-        </View>
-        <Txt tone={active ? "accent" : "sub"} className="text-[10.5px] font-bold" numberOfLines={1} maxFontSizeMultiplier={1.2}>
-          {short}
-        </Txt>
-      </View>
-    </Squish>
-  );
-}
-
-/** 「そのほか」の中の 1 行：アイコン・名前・ひとことの説明。決めたものは右に中身 */
-function OptionRow({ icon, label, title, hint, text, active, onPress }: { icon: IconName; label: string; title: string; hint: string; text: string; active: boolean; onPress: () => void }) {
-  return (
-    <RowPress accessibilityRole="button" accessibilityLabel={label} accessibilityHint={active ? text : hint} accessibilityState={{ selected: active }} onPress={onPress}>
-      <View className="flex-row items-center gap-[12px] px-[14px] py-[9px]">
-        <View className={`h-[34px] w-[34px] items-center justify-center rounded-[10px] ${active ? "bg-soft" : "bg-chip"}`}>
-          <Icon name={icon} size={18} tone={active ? "accent" : "fg"} />
-        </View>
-        <View className="flex-1" style={{ minWidth: 0 }}>
-          <Txt className="text-[14.5px] font-bold" numberOfLines={1}>
-            {title}
-          </Txt>
-          <Txt tone="sub" className="text-[11.5px]" numberOfLines={1}>
-            {hint}
-          </Txt>
-        </View>
-        {active ? (
-          <Txt tone="accent" className="max-w-[45%] text-[12.5px] font-bold" numberOfLines={1}>
-            {text}
-          </Txt>
-        ) : (
-          <Icon name="chevron-right" size={16} tone="sub" />
-        )}
-      </View>
-    </RowPress>
-  );
-}
-
-function Suggestion({
-  entry,
-  onPick,
-}: {
-  entry: DirectoryEntry;
-  onPick: (e: DirectoryEntry) => void;
-}) {
-  // 一覧の行の押し心地（押すとふわっと塗られる。motion.tsx の RowPress）
-  return (
-    <RowPress
-      accessibilityRole="button"
-      accessibilityLabel={t("{name} をメンション", { name: entry.name })}
-      onPress={() => onPick(entry)}
-      className="flex-row items-center gap-[8px] px-[12px] py-[8px]"
-    >
-      <Avatar pubkey={entry.pubkey} size={24} />
-      <Txt tone="accent" className="shrink text-[14px]" numberOfLines={1}>
-        {entry.name}
-      </Txt>
-      {entry.nip05 ? <Handle pubkey={entry.pubkey} nip05={entry.nip05} /> : null}
-    </RowPress>
-  );
-}
-
-/** 「#」の候補（押すとそのタグを入れる） */
-function TagSuggestions({ tags, onPick }: { tags: string[]; onPick: (tag: string) => void }) {
-  return (
-    <ScrollView
-      horizontal
-      keyboardShouldPersistTaps="always"
-      showsHorizontalScrollIndicator={false}
-      scrollsToTop={false}
-      style={{ flexGrow: 0, flexShrink: 0 }}
-      contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingVertical: 8 }}
-    >
-      {tags.map((tag) => (
-        <Squish key={tag} accessibilityRole="button" accessibilityLabel={t("#{tag} を入れる", { tag })} onPress={() => onPick(tag)}>
-          <View className="rounded-full bg-chip px-[12px] py-[6px]">
-            <Txt tone="accent" className="text-[14px] font-bold">
-              #{tag}
-            </Txt>
-          </View>
-        </Squish>
-      ))}
-    </ScrollView>
-  );
-}
+// 投稿画面の部品と、切り出した計算・hook（components/compose）
+import { cursorAfterEdit, EXPIRE_CHOICES, tagBelongs } from "@/components/compose/composeHelpers";
+import {
+  type ComposeOption,
+  LabeledTool,
+  MoreOptionsPanel,
+  OptionChip,
+  Suggestion,
+  TagSuggestions,
+  ThreadToggle,
+} from "@/components/compose/ComposeParts";
+import { AuthorRow, DraftShortcuts } from "@/components/compose/ComposeHeader";
+import { PollEditor } from "@/components/compose/PollEditor";
+import { useComposeSuggestions } from "@/components/compose/useComposeSuggestions";
+import { useDraftAutosave } from "@/components/compose/useDraftAutosave";
 
 /**
  * 投稿作成（新規・返信・引用）。@ に続けて名前を打つとフォロー中の人を候補に出す。
  * 書きかけの文は端末に保存しておき、閉じても次に開いたときに戻る
  */
-/** 連投で、このタグをこの投稿に付けるか（絵文字・画像はその本文にあるときだけ。閲覧注意などは全部に） */
-function tagBelongs(tag: string[], part: string): boolean {
-  if (tag[0] === "emoji") return part.includes(`:${tag[1]}:`);
-  if (tag[0] === "imeta") {
-    const url = tag.find((v) => v.startsWith("url "))?.slice(4);
-    return !url || part.includes(url);
-  }
-  return true;
-}
-
-/** 名簿（NDK のプロフィールの置き場）が変わった回数。on のあいだだけ数え、ms に 1 回までしか描き直さない */
-function useProfileTick(on: boolean, ms = 300): number {
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    if (!on) return;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const unsubscribe = useUserProfilesStore.subscribe((state, prev) => {
-      if (state.profiles === prev.profiles || timer) return;
-      timer = setTimeout(() => {
-        timer = null;
-        setTick((t) => t + 1);
-      }, ms);
-    });
-    return () => {
-      unsubscribe();
-      if (timer) clearTimeout(timer);
-    };
-  }, [on, ms]);
-  return tick;
-}
-
-/** 「@」「#」を打っていないときに渡す、いつも同じ空のもの（描き直しを呼ばない） */
-const NO_FOLLOWS: string[] = [];
-const NO_EVENTS: never[] = [];
-
 export default function ComposeScreen() {
   const { colors } = useTheme();
   const params = useLocalSearchParams<{
@@ -493,42 +297,7 @@ export default function ComposeScreen() {
     if (alive.current) goBack();
   };
 
-  const follows = useFollows();
-  const query = mentionQuery(text, cursor);
-  // フォローの人のプロフィールは「@」を打ちはじめてから読む（候補に名前を出すため）。前は開いただけで全員（数百人）を読み、
-  // 1 人ずつ署名を確かめていたので、iPhone では投稿画面を開いてから数秒、押しても反応が遅れていた
-  usePreloadProfiles(query !== null ? follows : NO_FOLLOWS);
-  // 名簿に名前が届いたら @ の候補を出し直す。@ を打っているあいだだけ、0.3 秒に 1 回まで
-  // （前は名前が届くたび（0.15 秒ごと）に、@ を打っていなくても投稿画面ごと描き直していた）
-  const profileTick = useProfileTick(query !== null);
-  // 「#」に続けて打つと、使ったタグ・フォローしているタグ・ホームで見かけるタグを候補に出す
-  const tagQuery = query === null ? hashtagQuery(text, cursor) : null;
-  const usedTags = useUsedHashtags((s) => s.tags);
-  const followedTags = useFollowedTags();
-  const tagging = tagQuery !== null;
-  // ホームで見かけるタグは「#」を打っているあいだだけ見る（前はホームに新着が届くたびに、投稿画面ごと描き直していた）
-  const digest = useHomeDigest((s) => (tagging ? s.events : NO_EVENTS));
-  const seenTags = useMemo(() => (tagging ? tagsInEvents(digest) : []), [tagging, digest]);
-  const tagSuggestions = useMemo(
-    () => (tagQuery === null ? [] : hashtagCandidates(tagQuery, [usedTags, followedTags, seenTags])),
-    [tagQuery, usedTags, followedTags, seenTags],
-  );
-  // @ の候補は、返信しているスレッドの人 → 最近やりとりした人 → フォローしている人 の順（components/compose/mentionRank.ts）
-  const threadPeople = useMemo(() => {
-    const parent = replyTo ?? quoted;
-    if (!parent) return [];
-    const people = [parent.pubkey, ...parent.tags.filter((t) => t[0] === "p" && /^[0-9a-f]{64}$/.test(t[1] ?? "")).map((t) => t[1])];
-    return [...new Set(people)].filter((p) => p !== me).slice(0, 50);
-  }, [replyTo, quoted, me]);
-  usePreloadProfiles(threadPeople);
-  const [recent] = useState(() => recentPeople(me));
-  usePreloadProfiles(recent);
-  const suggestions = useMemo(
-    () => (query === null ? [] : rankedMentions(query, [threadPeople, recent], follows, 6)),
-    // 名簿が増えたら候補を出し直す
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [query, follows, profileTick, threadPeople, recent],
-  );
+  const { tagSuggestions, suggestions } = useComposeSuggestions({ text, cursor, replyTo, quoted, me });
 
   // 書きかけを保存（空になったら消す）。メンションの対応も一緒に残す
   const draftMeta = useMemo(
@@ -539,44 +308,16 @@ export default function ComposeScreen() {
     }),
     [params.reply, params.quote, params.community],
   );
-  const latestMedia = useRef(media);
-  // 下書きは投稿するアカウントのもの（アカウントを変えたら、変えた先のアカウントの下書きにする）
-  const draftOwner = authorPubkey ?? undefined;
-  const latestOwner = useRef(draftOwner);
-  useEffect(() => {
-    latestMedia.current = media;
-    latestOwner.current = draftOwner;
+  useDraftAutosave({
+    key,
+    text,
+    media,
+    owner: authorPubkey ?? undefined,
+    draftMeta,
+    sentRef: sent,
+    mentionsRef: mentions,
+    latestRef: latest,
   });
-  useEffect(() => {
-    latest.current = text;
-    const id = setTimeout(() => {
-      if (!sent.current)
-        saveDraft({
-          id: key,
-          owner: draftOwner,
-          text,
-          mentions: [...mentions.current],
-          media: latestMedia.current,
-          ...draftMeta,
-        });
-    }, 400);
-    return () => clearTimeout(id);
-  }, [text, key, draftMeta, media.length, draftOwner]);
-  // 閉じたときは待たずにすぐ保存する（閉じる直前に打った文も残す）
-  useEffect(() => {
-    const draftMentions = mentions.current;
-    return () => {
-      if (!sent.current)
-        saveDraft({
-          id: key,
-          owner: latestOwner.current,
-          text: latest.current,
-          mentions: [...draftMentions],
-          media: latestMedia.current,
-          ...draftMeta,
-        });
-    };
-  }, [key, draftMeta]);
 
   const pickTag = (tag: string) => {
     const before = text.slice(0, cursor).replace(/#[^\s#]{0,40}$/u, "");
@@ -1007,7 +748,7 @@ export default function ComposeScreen() {
     !pollReady;
   /** 投稿の設定（予約・消える・閲覧注意・投票・ライブ配信）。名前つきの札で、送るボタンのすぐ上に並べる */
   type OptionId = "schedule" | "expire" | "warning" | "poll" | "live" | "picture";
-  type Option = { id: OptionId; icon: IconName; label: string; text: string; active: boolean; title: string; hint: string };
+  type Option = ComposeOption<OptionId>;
   const plainPost = !isReply && !isQuote && !isCommunity && !isRewrite;
   // 写真として出せるのは、ふつうの投稿で、添付が画像だけのとき（投票・連投・動画は出せない）
   const canPicture = plainPost && canPostAsPicture(att.items);
@@ -1137,146 +878,24 @@ export default function ComposeScreen() {
             </View>
           ) : null}
           {pollOn && !delivery ? (
-            <View className="gap-[8px] border-t border-line bg-panel px-[12px] py-[10px]" onLayout={spot("poll")}>
-              <View className="flex-row items-center gap-[6px]">
-                <Icon name="poll" size={15} tone="accent" />
-                <Txt round className="flex-1 text-[13px]">
-                  {t("投票（本文が問いになります）")}
-                </Txt>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t("投票をやめる")}
-                  hitSlop={8}
-                  onPress={() => setPollOn(false)}
-                >
-                  <Icon name="close" size={16} tone="sub" />
-                </Pressable>
-              </View>
-              {pollOptions.map((o, i) => (
-                <View key={i} className="flex-row items-center gap-[6px]" onLayout={spot(`poll${i}`)}>
-                  <View className="flex-1">
-                    <TextField
-                      ref={(el) => {
-                        pollInputs.current[i] = el;
-                      }}
-                      onFocus={() => reveal("poll", `poll${i}`)}
-                      value={o}
-                      onChangeText={(v) =>
-                        setPollOptions((list) =>
-                          list.map((x, j) => (j === i ? v.slice(0, 80) : x)),
-                        )
-                      }
-                      placeholder={t("選択肢 {n}", { n: i + 1 })}
-                      accessibilityLabel={t("選択肢 {n}", { n: i + 1 })}
-                      // Enter（キーボードの「次へ」）で次の選択肢へ。最後の欄なら、1 つ足して移る（6 つまで）
-                      returnKeyType={i < pollOptions.length - 1 || pollOptions.length < 6 ? "next" : "done"}
-                      submitBehavior="submit"
-                      onSubmitEditing={() => {
-                        if (i < pollOptions.length - 1) return pollInputs.current[i + 1]?.focus();
-                        if (pollOptions.length >= 6 || !o.trim()) return pollInputs.current[i]?.blur();
-                        focusPollAfterAdd.current = i + 1;
-                        setPollOptions((l) => [...l, ""]);
-                      }}
-                    />
-                    {pollDupes.has(i) ? (
-                      <Txt tone="hot" className="px-[4px] pt-[2px] text-[11.5px]">
-                        {t("同じ選択肢がほかにもあります")}
-                      </Txt>
-                    ) : null}
-                  </View>
-                  {pollOptions.length > 2 ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={t("選択肢 {n} を消す", { n: i + 1 })}
-                      hitSlop={6}
-                      onPress={() =>
-                        setPollOptions((list) => list.filter((_, j) => j !== i))
-                      }
-                    >
-                      <Icon name="close" size={15} tone="sub" />
-                    </Pressable>
-                  ) : null}
-                </View>
-              ))}
-              <View className="flex-row flex-wrap items-center gap-[6px]">
-                {pollOptions.length < 6 ? (
-                  <Button
-                    label={t("選択肢を足す")}
-                    icon="plus"
-                    size="sm"
-                    variant="accent"
-                    onPress={() => setPollOptions((l) => [...l, ""])}
-                  />
-                ) : null}
-                <Button
-                  label={pollMultiple ? t("いくつでも選べる") : t("1 つだけ選ぶ")}
-                  size="sm"
-                  variant="outline"
-                  onPress={() => setPollMultiple((v) => !v)}
-                />
-              </View>
-              <View className="flex-row flex-wrap items-center gap-[6px]">
-                <Txt tone="sub" className="text-[12px]">
-                  {t("締め切り")}
-                </Txt>
-                {POLL_ENDS.map((c) => (
-                  <Button
-                    key={c.label}
-                    label={t(c.label)}
-                    size="sm"
-                    variant={pollEnds === c.sec ? "selected" : "outline"}
-                    onPress={() => setPollEnds(c.sec)}
-                  />
-                ))}
-              </View>
-              <Txt tone="sub" className="text-[11px] leading-[16px]">
-                {t("投票（NIP-88）に対応していないクライアントでは、投票として見えないことがあります")}
-              </Txt>
-            </View>
+            <PollEditor
+              spot={spot}
+              reveal={reveal}
+              pollOptions={pollOptions}
+              setPollOptions={setPollOptions}
+              pollInputs={pollInputs}
+              focusPollAfterAdd={focusPollAfterAdd}
+              pollDupes={pollDupes}
+              pollMultiple={pollMultiple}
+              setPollMultiple={setPollMultiple}
+              pollEnds={pollEnds}
+              setPollEnds={setPollEnds}
+              setPollOn={setPollOn}
+            />
           ) : null}
           {!delivery ? <ZapSplitPanel split={zapSplit} author={authorPubkey} /> : null}
           {!delivery && threadCount > 1 && !pollOn && !isCommunity ? (
-            <Pressable
-              accessibilityRole="switch"
-              accessibilityState={{ checked: threadOn }}
-              accessibilityLabel={t("連投にする（{n} つに分ける）", { n: threadCount })}
-              onPress={() => {
-                feedback.tap();
-                setThreadOn((v) => !v);
-              }}
-              className={`mx-[12px] mb-[8px] flex-row items-center gap-[10px] rounded-[16px] rounded-bl-[6px] px-[12px] py-[9px] ${threadOn ? "bg-soft" : "bg-chip"}`}
-              style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
-            >
-              <View className="flex-row items-end gap-[2px]">
-                {Array.from({ length: Math.min(threadCount, 5) }, (_, i) => (
-                  <View
-                    key={i}
-                    className={`w-[5px] rounded-full ${threadOn ? "bg-accent" : "bg-line"}`}
-                    style={{ height: 8 + i * 3 }}
-                  />
-                ))}
-              </View>
-              <View className="flex-1">
-                <Txt
-                  round
-                  className={`text-[13px] font-bold ${threadOn ? "text-accent" : ""}`}
-                >
-                  {threadOn
-                    ? t("{n} つの連投にします", { n: threadCount })
-                    : t("連投にする（{n} つに分ける）", { n: threadCount })}
-                </Txt>
-                <Txt tone="sub" className="text-[11.5px] leading-[16px]">
-                  {t("長い文を {chunk} 文字ほどで区切り、返信でつなげて上げます。番号（1/{n}）が付きます", { chunk: THREAD_CHUNK, n: threadCount })}
-                </Txt>
-              </View>
-              <View
-                className={`h-[22px] w-[38px] justify-center rounded-full px-[2px] ${threadOn ? "bg-accent" : "bg-line"}`}
-              >
-                <View
-                  className={`h-[18px] w-[18px] rounded-full bg-panel ${threadOn ? "self-end" : "self-start"}`}
-                />
-              </View>
-            </Pressable>
+            <ThreadToggle threadOn={threadOn} threadCount={threadCount} setThreadOn={setThreadOn} />
           ) : null}
           {!delivery && (text.trim() || att.items.length > 0) ? (
             <Txt
@@ -1317,37 +936,15 @@ export default function ComposeScreen() {
               ) : null}
               {/* 「そのほか」：投稿の設定を、説明つきの一覧で（札を横に並べると、はみ出して切れていた。2026-11-19 案B） */}
               {moreOpen ? (
-                <View className="pt-[4px]" accessibilityLabel={t("投稿の設定")}>
-                  <View className="flex-row items-center px-[14px] pb-[2px] pt-[6px]">
-                    <Txt className="flex-1 text-[14px] font-bold">{t("投稿のそのほか")}</Txt>
-                    <Pressable accessibilityRole="button" accessibilityLabel={t("閉じる")} hitSlop={8} onPress={() => setMoreOpen(false)}>
-                      <Icon name="chevron-down" size={20} tone="sub" />
-                    </Pressable>
-                  </View>
-                  {options.map((o) => (
-                    <OptionRow
-                      key={o.id}
-                      icon={o.icon}
-                      label={o.label}
-                      title={o.title}
-                      hint={o.hint}
-                      text={o.text}
-                      active={o.active}
-                      onPress={() => {
-                        setMoreOpen(false);
-                        runOption(o.id);
-                      }}
-                    />
-                  ))}
-                  <View className="flex-row flex-wrap px-[12px] pb-[4px] pt-[6px]" style={{ gap: 6 }}>
-                    <ZapSplitChip split={zapSplit} author={authorPubkey} />
-                    <DrawPlayTools place="row" att={att} owner={authorPubkey} Tool={OptionChip} />
-                    <DrawPlayTools place="chips" att={att} owner={authorPubkey} Tool={OptionChip} />
-                    {plays.chips.map((c) => (
-                      <OptionChip key={c.id} icon={c.icon} label={c.label} text={c.text} active={c.active} onPress={c.onPress} />
-                    ))}
-                  </View>
-                </View>
+                <MoreOptionsPanel
+                  options={options}
+                  setMoreOpen={setMoreOpen}
+                  runOption={runOption}
+                  zapSplit={zapSplit}
+                  authorPubkey={authorPubkey}
+                  att={att}
+                  playChips={plays.chips}
+                />
               ) : null}
               <View className="flex-row items-center gap-[2px] py-[8px] pl-[6px] pr-[10px]">
                 <LabeledTool icon="image-plus" label={t("画像・動画を添付")} short={t("写真")} active={uploading > 0} onPress={() => void attach()} />
@@ -1421,30 +1018,7 @@ export default function ComposeScreen() {
             {/* 広い画面では、入力欄と道具をまとめた 1 枚を真ん中に（横に広がりすぎない幅で） */}
             <View style={compactTools ? { flex: 1 } : { width: "100%", maxWidth: 760, alignSelf: "center", paddingBottom: 16 }}>
             {!text && !isReply && !isQuote && !isRewrite && !params.draft && (draftCount > 0 || scheduledCount > 0) ? (
-              <View className="mx-[12px] mt-[10px] flex-row flex-wrap gap-[8px]">
-                {draftCount > 0 ? (
-                  <Squish accessibilityRole="button" accessibilityLabel={t("下書き {n} 件を開く", { n: draftCount })} onPress={() => router.push("/drafts")} className="flex-1">
-                    <View className="flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[8px]">
-                      <Icon name="draft" size={15} tone="accent" />
-                      <Txt tone="accent" className="flex-1 text-[12.5px] font-bold" numberOfLines={1}>
-                        {t("下書き {n} 件", { n: draftCount })}
-                      </Txt>
-                      <Icon name="chevron-right" size={14} tone="accent" />
-                    </View>
-                  </Squish>
-                ) : null}
-                {scheduledCount > 0 ? (
-                  <Squish accessibilityRole="button" accessibilityLabel={t("予約 {n} 件を開く", { n: scheduledCount })} onPress={() => router.push("/scheduled")} className="flex-1">
-                    <View className="flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[8px]">
-                      <Icon name="clock" size={15} tone="accent" />
-                      <Txt tone="accent" className="flex-1 text-[12.5px] font-bold" numberOfLines={1}>
-                        {t("予約 {n} 件", { n: scheduledCount })}
-                      </Txt>
-                      <Icon name="chevron-right" size={14} tone="accent" />
-                    </View>
-                  </Squish>
-                ) : null}
-              </View>
+              <DraftShortcuts draftCount={draftCount} scheduledCount={scheduledCount} />
             ) : null}
             {isRewrite ? (
               // 編集として出す（kind 1010）／消して出し直す（components/compose/RewriteMode.tsx）
@@ -1479,55 +1053,15 @@ export default function ComposeScreen() {
                 <DashedLine />
               </>
             ) : null}
-            <Pressable
-              accessibilityRole={
-                signingAccounts.length > 1 ? "button" : undefined
-              }
-              accessibilityLabel={
-                signingAccounts.length > 1
-                  ? t("投稿するアカウントを選ぶ")
-                  : undefined
-              }
-              disabled={signingAccounts.length < 2 || busy}
-              onPress={chooseAuthor}
-              className="flex-row items-center gap-[10px] px-[16px] pt-[14px]"
-            >
-              {authorPubkey ? <Avatar pubkey={authorPubkey} size={40} /> : null}
-              <View className="flex-1">
-                <Txt className="text-[15px] font-bold" numberOfLines={1}>
-                  {authorPubkey ? displayName(myProfile, authorPubkey) : ""}
-                </Txt>
-                {/* ログインのしかた（「秘密鍵」など）は、アカウントを選べるときだけ出す。1 つだけのときに名前の下へ「秘密鍵」と出すと、
-                    秘密鍵を投稿するように読める */}
-                {other || signingAccounts.length > 1 ? (
-                  <Txt tone={other ? "accent" : "sub"} className="text-[12px]">
-                    {other ? t("ほかのアカウントで投稿") : t(SIGNER_LABEL[mode])}
-                  </Txt>
-                ) : null}
-              </View>
-              {signingAccounts.length > 1 ? (
-                // ほかのアカウントでも投稿できることを、アイコンを重ねた「切り替え」で見せる
-                <View className="flex-row items-center gap-[6px] rounded-full bg-chip py-[4px] pl-[4px] pr-[10px]">
-                  <View className="flex-row">
-                    {signingAccounts
-                      .filter((a) => a.pubkey !== authorPubkey)
-                      .slice(0, 2)
-                      .map((a, i) => (
-                        <View
-                          key={a.pubkey}
-                          style={{ marginLeft: i === 0 ? 0 : -8 }}
-                        >
-                          <Avatar pubkey={a.pubkey} size={22} border="line" />
-                        </View>
-                      ))}
-                  </View>
-                  <Txt tone="sub" className="text-[12px] font-bold">
-                    {t("切り替え")}
-                  </Txt>
-                  <Icon name="chevron-down" size={13} tone="sub" />
-                </View>
-              ) : null}
-            </Pressable>
+            <AuthorRow
+              signingAccounts={signingAccounts}
+              authorPubkey={authorPubkey}
+              myProfile={myProfile}
+              other={other}
+              mode={mode}
+              busy={busy}
+              chooseAuthor={chooseAuthor}
+            />
             {/* 本文：枠で囲まず、下の道具の段まで広げる（入力欄と送るボタンのあいだに空きを作らない。どこを押しても打てる） */}
             <View
               className="flex-row px-[16px] pb-[10px] pt-[10px]"
