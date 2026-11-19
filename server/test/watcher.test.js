@@ -219,3 +219,23 @@ test("順番待ちは 500 件まで、同時に処理するのは 2 件", async 
   assert.equal(watcher.queue.length, 500);
   assert.equal(watcher.dropped, 98);
 });
+
+test("グループチャット（Marmot）：登録したグループのメッセージ（kind 445）は、3 分に 1 回「新しいメッセージ」を知らせ、中身は出さない", async () => {
+  const H = "d".repeat(64);
+  const { watcher, sent, clock } = setup();
+  watcher.store.upsert(TOKEN, { pubkey: ME, relays: [], types: {}, groups: [{ h: H, relays: ["wss://group.example"] }] });
+  await watcher.refresh().catch(() => {});
+  watcher.stop();
+  assert.deepEqual([...watcher.relayGroups.get("wss://group.example/")], [H]);
+  const msg = (h = H) => ({ id: hex(++seq), kind: 445, pubkey: hex(9000 + seq), created_at: 1_700_000_000, content: "暗号文", tags: [["h", h]] });
+  await watcher.handle(msg());
+  await watcher.handle(msg());
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0], { type: "group", title: "グループチャットに新しいメッセージ", body: "内容はアプリを開くと表示されます", url: "/marmot" });
+  // 登録していないグループは知らせない
+  await watcher.handle(msg("f".repeat(64)));
+  assert.equal(sent.length, 1);
+  clock.t += 3 * 60 * 1000 + 1;
+  await watcher.handle(msg());
+  assert.equal(sent.length, 2);
+});

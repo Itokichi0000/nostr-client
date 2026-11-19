@@ -134,7 +134,7 @@ function sourceFiles() {
 }
 const FORBIDDEN = [
   { re: /new URL\(/, why: "iPhone・Android の URL は http(s) のホスト名しか読めず、正しくない URL でも例外を出さない。lib/urlParts.ts の parseUrl・resolveUrl を使う" },
-  { re: /AbortSignal\.(timeout|any|abort)\b|throwIfAborted/, why: "iPhone・Android の AbortSignal（abort-controller）にない。lib/safeFetch.ts の timeoutSignal を使う" },
+  { re: /AbortSignal\.(timeout|any|abort)\b|throwIfAborted/, why: "iPhone・Android の AbortSignal（abort-controller）にない。lib/safeFetch.ts の timeoutSignal を使う", except: ["src/nostr/marmot/nativeGlobals.ts"] },
   { re: /redirect:\s*"error"/, why: "iPhone・Android の fetch は redirect の指定を読まずに転送をたどる。lib/safeFetch.ts の fetchNoRedirect を使う", except: ["src/lib/safeFetch.ts"] },
 ];
 check("iPhone・Android で違う動きをするもの（new URL・AbortSignal.timeout・redirect）を src で使っていない", () => {
@@ -143,6 +143,39 @@ check("iPhone・Android で違う動きをするもの（new URL・AbortSignal.t
     for (const f of FORBIDDEN) if (!f.except?.includes(file) && f.re.test(code)) hits.push(`${file}：${f.why}`);
   assert.deepStrictEqual(hits, []);
 });
+
+// Marmot（marmot-ts）は写真の受け渡し・招待の配達で AbortSignal.timeout・any・throwIfAborted・reason を使う。
+// iPhone・Android の abort-controller にはないので、Marmot を使いはじめたときに足す（nativeGlobals.ts）
+const marmotGlobalsCheck = (async () => {
+  const name = "Marmot の準備：iPhone・Android の AbortSignal に timeout・any・throwIfAborted・reason を足し、ちゃんと止まる";
+  try {
+    const ts = require(nm + "typescript");
+    const file = path.join(repo, "src/nostr/marmot/nativeGlobals.ts");
+    const { outputText } = ts.transpileModule(fs.readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } });
+    const m = new Module(file);
+    m.filename = file;
+    m._compile(outputText, file);
+    const { AbortController: AC, AbortSignal: AS } = require(nm + "abort-controller");
+    const g = { AbortController: AC, AbortSignal: AS, URL, URLSearchParams, structuredClone };
+    const added = m.exports.installMarmotGlobals(g, { URL, URLSearchParams, structuredClone });
+    for (const n of ["AbortSignal.timeout", "AbortSignal.any", "AbortSignal.throwIfAborted", "AbortSignal.reason"]) assert.ok(added.includes(n), `${n} を足していない`);
+    const c = new AC();
+    const any = AS.any([c.signal, AS.timeout(10_000)]);
+    assert.equal(any.aborted, false);
+    any.throwIfAborted();
+    c.abort(new Error("やめた"));
+    assert.equal(any.aborted, true);
+    assert.throws(() => any.throwIfAborted(), /やめた/);
+    const tm = AS.timeout(5);
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(tm.aborted, true);
+    assert.equal(tm.reason?.name, "TimeoutError");
+    console.log(`○ ${name}`);
+  } catch (e) {
+    failed++;
+    console.log(`× ${name}\n  ${e.message}`);
+  }
+})();
 
 // 一覧の行に何十と並ぶ押す動き（沈む・塗る）を、iPhone・Android で Reanimated にしない（10-63 章）。
 // useAnimatedStyle は部品ごとに UI のスレッドへ見張り役を置くので、行が出るたびに重くなっていた
@@ -975,6 +1008,8 @@ check("Web 版の tseep：配っている途中で聞き手が外れても、止
   e.emit("x", 2);
   assert.deepStrictEqual(got, ["first", "second:1", "once:1", "second:2"]);
 });
+
+await marmotGlobalsCheck;
 
 if (failed) {
   console.log(`\n${failed} 件が失敗しました`);

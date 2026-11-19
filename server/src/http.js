@@ -1,5 +1,5 @@
 // アプリから通知用トークンを登録する API
-//   POST   /register  { token, pubkey, relays, types }   NIP-98（kind 27235）で pubkey の持ち主だと示す
+//   POST   /register  { token, pubkey, relays, types, marmotGroups? }   NIP-98（kind 27235）で pubkey の持ち主だと示す
 //   DELETE /register  { token }
 //   GET    /health
 //
@@ -19,6 +19,7 @@ import { isIP } from "node:net";
 import { NDKEvent } from "@nostr-dev-kit/ndk";
 
 import { idMatchesContent } from "./eventId.js";
+import { MAX_GROUP_RELAYS, MAX_GROUPS_PER_DEVICE } from "./store.js";
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const EXPO_TOKEN = /^Expo(nent)?PushToken\[[^\]]{1,200}\]$/;
@@ -321,10 +322,18 @@ export function createApi({
       const sameOwner = [...store.registrations.entries()].filter(([t, r]) => r.pubkey === body.pubkey && t !== body.token).length;
       if (sameOwner >= MAX_PER_PUBKEY) return reply(429, { error: "too many devices for this pubkey" });
       const shaped = Array.isArray(body.relays) ? body.relays.filter((r) => relayAllowed(r, allowLocalRelays)).slice(0, RELAYS_PER_DEVICE) : [];
-      const checked = await Promise.all(shaped.map(async (r) => (r.startsWith("ws://") || (await resolvesPublic(r, lookup)) ? r : null)));
-      const relays = capRelays(body.token, checked.filter(Boolean), body.pubkey);
+      // グループチャット（Marmot）：グループの番号（h タグ）とリレー。リレーは見張るリレーと同じ上限・確かめを通す
+      const rawGroups = Array.isArray(body.marmotGroups) ? body.marmotGroups.slice(0, MAX_GROUPS_PER_DEVICE) : [];
+      const groupShapes = rawGroups
+        .filter((g) => g && typeof g === "object" && typeof g.h === "string" && HEX64.test(g.h) && Array.isArray(g.relays))
+        .map((g) => ({ h: g.h, relays: g.relays.filter((r) => relayAllowed(r, allowLocalRelays)).slice(0, MAX_GROUP_RELAYS) }));
+      const wanted = [...new Set([...shaped, ...groupShapes.flatMap((g) => g.relays)])];
+      const checked = await Promise.all(wanted.map(async (r) => (r.startsWith("ws://") || (await resolvesPublic(r, lookup)) ? r : null)));
+      const accepted = capRelays(body.token, checked.filter(Boolean), body.pubkey);
+      const relays = accepted.filter((r) => shaped.includes(r));
+      const groups = groupShapes.map((g) => ({ h: g.h, relays: g.relays.filter((r) => accepted.includes(r)) })).filter((g) => g.relays.length > 0);
       const types = body.types && typeof body.types === "object" && !Array.isArray(body.types) ? body.types : {};
-      if (store.upsert(body.token, { pubkey: body.pubkey, relays, types })) onChange();
+      if (store.upsert(body.token, { pubkey: body.pubkey, relays, types, groups })) onChange();
       return reply(200, { ok: true });
     }
     return reply(405, { error: "method not allowed" });

@@ -2,7 +2,11 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-export const TYPES = ["reaction", "reply", "mention", "repost", "zap", "dm"];
+export const TYPES = ["reaction", "reply", "mention", "repost", "zap", "dm", "group"];
+/** 1 台が見張らせられるグループチャット（Marmot）の数・1 つのグループのリレーの数 */
+export const MAX_GROUPS_PER_DEVICE = 30;
+export const MAX_GROUP_RELAYS = 4;
+const HEX64 = /^[0-9a-f]{64}$/;
 const SEEN_MAX = 5000;
 // 続けて変わっても、書くのは 0.5 秒まとめて 1 回（終了時は flush() で書き切る）
 const SAVE_DELAY_MS = 500;
@@ -66,11 +70,12 @@ export class Store {
   }
 
   /** 登録する。見張る相手・リレーが前と変わったら true（変わらなければ購読し直さなくてよい） */
-  upsert(token, { pubkey, relays, types }) {
+  upsert(token, { pubkey, relays, types, groups = [] }) {
     const clean = Object.fromEntries(TYPES.map((t) => [t, types?.[t] !== false]));
     const prev = this.registrations.get(token);
-    const changed = !prev || prev.pubkey !== pubkey || prev.relays.join(",") !== relays.join(",");
-    this.registrations.set(token, { pubkey, relays, types: clean, updatedAt: Date.now() });
+    const groupKey = (list) => (list ?? []).map((g) => `${g.h}@${g.relays.join("|")}`).join(",");
+    const changed = !prev || prev.pubkey !== pubkey || prev.relays.join(",") !== relays.join(",") || groupKey(prev.groups) !== groupKey(groups);
+    this.registrations.set(token, { pubkey, relays, types: clean, groups, updatedAt: Date.now() });
     this.#save();
     return changed;
   }
@@ -101,6 +106,24 @@ export class Store {
       const relays = map.get(reg.pubkey) ?? new Set();
       reg.relays.forEach((r) => relays.add(r));
       map.set(reg.pubkey, relays);
+    }
+    return map;
+  }
+
+  /**
+   * 見張るグループチャット（Marmot）：h タグ → 知らせる公開鍵とリレー。
+   * サーバーが知るのは、リレーに公開されているグループの番号だけ（名前・中身・ほかの参加者は知らない）
+   */
+  groupWatch() {
+    const map = new Map();
+    for (const reg of this.registrations.values()) {
+      for (const g of reg.groups ?? []) {
+        if (!g || !HEX64.test(g.h ?? "") || !Array.isArray(g.relays)) continue;
+        const item = map.get(g.h) ?? { owners: new Set(), relays: new Set() };
+        item.owners.add(reg.pubkey);
+        g.relays.forEach((r) => item.relays.add(r));
+        map.set(g.h, item);
+      }
     }
     return map;
   }

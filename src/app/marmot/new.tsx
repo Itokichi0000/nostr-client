@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ScrollView, View } from "react-native";
 
 import { Button } from "@/components/Button";
-import { Icon } from "@/components/icons/Icon";
+import { CompatNotice } from "@/components/marmot/CompatNotice";
 import { InvitePicker, type Invitable } from "@/components/marmot/InvitePicker";
 import { explainReadonly } from "@/components/note/noteMenu";
 import { toast } from "@/components/overlay/Toast";
@@ -59,17 +59,12 @@ export default function NewMarmotGroupScreen() {
 
   return (
     <ScreenFrame>
-      <Window title={t("Marmot のグループを作る")} onClose={goBack}>
+      <Window title={t("グループチャットを作る")} onClose={goBack}>
         {!ready ? (
-          <EmptyState title={t("Marmot を読み込んでいます…")} />
+          <EmptyState title={t("グループチャットを読み込んでいます…")} />
         ) : (
           <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive" contentContainerStyle={{ padding: 16, gap: 14 }}>
-            <View className="flex-row items-start gap-[8px] rounded-[16px] bg-soft px-[12px] py-[10px]">
-              <Icon name="shield" size={14} tone="accent" />
-              <Txt className="flex-1 text-[12.5px] leading-[19px]">
-                {t("招待できるのは、Marmot に対応したアプリ（White Noise など）を使っている人だけです。あとから人を足したり外したりできます")}
-              </Txt>
-            </View>
+            <CompatNotice />
             <View className="gap-[6px]">
               <Txt tone="sub" className="text-[12px] font-bold">
                 {t("グループの名前")}

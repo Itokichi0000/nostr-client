@@ -18,7 +18,7 @@ function ask<T>(request: IDBRequest<T>): Promise<T> {
 function openDb(owner: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const idb = globalThis.indexedDB;
-    if (!idb) return reject(new Error(t("このブラウザでは端末に保存できないので、Marmot のグループを使えません")));
+    if (!idb) return reject(new Error(t("このブラウザでは端末に保存できないので、グループチャットを使えません")));
     const request = idb.open(DB_PREFIX + owner, 1);
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(STORE)) request.result.createObjectStore(STORE);

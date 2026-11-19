@@ -107,7 +107,7 @@ async function call(method: "POST" | "DELETE", body: object) {
 }
 
 /** 端末を通知サーバーに登録する（設定の変更時にも呼び直す） */
-export async function registerPush(pubkey: string, relays: string[]): Promise<PushStatus> {
+export async function registerPush(pubkey: string, relays: string[], marmotGroups: { h: string; relays: string[] }[] = []): Promise<PushStatus> {
   if (!pushConfigured()) return "unconfigured";
   if (!Device.isDevice) return "simulator";
   // 署名できない（読み取り専用の）アカウントは、公開鍵の持ち主だと示せないので登録できない
@@ -116,7 +116,8 @@ export async function registerPush(pubkey: string, relays: string[]): Promise<Pu
   try {
     const token = await getToken();
     if (!token) return "denied";
-    const body = { token, pubkey, relays, types: usePrefs.getState().notify };
+    // グループチャット（Marmot）：リレーに公開されているグループの番号（h タグ）とリレーだけを渡す（名前・中身・だれがいるかは渡さない）
+    const body = { token, pubkey, relays, types: usePrefs.getState().notify, ...(marmotGroups.length > 0 ? { marmotGroups } : {}) };
     const key = JSON.stringify(body);
     const last = (() => {
       try {
@@ -153,7 +154,7 @@ export function listenForTaps(): () => void {
     if (id && kv.getItem(LAST_TAP_KEY) === id) return;
     if (id) kv.setItem(LAST_TAP_KEY, id);
     const url = response.notification.request.content.data?.url;
-    if (typeof url === "string" && /^\/(thread\/[0-9a-f]{64}|dm(\/[0-9a-f]{64})?|alerts|daily-fire|bigbang)$/.test(url)) router.push(url as never);
+    if (typeof url === "string" && /^\/(thread\/[0-9a-f]{64}|dm(\/[0-9a-f]{64})?|alerts|daily-fire|bigbang|marmot)$/.test(url)) router.push(url as never);
   };
   Notifications.getLastNotificationResponseAsync().then(open).catch(() => {});
   const sub = Notifications.addNotificationResponseReceivedListener(open);
