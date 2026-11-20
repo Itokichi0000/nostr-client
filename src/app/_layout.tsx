@@ -144,6 +144,10 @@ function Shell() {
             <Stack.Screen name="inspect/[id]" />
             {/* Amethyst・動画と写真：ライブ配信をアプリの中で見る（NIP-53） */}
             <Stack.Screen name="stream/[naddr]" />
+            {/* 音声ルーム（声で話す部屋。Nostr Nests と同じ形の kind 30312） */}
+            <Stack.Screen name="audio-rooms" />
+            <Stack.Screen name="audio-room-new" />
+            <Stack.Screen name="audio-room/[naddr]" />
             {/* 落書き：描く過程の再生（components/draw） */}
             {/* ショート動画（遊び機能）：黒い地の全画面 */}
             <Stack.Screen name="shorts" options={{ contentStyle: { backgroundColor: "#000" } }} />
