@@ -16,7 +16,7 @@
 - 開発時は公開リレーに投稿しすぎないよう、テスト用のリレー（ローカルリレー等）を使える設定にする
 - 通知サーバーは同じリポジトリの `server/` フォルダに分け、アプリとは別に起動・テストできるようにする。通知用の鍵や設定値は `.env` で管理し、Gitに入れない
 - 型エラーとLintエラーがない状態で各フェーズを終える
-- 見た目は 10-3 章と 10-91 章（着せ替え）・10-100 章（画面ごとの見た目）に合わせる（7章と付録Aは 2026-10-20 に置き換えた）。各フェーズの終わりに画面のスクリーンショットを撮って確かめてから報告する
+- 見た目は 10-3 章と 10-106 章（着せ替えは「いつもの」だけ。ネオブルータルの 10-91・10-93 章の形は 2026-11-20 に消した）・10-100 章（投稿の並べ方とボタン）に合わせる（7章と付録Aは 2026-10-20 に置き換えた）。各フェーズの終わりに画面のスクリーンショットを撮って確かめてから報告する
 - 【要確認】と書いた箇所は仮の値で進め、フェーズ報告のたびに一覧で示す
 
 ---
@@ -2690,6 +2690,8 @@ react-native-url-polyfill（MIT）、@ungap/structured-clone（ISC）。出て�
 
 ### 10-91. 着せ替え（アプリ全体のデザイン）・メニューの一覧カード（2026-11-16、ブランチ `claude/zealous-gates-2q9chj`）
 
+> **2026-11-20 に、ポップの仲間（ネオブルータル）の着せ替えは消した（10-106 章）。** この章のうち、メニューの一覧カード（M1）・メインの色・人のプロフィールの形は残っている。ポップの形・`useSkin`・`SkinScope`・`components/skin/Pop.tsx`・線の太さとカードの色はもうない。
+
 本人の依頼「投稿やメニュータブなど大幅にクオリティを改善」。アイコン（A〜T の 20 案）と UI（A〜J の 10 方向、J の派生 5 つ）を画像で出し、本人が J（ポップ・ネオブルータル）の方向を選んだ。「そもそもユーザーが何種類かデザインを選べるようにしたい」で着せ替えにした。メニューは本人の選んだ M1（一覧カード）。前の細かい選び方・7 つのデザイン・色のテーマは「整理して減らす」（本人の選択）。アイコンは「あとで決める」。内容は HISTORY.md の「着せ替え（アプリ全体のデザイン）とメニューの一覧カード」。足したライブラリはない。
 
 - 着せ替えは `src/theme/skins.ts`（`SKINS`：pop・night・soft・colorful・sticker・classic）。色（Palette）と形（線の色 ink・線の太さ・ずらした影の長さと色・角の丸み・札の色 hi・人ごとの色のカード・傾き・テープ・方眼）をまとめて持つ。ポップの昼の仲間は、明るさが夜のとき `night` を使う（`resolveSkin`）
@@ -2734,6 +2736,8 @@ react-native-url-polyfill（MIT）、@ungap/structured-clone（ISC）。出て�
 
 
 ### 10-93. DM・通知・プロフィールもポップの形に（2026-11-16、ブランチ `claude/zealous-gates-2q9chj`）
+
+> **2026-11-20 に消した（10-106 章）。** DM・通知・プロフィールは、ポップの前の形（淡い地・細い線・ぷっくり）に戻っている。`usePopCard` などの部品はもうない。`CountBadge`・`Notice`・`RoundIconButton` は `components/RoundIconButton.tsx` に移した。
 
 本人の依頼「DM・通知・プロフィールもポップの形に作り直して」（10-91 章の残り）。ライブラリは足していない。内容は HISTORY.md の「DM・通知・プロフィールもポップの形に」。
 
@@ -2985,6 +2989,8 @@ react-native-url-polyfill（MIT）、@ungap/structured-clone（ISC）。出て�
 
 ### 10-100. ホームと投稿画面の作り直し・画面ごとの見た目（2026-11-19、ブランチ `claude/vibrant-hamilton-wm7mqh`）
 
+> **2026-11-20 に、画面ごとの見た目は「投稿の並べ方」「投稿のボタン」の 2 つだけにした（10-106 章）。** ホームの上・下のメニュー・DM・通知の区切りと `SkinArea`・`useSimpleArea`・「まとめて」のボタンは、ネオブルータルの飾りを切るためのものだったので消した。
+
 本人の声「いまの UI デザインがわかりにくい」。いまの画面を PDF にまとめて渡し、ホームと投稿画面の案を絵で出した（ホーム：A ポップのまま整理・B 区切り線のリスト、投稿画面：A 送るボタンを右上・B 送るボタンを下）。本人が「ホームは案B、投稿画面は案B。ホームのいいね・RT などの UI がおかしいので自然に」と決め、途中で「ホームや DM などの画面のスタイルは、各ユーザーが細かく変えられるように」が足された。内容は HISTORY.md の「ホームと投稿画面の作り直し・画面ごとの見た目」。ライブラリは足していない。
 
 - 画面ごとの見た目は `src/theme/uiStyle.ts`（`UiArea`：post・actions・homeTop・tabBar・dm・alerts、値は "simple" か "design"、はじめは全部 simple）。設定は `prefs.uiStyle`・`setUiStyle`、画面は 設定 → 色と投稿の見た目 →「画面ごとの見た目」（`LookPickers.tsx` の `AreaStyleChoices`）
@@ -3179,6 +3185,30 @@ DM：
 - おすすめ：公開リレーで十分な数が集まり、並びに納得できるか。iPhone ではじめて開いたときの重さ（フォロー一覧 50 件の署名の確かめ）。前の版の人のホームにもタブが 1 つ増える
 - 既読・入力中：iPhone・Android で点の動き、公開リレー（認証の要る DM 用リレー）で届くか、ntfy で鳴らないか。グループの「既読 N」はほしいか
 - 各組の「実機で確かめてほしいこと」は `docs/notes/` の 4 つにくわしく
+
+### 10-106. ネオブルータルの着せ替えを消した（2026-11-20、ブランチ claude/vibrant-hamilton-wm7mqh）
+
+本人の判断「ネオブルータル（太い線とずらした影）のデザインは使わないで削除して、それ以外のデザインでいきましょう」。10-91 章のポップの仲間の着せ替え 5 つ（pop・night・soft・colorful・sticker）と、それだけのためにあった道を全部消した。内容は HISTORY.md の「ネオブルータルの着せ替えを消した」。ライブラリは足していない（EAS Update で届く）。
+
+- 残る着せ替えは「いつもの」（classic。もちもち、昼と夜）だけで、初期値（`DEFAULT_SKIN`）もこれ。`theme/skins.ts` の `Skin` は名前・説明・昼と夜の色だけ。あとで着せ替えを足せるよう、`prefs.skin`・`SKINS`・`resolveSkin` の形は残した。前にポップの仲間を選んでいた人は、prefs の merge（`isSkinId`）で「いつもの」に戻る
+- 消したもの：`useSkin`・`SkinState`・`SkinScope`・`SkinArea`・`useSimpleArea`・`PaletteScope`（`theme/ThemeProvider.tsx`）、`components/skin/Pop.tsx`（`usePopCard`・`usePopUnreadFill`・`usePopShadow`・`usePopEdge`・`paperTheme`）、投稿の見た目の "pop"（`POP_LOOK`・`PopCard`・`Pops`・ActionFace の pop の形・`popFill`・`plusInk`）、`prefs.skinLine`・`skinCard`（merge で捨てる）、`uiStyle` の homeTop・tabBar・dm・alerts（`cleanUiStyle` で捨てる）と `DESIGN_UI_STYLE`、メニューのまとまりの `pop` の色、設定の見本の絵（`SkinGallery`）・線の太さとカードの色（`PopChoices`）・「まとめて」のボタン、使わなくなった英語の訳
+- 残したもの（ポップのほうの枝を消して、前の形だけに）：ホームの上・フィードのタブ・Kemuri の輪・下のメニュー・投稿のボタン・見出し（`Window`）・ボタン・入力欄・読み込み中の影・設定のカード・メニュー・DM の一覧と会話・通知・プロフィール（名刺・数のタイル・丸いボタン・札・下のカード）・音声ルームの一覧のカード（最小の直しだけ）。`CountBadge`・`Notice`・`RoundIconButton` は `components/RoundIconButton.tsx` に移した（もちもちの形だけ）
+- 設定 → 色と投稿の見た目（`/look`）：上に見本、下に「投稿の見た目」（投稿の並べ方：区切り線のリスト／カード、投稿のボタン：アイコンと数／枠つき）・「色」（明るさ・メインの色）・人のプロフィールの形。メインの色は「炎」（`accent: "theme"`。いつものもとの色）・さくら・空・ミント・ラベンダー・Misskey。設定の一覧の「色と投稿の見た目」の右には、いまの投稿の並べ方の名前を出す（`useLookName`）
+- もちもちのカードに testID `post-frame-mochi` を足した（区切り線のリストは前から `post-frame-flat`）
+
+同じ不具合を作らないための決まり：
+
+- 形を着せ替えで変える部品を足すときは、また着せ替えの仕組み（context）を作ってから。今は着せ替えが 1 つなので、部品は `useTheme()` の色と className のトークンだけで描く
+- 投稿の見た目は `usePostLook()`（`uiStyle.post`・`uiStyle.actions` から mochi か flat）。"pop" を足し直さない
+- prefs から設定をなくしたら、merge で古い値を捨てる（`skinLine`・`skinCard` と同じ）。保存してある `uiStyle` は `cleanUiStyle` が知らない区切りを捨てる
+- 自動の確認（`open()`）の初期の prefs は `uiStyle: { post: "design", actions: "design" }`（もちもち）。シンプルを確かめるときは `{ post: "simple", actions: "simple" }` を渡す。カードは `post-frame-mochi`、リストは `post-frame-flat` で見る
+- 消した着せ替えの確認（`skin: "pop"` など）は、「いつもの」に戻ることの確かめに書き換えた（「色と投稿の見た目：…」の 3 件）
+
+【要確認】：
+
+- iPhone・Android で、ホーム・DM・通知・プロフィールが前のもちもちの形でおかしくないか（確かめたのは Web 版の 375 の幅の見回りだけ）
+- メインの色の 6 つ（炎・さくら・空・ミント・ラベンダー・Misskey）でよいか。アイコンは 10-92 章の J 風の「の」のまま（別に作り直す）
+- 投稿の並べ方の初期値はシンプル（区切り線のリスト）のまま。もちもちのカードを初期にしたいか
 
 ---
 
