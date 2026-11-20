@@ -1,18 +1,17 @@
-// 投稿の見た目（並べ方・枠・ボタン・スタンプ・リポスト）。2026-11-16 から、着せ替え（theme/skins.ts）で決まる：
-// ポップの仲間は "pop"（太い線とずらした影）、「いつもの」は "mochi"（厚みのあるぷっくり）。前の細かい選び方と 7 つのデザインはやめた（10-91 章）。
+// 投稿の見た目（並べ方・枠・ボタン・スタンプ・リポスト）。"mochi"（厚みのあるぷっくり）と "flat"（飾りなし）の 2 つ。
+// 前の細かい選び方と 7 つのデザインはやめた（10-91 章）。ネオブルータルの "pop" も 2026-11-20 にやめた（10-106 章）。
 // 絵や部品は components/note/ActionFace.tsx・PostFrame.tsx・ReactionChips.tsx
 
 // "flat"（2026-11-19）：飾りなし。区切り線のリスト・枠のないボタン（設定 → 色と投稿の見た目 → 画面ごと。theme/uiStyle.ts）
-export type ActionStyleId = "mochi" | "pop" | "flat";
-export type PostFrameId = "mochi" | "pop" | "flat";
-export type PostLayoutId = "mochi" | "pop" | "flat";
-export type ReactionStyleId = "mochi" | "pop" | "flat";
+export type ActionStyleId = "mochi" | "flat";
+export type PostFrameId = "mochi" | "flat";
+export type PostLayoutId = "mochi" | "flat";
+export type ReactionStyleId = "mochi" | "flat";
 export type RepostStyleId = "smoke";
 
 /** 投稿の見た目の組 */
 export type PostLook = { layout: PostLayoutId; frame: PostFrameId; action: ActionStyleId; reaction: ReactionStyleId; repost: RepostStyleId };
 
-export const POP_LOOK: PostLook = { layout: "pop", frame: "pop", action: "pop", reaction: "pop", repost: "smoke" };
 export const MOCHI_LOOK: PostLook = { layout: "mochi", frame: "mochi", action: "mochi", reaction: "mochi", repost: "smoke" };
 
 /** 操作ごとの色（アクセントの色を変えても変わらない）。返信は空、リポストは緑、リアクションは赤、Zap はビットコインの橙 */

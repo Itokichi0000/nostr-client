@@ -1,5 +1,5 @@
 // 遊び機能「壁紙」（wallpaper・初期オフ）：ホームのタイムラインの地（NoteList のうしろ）に、選んだ模様をうすく敷く。
-// 着せ替え（useSkin）はそのまま。投稿のカード・行の地は今までどおりなので、文字の読みやすさは変わらない（模様はとてもうすい）。
+// 着せ替えはそのまま。投稿のカード・行の地は今までどおりなので、文字の読みやすさは変わらない（模様はとてもうすい）。
 // 模様は SVG の Pattern・グラデーション（react-native-svg。絵の部品は足していない）。押せない・動かない。
 // 選ぶのは設定 →「遊び機能」→「壁紙」の下（components/settings/play/wallpaper.tsx。値は lib/play/opts.ts の wallpaper.pattern）
 import { StyleSheet, View } from "react-native";

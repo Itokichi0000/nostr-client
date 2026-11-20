@@ -7,7 +7,7 @@ import { Pressable } from "react-native";
 import { useShallow } from "zustand/react/shallow";
 
 import { Icon } from "@/components/icons/Icon";
-import { Notice } from "@/components/skin/Pop";
+import { Notice } from "@/components/RoundIconButton";
 import { Txt } from "@/components/Txt";
 import { t } from "@/i18n";
 import { useMinuteNow } from "@/lib/clock";

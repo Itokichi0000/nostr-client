@@ -16,7 +16,7 @@ import { goBack } from "@/lib/nav";
 import { jstDay, topicIndex } from "@/lib/play/collectMath";
 import { DAILY_TOPICS } from "@/lib/play/dailyTopics";
 import { usePlay } from "@/lib/play/flags";
-import { useSkin, useTheme } from "@/theme/ThemeProvider";
+import { useTheme } from "@/theme/ThemeProvider";
 
 /** その日のお題（画面の言葉で） */
 function topicOf(day: string): string {
@@ -30,7 +30,6 @@ export default function DailyTopicScreen() {
   const now = useMinuteNow();
   const day = jstDay(Math.floor(now));
   const topic = topicOf(day);
-  const { pop, skin, chipLine } = useSkin();
   const { colors } = useTheme();
   const write = () => {
     const tag = isEnglish() ? "#DailyTopic" : "#今日のお題"; // i18n-ignore
@@ -45,7 +44,7 @@ export default function DailyTopicScreen() {
           <ScrollView contentContainerStyle={{ padding: 18, gap: 16, maxWidth: 560, width: "100%", alignSelf: "center" }}>
             <View
               className="gap-[10px] rounded-[22px] bg-panel px-[18px] py-[20px]"
-              style={pop ? { borderWidth: chipLine + 0.5, borderColor: skin.ink, boxShadow: `3px 3px 0 ${skin.shadowColors[0]}` } : { borderWidth: 1.5, borderColor: colors.line }}
+              style={{ borderWidth: 1.5, borderColor: colors.line }}
             >
               <View className="flex-row items-center gap-[8px]">
                 <Icon name="pencil" size={16} tone="accent" />

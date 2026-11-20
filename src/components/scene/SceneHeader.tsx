@@ -15,7 +15,7 @@ import { useMinuteNow } from "@/lib/clock";
 import { usePlay } from "@/lib/play/flags";
 import { dayChangePct, pctText } from "@/lib/sceneMath";
 import { skyAt } from "@/lib/sky";
-import { useSkin, useTheme } from "@/theme/ThemeProvider";
+import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
 
 /** 見分けるための名前（確認の testID。画面には出さない）。lib/sky.ts の name から引く */
@@ -65,7 +65,6 @@ export function PriceWeather() {
 
 function WeatherFace() {
   const { colors } = useTheme();
-  const { pop, skin, chipLine } = useSkin();
   // 0.1% きざみで受け取る（価格を読み直しても、出す文字が同じなら描き直さない）
   const pct = useChain((s) => {
     const p = dayChangePct(s.price, s.dayAgo);
@@ -83,7 +82,7 @@ function WeatherFace() {
       hitSlop={8}
       onPress={() => toast(t("{weather}：ビットコインの価格は、この 24 時間で {pct}", { weather: `${emoji} ${name}`, pct: pctText(pct) }))}
       className="h-[30px] w-[30px] items-center justify-center rounded-full"
-      style={pop ? { backgroundColor: colors.panel, borderWidth: chipLine, borderColor: skin.ink } : { backgroundColor: colors.chip }}
+      style={{ backgroundColor: colors.chip }}
     >
       <Txt className="text-[15px]" maxFontSizeMultiplier={1}>
         {emoji}

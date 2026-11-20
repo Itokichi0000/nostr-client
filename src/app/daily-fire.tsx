@@ -19,7 +19,7 @@ import { usePlay } from "@/lib/play/flags";
 import { FIRE_LABELS, fireHeat, type FireHeat } from "@/lib/play/reactMath";
 import { currentStreak, emptyDay, shiftDay, type DayStats } from "@/lib/statsMath";
 import { useAccount } from "@/nostr/account";
-import { useSkin, useTheme } from "@/theme/ThemeProvider";
+import { useTheme } from "@/theme/ThemeProvider";
 
 /** さかのぼって見られる日数（今日を入れて） */
 const MAX_BACK = 7;
@@ -57,7 +57,6 @@ function DailyFire() {
   const heat = fireHeat(counts);
   const streak = stats ? currentStreak(stats.days, today) : { days: 0, atRisk: false };
   const { colors } = useTheme();
-  const { pop, skin, line } = useSkin();
   if (!me) return <EmptyState title={t("ログインすると、その日の焚き火が見られます")} />;
   const cells: { icon: "send" | "heart" | "reply" | "zap"; label: string; value: string }[] = [
     { icon: "send", label: t("投稿"), value: formatNumber(counts.posts) },
@@ -88,7 +87,7 @@ function DailyFire() {
           zaps: counts.satsIn,
         })}
         className="items-center gap-[12px] rounded-[22px] px-[18px] py-[20px]"
-        style={{ backgroundColor: colors.panel, borderWidth: pop ? line : 1, borderColor: pop ? skin.ink : colors.line, boxShadow: pop ? `4px 4px 0 ${skin.ink}` : undefined }}
+        style={{ backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.line }}
       >
         <View className="h-[120px] flex-row items-end justify-center gap-[2px]" testID={`daily-fire-heat-${heat}`}>
           {heat === 0 ? (

@@ -17,12 +17,11 @@ import { ACHIEVEMENTS, isUnlocked, progressOf, totalsOf, type Achievement, type 
 import { useUnlocked } from "@/lib/play/collectStore";
 import { usePlay } from "@/lib/play/flags";
 import { useAccount } from "@/nostr/account";
-import { useSkin, useTheme } from "@/theme/ThemeProvider";
+import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
 
 function Row({ a, totals, at }: { a: Achievement; totals: Totals; at: number | undefined }) {
   const { colors } = useTheme();
-  const { pop, skin, chipLine } = useSkin();
   // 記録が消えても、解いた実績は残る（at があれば解いている）
   const done = at !== undefined || isUnlocked(a, totals);
   const p = done ? 1 : progressOf(a, totals);
@@ -33,7 +32,7 @@ function Row({ a, totals, at }: { a: Achievement; totals: Totals; at: number | u
       accessible
       accessibilityLabel={done ? t("{name}：解いた", { name: t(a.label) }) : t("{name}：まだ（{have} / {goal}）", { name: t(a.label), have: formatNumber(have), goal: formatNumber(a.goal) })}
       className="flex-row items-center gap-[12px] rounded-[18px] bg-panel px-[14px] py-[12px]"
-      style={pop ? { borderWidth: chipLine, borderColor: skin.ink } : { borderWidth: 1.5, borderColor: colors.line }}
+      style={{ borderWidth: 1.5, borderColor: colors.line }}
     >
       <View className="h-[42px] w-[42px] items-center justify-center rounded-full" style={{ backgroundColor: done ? withAlpha(colors.accent, 0.18) : colors.chip, opacity: done ? 1 : 0.6 }}>
         <Icon name={(done ? a.icon : "lock") as IconName} size={20} tone={done ? "accent" : "sub"} />

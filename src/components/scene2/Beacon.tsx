@@ -15,7 +15,7 @@ import { feedback } from "@/lib/feedback";
 import { usePlay } from "@/lib/play/flags";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { setStatus, useStatus } from "@/nostr/status";
-import { useSkin, useTheme } from "@/theme/ThemeProvider";
+import { useTheme } from "@/theme/ThemeProvider";
 
 /** 狼煙のプリセット（言葉は上げるときに t() で、選んだ人の言葉にする） */
 export const BEACON_PRESETS: { text: string; hours: number }[] = [
@@ -35,7 +35,6 @@ export function BeaconButton() {
 
 function Button({ me }: { me: string }) {
   const { colors } = useTheme();
-  const { pop, skin, chipLine } = useSkin();
   const canSign = useCanSign();
   const mine = useStatus(me);
   const ref = useRef<View>(null);
@@ -74,7 +73,7 @@ function Button({ me }: { me: string }) {
         hitSlop={8}
         onPress={open}
         className="h-[30px] w-[30px] items-center justify-center rounded-full"
-        style={pop ? { backgroundColor: mine ? skin.hi.tag : colors.panel, borderWidth: chipLine, borderColor: skin.ink } : { backgroundColor: mine ? colors.soft : colors.chip }}
+        style={{ backgroundColor: mine ? colors.soft : colors.chip }}
       >
         <Icon name="flame" size={16} tone={mine ? "accent" : "sub"} />
       </Pressable>
