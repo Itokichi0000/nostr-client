@@ -4,19 +4,18 @@ import type { NDKEvent } from "@nostr-dev-kit/ndk";
 import { useProfileValue } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
 import { memo } from "react";
-import { Pressable, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Icon } from "@/components/icons/Icon";
 import { RowPress } from "@/components/motion";
-import { usePopCard } from "@/components/skin/Pop";
 import { Txt } from "@/components/Txt";
 import { t } from "@/i18n";
 import { cleanName, displayName } from "@/lib/format";
 import { openUrl } from "@/lib/openUrl";
 import { naddrOf } from "@/nostr/addressable";
 import { nestsRoomUrl, type AudioRoom, type RoomRole } from "@/nostr/audioRooms/model";
-import { useSkin, useTheme } from "@/theme/ThemeProvider";
+import { useTheme } from "@/theme/ThemeProvider";
 
 /** 役目の名前 */
 export function roleLabel(role: RoomRole): string {
@@ -35,8 +34,6 @@ export function roleLabel(role: RoomRole): string {
 /** 一覧のカード：題・ホスト・いる人の数 */
 export const RoomCard = memo(function RoomCard({ room, event, listeners, speakers }: { room: AudioRoom; event: NDKEvent; listeners: number; speakers: string[] }) {
   const { colors } = useTheme();
-  const { pop } = useSkin();
-  const card = usePopCard({ inset: 0 });
   const host = useProfileValue(room.pubkey);
   const title = cleanName(room.title) || t("名前のない部屋");
   const naddr = naddrOf(event);
@@ -48,7 +45,7 @@ export const RoomCard = memo(function RoomCard({ room, event, listeners, speaker
       disabled={!naddr}
       onPress={() => router.push(`/audio-room/${naddr}`)}
       radius={18}
-      style={card ?? { borderRadius: 18, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.line }}
+      style={{ borderRadius: 18, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.line }}
     >
       <View className="gap-[8px] px-[14px] py-[12px]">
         <View className="flex-row items-center gap-[6px]">
@@ -73,7 +70,7 @@ export const RoomCard = memo(function RoomCard({ room, event, listeners, speaker
         <View className="flex-row items-center gap-[8px]">
           <View className="flex-row">
             {faces.map((pk, i) => (
-              <View key={pk} style={{ marginLeft: i === 0 ? 0 : -8, borderRadius: 14, borderWidth: 2, borderColor: pop ? colors.fg : colors.panel }}>
+              <View key={pk} style={{ marginLeft: i === 0 ? 0 : -8, borderRadius: 14, borderWidth: 2, borderColor: colors.panel }}>
                 <Avatar pubkey={pk} size={24} />
               </View>
             ))}
@@ -159,7 +156,9 @@ export function NoVoiceNotice({ naddr, reason }: { naddr: string; reason: "no-tr
         <Icon name="mic" size={15} tone="accent" />
         <Txt className="flex-1 text-[12.5px] leading-[19px]">
           {reason === "no-transport"
-            ? t("この版の Noroshi では、まだ声を聞けません（声を運ぶ部品が入っていません）。部屋のチャットと、だれがいるかは見られます。声は Nests で聞けます")
+            ? Platform.OS === "web"
+              ? t("このブラウザでは声を聞けません（WebCodecs がありません）。Chrome・Edge・Mac アプリで開くか、Nests で聞けます。部屋のチャットと、だれがいるかは見られます")
+              : t("iPhone・Android の Noroshi では、まだ声を聞けません。声は Web 版・Mac アプリか Nests で聞けます。部屋のチャットと、だれがいるかは見られます")
             : t("この部屋の声のサーバーは、Noroshi では使えません。チャットと、だれがいるかだけ見られます")}
         </Txt>
       </View>

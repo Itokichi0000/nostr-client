@@ -54,7 +54,7 @@ Claude-Session: https://claude.ai/code/session_01LWYKYZvorH4Us8S5J8gUQN
 
 ## 3. 守ること（よく踏むもの）
 
-- 画面の文は `t("日本語")`。色は着せ替えのトークン（`bg-panel`・`text-fg`・`useTheme().colors`・`useSkin()`）。色を直に書かない（絵の色は別）
+- 画面の文は `t("日本語")`。色は着せ替えのトークン（`bg-panel`・`text-fg`・`useTheme().colors`）。色を直に書かない（絵の色は別）
 - 一覧の行に、ずっと動くもの・Reanimated の `useAnimatedStyle` を置かない。押したときの動きは `Squish`・`RowPress`、1 回きりは `Enter`・`Kick`・`FxOnce`
 - Web でずっと動くものは CSS（`StyleSheet.create` の animationKeyframes か `element.animate`）。ほかの画面を開いているあいだ・アプリが裏では止める
 - 署名して送るのは `publishFast`・`signEvent`（`src/nostr/signers.ts`・`actions.ts`）。置き換え型は `signAndPublishReplaceable`、土台は `fetchLatestOwn`

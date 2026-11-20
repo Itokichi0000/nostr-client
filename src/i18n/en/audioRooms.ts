@@ -56,8 +56,6 @@ const audioRooms: Dict = {
   "マイクを切っています": "mic off",
   "{name}（{state}）": (v) => `${v.name} (${v.state})`,
   // ── 声が使えないとき
-  "この版の Noroshi では、まだ声を聞けません（声を運ぶ部品が入っていません）。部屋のチャットと、だれがいるかは見られます。声は Nests で聞けます":
-    "This version of Noroshi can't play voices yet (the part that carries audio isn't included). You can see the room chat and who's here. Listen to the voices on Nests",
   "この部屋の声のサーバーは、Noroshi では使えません。チャットと、だれがいるかだけ見られます": "Noroshi can't use this room's voice server. You can only see the chat and who's here",
   "Nests で開く": "Open in Nests",
   // ── 声のサーバー（札）
@@ -65,6 +63,12 @@ const audioRooms: Dict = {
   "声のサーバーにつながりませんでした": "Couldn't reach the voice server",
   "声のサーバーが {status} を返しました": (v) => `The voice server returned ${v.status}`,
   "声のサーバーの返事が読めませんでした": "Couldn't read the voice server's reply",
+  "このブラウザでは声を扱えません（Chrome・Edge・Mac アプリで開いてください）": "This browser can't handle voice (open it in Chrome, Edge or the Mac app)",
+  "話す人の札がありません": "You don't have a speaker pass",
+  "このブラウザでは声を聞けません（WebCodecs がありません）。Chrome・Edge・Mac アプリで開くか、Nests で聞けます。部屋のチャットと、だれがいるかは見られます":
+    "This browser can't play voices (no WebCodecs). Open it in Chrome, Edge or the Mac app, or listen on Nests. You can still see the chat and who's here",
+  "iPhone・Android の Noroshi では、まだ声を聞けません。声は Web 版・Mac アプリか Nests で聞けます。部屋のチャットと、だれがいるかは見られます":
+    "Noroshi on iPhone and Android can't play voices yet. Listen on the web, the Mac app or Nests. You can still see the chat and who's here",
 };
 
 export default audioRooms;

@@ -6,7 +6,7 @@ import { ScrollView, View } from "react-native";
 
 import { Button } from "@/components/Button";
 import { ComposeFab, useHideOnScroll } from "@/components/ComposeFab";
-import { RoundIconButton } from "@/components/skin/Pop";
+import { RoundIconButton } from "@/components/RoundIconButton";
 import { Campfires, useCampfires } from "@/components/home/Campfires";
 import {
   arrangeChips,
@@ -27,7 +27,6 @@ import { ForYouList, useForYouFeed } from "@/components/home/ForYouFeed";
 import { ArticleFeed } from "@/components/article/ArticleFeed";
 import { PhotoGrid } from "@/components/home/PhotoGrid";
 import { HomeHeader } from "@/components/home/HomeHeader";
-import { SkinArea } from "@/theme/ThemeProvider";
 import { useHomeDigest } from "@/components/home/homeDigest";
 import { SignerBanner } from "@/components/account/SignerBanner";
 import { ModeHost } from "@/components/modes/ModeHost";
@@ -490,16 +489,8 @@ export default function FeedScreen() {
 
   return (
     <View className="flex-1 bg-panel">
-      {/* 画面ごとの見た目：ホームの上（見出し・けむりの列・フィードのタブ）は「シンプル」なら飾りなし */}
-      <SkinArea area="homeTop">
-        <HomeHeader
-          compact={compact}
-          lit={relays.lit}
-          total={Math.max(relays.total, 1)}
-          right={headerRight}
-        />
-        <FeedTabs tabs={chips} current={feed} onSelect={setFeed} />
-      </SkinArea>
+      <HomeHeader compact={compact} lit={relays.lit} total={Math.max(relays.total, 1)} right={headerRight} />
+      <FeedTabs tabs={chips} current={feed} onSelect={setFeed} />
       {feed === "relay" ? <RelayPicker /> : null}
       {/* 一覧を横にはらって、となりのフィードへ（広場は横にすべらせて歩くので使わない） */}
       <FeedSwipe motionKey={feed} enabled={!plaza} onPrev={prevFeed ? () => setFeed(prevFeed) : undefined} onNext={nextFeed ? () => setFeed(nextFeed) : undefined}>

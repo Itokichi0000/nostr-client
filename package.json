@@ -12,6 +12,10 @@
     "@hpke/core": "1.9.0",
     "@hpke/dhkem-x25519": "1.8.0",
     "@internet-privacy/marmot-ts": "0.9.0",
+    "@moq/hang": "0.2.0",
+    "@moq/lite": "0.1.7",
+    "@moq/publish": "0.2.3",
+    "@moq/watch": "0.2.3",
     "@noble/ciphers": "^2.1.1",
     "@noble/hashes": "^1.8.0",
     "@nostr-dev-kit/mobile": "^0.9.3",
@@ -98,6 +102,7 @@
     "e2e:desktop": "node scripts/e2e/desktop.mjs",
     "dev-relay": "node scripts/dev-relay.mjs",
     "check:marmot": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-extensionless.mjs scripts/marmot-check.mjs",
+    "check:moq": "node scripts/moq-check.mjs",
     "check:i18n": "node scripts/i18n-check.mjs",
     "test:unit": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-extensionless.mjs --test --test-reporter=spec tests/unit/*.test.ts",
     "test:doodle": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-extensionless.mjs --test scripts/tests/doodle.test.mjs"
@@ -115,6 +120,11 @@
     "@hpke/common": "$@hpke/common",
     "@hpke/core": "$@hpke/core",
     "applesauce-core": "$applesauce-core",
-    "applesauce-common": "$applesauce-common"
+    "applesauce-common": "$applesauce-common",
+    "@moq/lite": "$@moq/lite",
+    "@moq/hang": "$@moq/hang",
+    "@libav.js/variant-opus-af": "6.10.9",
+    "@libav.js/types": "6.10.9",
+    "@svta/cml-utils": "1.6.2"
   }
 }

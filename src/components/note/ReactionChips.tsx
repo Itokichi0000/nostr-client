@@ -1,5 +1,4 @@
-// 投稿の下に並ぶ、押されたスタンプ（リアクション）。形は着せ替えで決まる（theme/postLook.ts）
-//   pop   … 太い線の札。自分のものは塗って、ずらした影
+// 投稿の下に並ぶ、押されたスタンプ（リアクション）。形は設定の「投稿のボタン」で決まる（theme/postLook.ts）
 //   mochi … 下に厚みのある、ぷっくりした札に、スタンプと数
 //   flat  … 枠のない小さな札（自分のものだけ淡い色と細い線）。いいね（ハート）だけのときは出さない（数はハートのボタンに出る）
 import { Image } from "expo-image";
@@ -9,7 +8,7 @@ import { View } from "react-native";
 import { justReacted } from "@/lib/reactionFx";
 import { stampByShortcode } from "@/nostr/stamps";
 import type { ReactionStyleId } from "@/theme/postLook";
-import { useSkin, useTheme } from "@/theme/ThemeProvider";
+import { useTheme } from "@/theme/ThemeProvider";
 import { mixColor } from "@/theme/themes";
 import { Enter } from "../Enter";
 import { Ghost } from "../Ghost";
@@ -116,7 +115,7 @@ export function ReactionChips(props: Props) {
   const { shown, drop } = useLeaving(props.items, chipKey, settledFor(props.eventId));
   if (shown.length === 0) return null;
   const p: LayoutProps = { ...props, shown, drop };
-  return props.look === "pop" ? <Pops {...p} /> : props.look === "flat" ? <Flats {...p} /> : <Mochis {...p} />;
+  return props.look === "flat" ? <Flats {...p} /> : <Mochis {...p} />;
 }
 
 const chipKey = (it: ReactionItem) => it.label;
@@ -184,47 +183,6 @@ function Mochis({ shown, eventId, onPress, drop }: LayoutProps) {
           </View>
         </Squish>
         </ChipSlot>
-        );
-      })}
-    </View>
-  );
-}
-
-/** ポップの札：太い線の札にスタンプと数。自分のものはいいねの色で塗って、右下へずらした影。ステッカー帳は少し傾けて貼る */
-function Pops({ shown, eventId, onPress, drop }: LayoutProps) {
-  const { colors } = useTheme();
-  const { skin, chipLine } = useSkin();
-  return (
-    <View className="flex-row flex-wrap" style={{ gap: 7, paddingRight: 2, paddingBottom: 2 }}>
-      {shown.map((sh, i) => {
-        const it = sh.item;
-        const tilt = skin.tilt ? ((i % 3) - 1) * 4 : 0;
-        return (
-          <ChipSlot key={sh.key} sh={sh} eventId={eventId} drop={drop}>
-            <Squish accessibilityRole="button" accessibilityLabel={a11yOf(it)} onPress={() => onPress(it.label)} hitSlop={3} to={MOTION.pressIcon}>
-              <View
-                className="flex-row items-center"
-                style={{
-                  height: 34,
-                  gap: 5,
-                  paddingLeft: 8,
-                  paddingRight: 11,
-                  borderRadius: 17,
-                  borderWidth: chipLine,
-                  borderColor: skin.ink,
-                  backgroundColor: it.mine ? skin.hi.like : colors.panel,
-                  boxShadow: it.mine ? `2px 2px 0 ${skin.ink}` : undefined,
-                  transform: tilt ? [{ rotate: `${tilt}deg` }] : undefined,
-                }}
-              >
-                <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 22 : 18} />
-                <Txt className="text-[13px] font-bold" style={{ color: it.mine ? skin.hi.hiText : colors.fg }} maxFontSizeMultiplier={1.2}>
-                  {it.n}
-                </Txt>
-                {it.rapid ? <RapidMark n={it.rapid} /> : null}
-              </View>
-            </Squish>
-          </ChipSlot>
         );
       })}
     </View>

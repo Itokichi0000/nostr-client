@@ -12,7 +12,7 @@ import { Icon, type IconName } from "@/components/icons/Icon";
 import { Txt } from "@/components/Txt";
 import { t } from "@/i18n";
 import { feedback } from "@/lib/feedback";
-import { useSkin, useTheme } from "@/theme/ThemeProvider";
+import { useTheme } from "@/theme/ThemeProvider";
 
 export type FeedTab = { id: string; label: string; icon?: IconName };
 
@@ -54,47 +54,6 @@ function FeedTabButton({
   onLongPress?: () => void;
 }) {
   const squish = useSquish();
-  const { colors } = useTheme();
-  const { pop, skin, chipLine } = useSkin();
-  if (pop) {
-    // ポップ：太い線の丸い札。選んでいる札は着せ替えのタブの色で塗って、ずらした影
-    return (
-      <Pressable
-        accessibilityRole="tab"
-        accessibilityState={{ selected: active }}
-        accessibilityLabel={tab.label}
-        onLayout={(e) => onMeasure({ x: e.nativeEvent.layout.x, width: e.nativeEvent.layout.width })}
-        onPress={onSelect}
-        onLongPress={onLongPress}
-        onPressIn={squish.onPressIn}
-        onPressOut={squish.onPressOut}
-        className="h-[48px] justify-center px-[4px]"
-      >
-        <SquishView
-          style={[
-            {
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 5,
-              height: 34,
-              paddingHorizontal: 12,
-              borderRadius: 17,
-              borderWidth: chipLine,
-              borderColor: skin.ink,
-              backgroundColor: active ? skin.hi.tab : colors.panel,
-              boxShadow: active ? `2px 2px 0 ${skin.ink}` : undefined,
-            },
-            squish.style,
-          ]}
-        >
-          <Icon name={tab.icon ?? iconOf(tab.id)} size={15} color={active ? skin.hi.hiText : colors.fg} weight={2.5} />
-          <Txt className="text-[13.5px] font-bold" style={{ color: active ? skin.hi.hiText : colors.fg }} numberOfLines={1}>
-            {tab.label}
-          </Txt>
-        </SquishView>
-      </Pressable>
-    );
-  }
   return (
     <Pressable
       accessibilityRole="tab"
@@ -130,7 +89,6 @@ function FeedTabsView<T extends string>({
   homeFeeds?: boolean;
 }) {
   const { colors } = useTheme();
-  const { pop, skin, chipLine } = useSkin();
   const reduced = useReducedMotion();
   const layouts = useRef(new Map<string, { x: number; width: number }>());
   const [measured, setMeasured] = useState(0);
@@ -147,8 +105,8 @@ function FeedTabsView<T extends string>({
   const line = useAnimatedStyle(() => ({ left: left.value, width: width.value }));
 
   return (
-    <View className={pop ? "" : "border-b border-line"} style={pop ? { backgroundColor: colors.page } : undefined}>
-      <FadeEdge color={pop ? colors.page : undefined}>
+    <View className="border-b border-line">
+      <FadeEdge>
         <ScrollView scrollsToTop={false} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 6, alignItems: "center" }} style={{ flexGrow: 0 }}>
           {tabs.map((tab) => (
             <FeedTabButton
@@ -171,13 +129,12 @@ function FeedTabsView<T extends string>({
               accessibilityRole="button"
               accessibilityLabel={t("フィードを足す・並べ替える")}
               onPress={() => router.push("/home-feeds")}
-              className={`ml-[4px] h-[30px] w-[30px] items-center justify-center rounded-full ${pop ? "" : "border border-dashed border-line"}`}
-              style={pop ? { borderWidth: chipLine, borderColor: skin.ink, backgroundColor: colors.panel } : undefined}
+              className="ml-[4px] h-[30px] w-[30px] items-center justify-center rounded-full border border-dashed border-line"
             >
-              <Icon name="plus" size={15} tone={pop ? "fg" : "sub"} weight={2.4} />
+              <Icon name="plus" size={15} tone="sub" weight={2.4} />
             </Pressable>
           ) : null}
-          {pop ? null : <Animated.View pointerEvents="none" style={[{ position: "absolute", bottom: 0, height: 3, borderRadius: 999, backgroundColor: colors.accent }, line]} />}
+          <Animated.View pointerEvents="none" style={[{ position: "absolute", bottom: 0, height: 3, borderRadius: 999, backgroundColor: colors.accent }, line]} />
         </ScrollView>
       </FadeEdge>
     </View>

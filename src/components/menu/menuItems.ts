@@ -27,8 +27,8 @@ export type MenuItem = {
   play?: string;
 };
 
-/** まとまり。pop はポップの着せ替えの淡い地の色（線のアイコンをのせる）、color は「いつもの」の濃い地の色（白いアイコンをのせる） */
-export type MenuSection = { title: string; pop: string; color: string; items: MenuItem[] };
+/** まとまり。color はまとまりの地の色（白いアイコンをのせる） */
+export type MenuSection = { title: string; color: string; items: MenuItem[] };
 
 /** 訳す文の印（ここでは訳さず、出すところで t() を通す。英語の訳は src/i18n/en/settings.ts） */
 const tr = (ja: string) => ja;
@@ -43,7 +43,6 @@ const tr = (ja: string) => ja;
 export const MENU_SECTIONS: MenuSection[] = [
   {
     title: tr("自分のもの"),
-    pop: "#ffe14d",
     color: "#ff9f0a",
     items: [
       // 2026-11-02 本人の依頼「設定の項目はメニューに入れるべき」。マイページの右上の歯車からも開ける。
@@ -59,7 +58,6 @@ export const MENU_SECTIONS: MenuSection[] = [
   },
   {
     title: tr("みんなで話す"),
-    pop: "#ffc2df",
     color: "#17b26a",
     items: [
       { path: "/communities", label: tr("コミュニティ"), shortEn: "Community", tag: tr("テーマの掲示板"), icon: "users", desc: tr("テーマごとの掲示板"), color: "#17b26a" },
@@ -76,7 +74,6 @@ export const MENU_SECTIONS: MenuSection[] = [
   },
   {
     title: tr("見つける・読む"),
-    pop: "#c7f0ff",
     color: "#2f8cf0",
     items: [
       { path: "/discover", label: tr("おすすめの人"), short: tr("おすすめ"), tag: tr("新しい人"), icon: "compass", desc: tr("つながりから、新しい人を見つける"), color: "#2f8cf0", phoneOnly: true },
@@ -91,7 +88,6 @@ export const MENU_SECTIONS: MenuSection[] = [
   // 遊び機能の画面（lib/play/screens.ts）。オンにした機能の分だけ出る（1 つもオンでなければ、このまとまりごと出ない）
   {
     title: tr("遊び場"),
-    pop: "#d9f99d",
     color: "#ff3d8b",
     items: PLAY_SCREENS.map((it) => ({ color: "#ff3d8b", ...it })),
   },

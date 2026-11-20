@@ -1,11 +1,14 @@
 // 音声ルームの声を運ぶ部品（つなぐ口）。部屋・いる・チャット（Nostr の側）と分けておき、声の運び方をあとから差し替えられるようにする。
 //
 // Nests（nostrnests.com）は、2026 年に声の運び方を LiveKit から MoQ（Media over QUIC。ブラウザの WebTransport と WebCodecs）に替えた。
-// iPhone・Android の React Native には WebTransport も WebCodecs もないので、いまの版には声を運ぶ部品が入っていない
-// （getAudioTransport は null を返し、画面は「この版では声はまだ聞けません」と Nests で開く案内を出す）。
+// iPhone・Android の React Native には WebTransport も WebCodecs もないので、声を運ぶ部品が入っていない
+// （iPhone・Android では getAudioTransport は null を返し、画面は「この版では声はまだ聞けません」と Nests で開く案内を出す）。
 // 声の運び方を足すときは registerAudioTransport で登録する（くわしくは docs/notes/audio-rooms.md）。
 //
+// Web 版・Mac アプリは MoQ の部品（moqTransport.web.ts、2026-11-20、10-107 章）。iPhone・Android は moqTransport.ts（なし）。
+//
 // 自動の確認（e2e）は、Web 版で window.__noroshiAudioTransport にまねを置く（置いたときだけ使う。本物の声は流れない）
+import { builtinAudioTransport } from "./moqTransport";
 
 /** 声のサーバーにつないだあいだ */
 export type AudioSession = {
@@ -54,5 +57,6 @@ export function getAudioTransport(): AudioTransport | null {
   if (registered) return registered;
   // 自動の確認のまね（Web 版で、確認がページに置いたときだけ）
   const mock = (globalThis as { __noroshiAudioTransport?: unknown }).__noroshiAudioTransport;
-  return isTransport(mock) ? mock : null;
+  if (isTransport(mock)) return mock;
+  return builtinAudioTransport;
 }

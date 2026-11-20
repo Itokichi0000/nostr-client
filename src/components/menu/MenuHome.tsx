@@ -1,7 +1,7 @@
 // スマホのメニュー（下の「メニュー」タブ）。いちばん上にさがす欄、その下にまとまりごとの一覧カード（1 行に 1 つ、名前を大きく・ひとことの説明つき）
 // （自分のプロフィール・編集・QR コードは「マイページ」タブ。設定は「自分のもの」のいちばん初めと、マイページの右上の歯車）。
 // 2026-11-16 本人の選んだ M1：前の 4 列のマス目は、同じ大きさの色の四角が並び、どれが何かわかりにくかった。
-// 色はまとまりごとに 1 色（menuItems.ts の pop・color）。形は着せ替えで変わる（ポップは太い線とずらした影、いつもはぷっくり）
+// 色はまとまりごとに 1 色（menuItems.ts の color）。形はぷっくり（下に厚み）
 import { router, useScrollToTop } from "expo-router";
 import { useMemo, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
@@ -20,7 +20,7 @@ import { openHelp } from "@/lib/help";
 import { useScrollTopSignal } from "@/lib/scrollTopSignal";
 import { useCanSign } from "@/nostr/account";
 import { useNewFootprints } from "@/nostr/footprints";
-import { useSkin, useTheme } from "@/theme/ThemeProvider";
+import { useTheme } from "@/theme/ThemeProvider";
 import { mixColor } from "@/theme/themes";
 import { MENU_SECTIONS, type MenuItem, type MenuSection } from "./menuItems";
 import { usePlayCheck } from "@/lib/play/flags";
@@ -28,7 +28,6 @@ import { usePlayCheck } from "@/lib/play/flags";
 /** 一覧の 1 行：まとまりの色のアイコン・名前・ひとことの説明・› */
 function Row({ item, section, locked, count, first }: { item: MenuItem; section: MenuSection; locked: boolean; count: number; first: boolean }) {
   const { colors } = useTheme();
-  const { pop, skin, chipLine } = useSkin();
   const english = useLang() === "en";
   const name = english && item.shortEn ? item.shortEn : t(item.label);
   return (
@@ -44,17 +43,13 @@ function Row({ item, section, locked, count, first }: { item: MenuItem; section:
     >
       <View
         className="flex-row items-center gap-[12px] px-[12px] py-[10px]"
-        style={first ? undefined : { borderTopWidth: pop ? Math.max(1.5, chipLine - 0.5) : 1, borderTopColor: pop ? skin.ink : colors.line }}
+        style={first ? undefined : { borderTopWidth: 1, borderTopColor: colors.line }}
       >
         <View
           className="items-center justify-center"
-          style={
-            pop
-              ? { width: 40, height: 40, borderRadius: 12, backgroundColor: section.pop, borderWidth: chipLine, borderColor: skin.ink, opacity: locked ? 0.5 : 1 }
-              : { width: 40, height: 40, borderRadius: 13, backgroundColor: section.color, borderBottomWidth: 3, borderBottomColor: mixColor(section.color, "#000000", 0.24), opacity: locked ? 0.5 : 1 }
-          }
+          style={{ width: 40, height: 40, borderRadius: 13, backgroundColor: section.color, borderBottomWidth: 3, borderBottomColor: mixColor(section.color, "#000000", 0.24), opacity: locked ? 0.5 : 1 }}
         >
-          <Icon name={item.icon} size={20} color={pop ? skin.hi.hiText : "#ffffff"} weight={pop ? 2.5 : 2.2} />
+          <Icon name={item.icon} size={20} color="#ffffff" weight={2.2} />
         </View>
         <View className="flex-1" style={{ minWidth: 0 }}>
           <Txt className="text-[15.5px] font-bold" numberOfLines={1}>
@@ -73,7 +68,7 @@ function Row({ item, section, locked, count, first }: { item: MenuItem; section:
         ) : locked ? (
           <Icon name="lock" size={15} tone="sub" />
         ) : null}
-        <Icon name="chevron-right" size={18} tone={pop ? "fg" : "sub"} weight={pop ? 2.6 : 2.2} />
+        <Icon name="chevron-right" size={18} tone="sub" weight={2.2} />
       </View>
     </RowPress>
   );
@@ -82,22 +77,17 @@ function Row({ item, section, locked, count, first }: { item: MenuItem; section:
 /** まとまり：色の点つきの見出しと、一覧のカード。はじめて開いたとき、上から順にふわっと出る */
 function Section({ section, order, children }: { section: MenuSection; order: number; children: React.ReactNode }) {
   const { colors, light } = useTheme();
-  const { pop, skin, chipLine } = useSkin();
   return (
     <Enter playKey="menu" kind="rise" delay={Math.min(order, 4) * 50}>
       <View className="mx-[14px] gap-[8px]">
         <View className="flex-row items-center gap-[8px] px-[4px]">
-          <View style={{ width: 14, height: 14, borderRadius: 4, backgroundColor: pop ? section.pop : section.color, borderWidth: pop ? chipLine : 0, borderColor: skin.ink }} />
+          <View style={{ width: 14, height: 14, borderRadius: 4, backgroundColor: section.color }} />
           <Txt round className="text-[15px]" accessibilityRole="header">
             {t(section.title)}
           </Txt>
         </View>
         <View
-          style={
-            pop
-              ? { marginRight: skin.shadow, borderRadius: Math.min(skin.radius, 18), backgroundColor: colors.panel, borderWidth: chipLine + 0.5, borderColor: skin.ink, boxShadow: `${skin.shadow}px ${skin.shadow}px 0 ${skin.shadowColors[0]}`, overflow: "hidden" }
-              : { borderRadius: 20, backgroundColor: colors.panel, borderWidth: 1.5, borderColor: colors.line, borderBottomWidth: 4, borderBottomColor: mixColor(colors.line, colors.fg, light ? 0.08 : 0.12), overflow: "hidden" }
-          }
+          style={{ borderRadius: 20, backgroundColor: colors.panel, borderWidth: 1.5, borderColor: colors.line, borderBottomWidth: 4, borderBottomColor: mixColor(colors.line, colors.fg, light ? 0.08 : 0.12), overflow: "hidden" }}
         >
           {children}
         </View>
@@ -109,7 +99,6 @@ function Section({ section, order, children }: { section: MenuSection; order: nu
 /** いちばん下の小さな札（ほかの場所からも開けるもの） */
 function Pill({ icon, label, onPress, hint }: { icon: IconName; label: string; onPress: () => void; hint?: string }) {
   const { colors } = useTheme();
-  const { pop, skin, chipLine } = useSkin();
   return (
     <Squish
       accessibilityRole="button"
@@ -128,11 +117,11 @@ function Pill({ icon, label, onPress, hint }: { icon: IconName; label: string; o
         paddingHorizontal: 13,
         paddingVertical: 8,
         backgroundColor: colors.panel,
-        borderWidth: pop ? chipLine : 1,
-        borderColor: pop ? skin.ink : colors.line,
+        borderWidth: 1,
+        borderColor: colors.line,
       }}
     >
-      <Icon name={icon} size={15} tone={pop ? "fg" : "sub"} />
+      <Icon name={icon} size={15} tone="sub" />
       <Txt className="text-[12.5px] font-bold">{label}</Txt>
     </Squish>
   );

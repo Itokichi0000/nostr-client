@@ -1,5 +1,8 @@
 # 音声ルーム（声で話す部屋）の報告（2026-11-20、作業者 audio-rooms）
 
+> **2026-11-20 追記**：本人が案 1（Web・Mac だけ MoQ）を選び、まとめ役が声を運ぶ部品を足した（CLAUDE.md 10-107 章、`src/nostr/audioRooms/moqTransport.web.ts`）。
+> 下の「権限の変更：なし」のうち、Web の Permissions-Policy・Mac の許可の求めと Info.plist は 10-107 章で変えた。iPhone・Android は変えていない。
+
 ## いちばん大事なこと：Nests はもう LiveKit を使っていない
 
 決まっていたこと（「声を運ぶサーバーは Nostr Nests、声は LiveKit」）のうち、**LiveKit の部分はいまの Nests と合わない**ことがわかった。

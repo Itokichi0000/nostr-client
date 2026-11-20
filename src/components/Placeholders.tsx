@@ -13,7 +13,7 @@ import type { IconName } from "./icons/Icon";
 import { Button } from "./Button";
 import { Enter } from "./Enter";
 import { Txt } from "./Txt";
-import { useSkin, useTheme } from "@/theme/ThemeProvider";
+import { useTheme } from "@/theme/ThemeProvider";
 import { usePostLook } from "@/theme/usePostLook";
 import { mixColor } from "@/theme/themes";
 import { t } from "@/i18n";
@@ -52,7 +52,6 @@ function SkeletonNative({ count, reduced }: { count: number; reduced: boolean })
 
 function SkeletonBody({ count }: { count: number }) {
   const widths = ["86%", "64%", "92%", "48%", "74%", "58%"] as const;
-  const { pop, skin, line } = useSkin();
   const { colors, light } = useTheme();
   const frame = usePostLook().frame;
   if (frame === "flat") {
@@ -70,31 +69,6 @@ function SkeletonBody({ count }: { count: number }) {
                 {[0, 1, 2, 3].map((k) => (
                   <View key={k} className="h-[16px] w-[34px] rounded-full bg-chip" />
                 ))}
-              </View>
-            </View>
-          </View>
-        ))}
-      </View>
-    );
-  }
-  if (pop) {
-    // ポップのときは、読み込み中の影も太い線のカードの形に（線は淡く）
-    return (
-      <View style={{ paddingLeft: 10, paddingRight: 10 + skin.shadow, paddingTop: 6, gap: 12 + skin.shadow }}>
-        {Array.from({ length: count }, (_, i) => (
-          <View key={i}>
-            <View style={{ position: "absolute", left: skin.shadow, top: skin.shadow, right: -skin.shadow, bottom: -skin.shadow, borderRadius: skin.radius, backgroundColor: colors.line }} />
-            <View className="flex-row gap-[11px] bg-panel px-[16px] py-[14px]" style={{ borderRadius: skin.radius, borderWidth: line, borderColor: colors.line }}>
-              <View className="h-[48px] w-[48px] rounded-full bg-chip" />
-              <View className="flex-1 gap-[9px] pt-[6px]">
-                <View className="h-[13px] w-[40%] rounded-full bg-chip" />
-                <View className="h-[13px] rounded-full bg-chip" style={{ width: widths[i % widths.length] }} />
-                {i % 2 === 0 ? <View className="h-[13px] w-[42%] rounded-full bg-chip" /> : null}
-                <View className="flex-row gap-[8px] pt-[4px]">
-                  {[0, 1, 2, 3].map((k) => (
-                    <View key={k} className="h-[30px] w-[40px] rounded-[10px] bg-chip" />
-                  ))}
-                </View>
               </View>
             </View>
           </View>

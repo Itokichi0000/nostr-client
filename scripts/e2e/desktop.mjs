@@ -325,6 +325,30 @@ test("Mac 版：Marmot（MLS のグループ）をはじめると、鍵パッケ
   return { page };
 });
 
+test("Mac 版：音声ルームのため、このアプリの画面からのマイクの音声だけは許し、カメラ・画面の録画は許さない。声を運ぶ部品（WebCodecs・WebTransport）がある", async ({ page }) => {
+  const r = await page.evaluate(async () => {
+    const state = async (name) => {
+      try {
+        return (await navigator.permissions.query({ name })).state;
+      } catch (e) {
+        return e?.name ?? String(e);
+      }
+    };
+    return {
+      mic: await state("microphone"),
+      camera: await state("camera"),
+      webcodecs: typeof AudioEncoder === "function" && typeof AudioDecoder === "function",
+      webtransport: typeof WebTransport === "function",
+      worklet: typeof AudioWorkletNode === "function",
+    };
+  });
+  // 許可の判断（desktop/main.js の setPermissionCheckHandler）：マイクは許す、カメラは断る
+  if (r.mic !== "granted") throw new Error(`マイクの音声を許していない：${r.mic}`);
+  if (r.camera !== "denied") throw new Error(`カメラを断っていない：${r.camera}`);
+  if (!r.webcodecs || !r.webtransport || !r.worklet) throw new Error(`声を運ぶ部品がない：${JSON.stringify(r)}`);
+  return { page };
+});
+
 async function main() {
   if (!fs.existsSync(path.join(DESKTOP, "node_modules/electron/dist"))) {
     console.error("Electron がありません。先に cd desktop && npm install を実行してください");
