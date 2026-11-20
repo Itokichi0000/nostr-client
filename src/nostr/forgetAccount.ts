@@ -80,7 +80,7 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   // 描きかけのドット絵と、置いた署名の絵の URL（遊び機能 pixelArt・signature）
   forgetPixelDraft(pubkey);
   forgetSignature(pubkey);
-  // 集める・育てる：解いた実績・祝った gm ストリークの節目・あいさつした人（lib/play/collectStore.ts）
+  // 集める・育てる：解いた実績・あいさつした人（lib/play/collectStore.ts）
   forgetCollect(pubkey);
   forgetOnThisDay(pubkey);
   forgetBlockedRelays(pubkey);

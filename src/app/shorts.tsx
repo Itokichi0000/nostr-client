@@ -24,6 +24,7 @@ import { usePlay } from "@/lib/play/flags";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { usePreloadProfiles } from "@/nostr/directory";
 import { useDeleted } from "@/nostr/hidden";
+import { GLOBAL_RELAYS } from "@/config/relays";
 import { mediaFeedFilter, parseVideo, VIDEO_KINDS, type VideoInfo } from "@/nostr/mediaPosts";
 import { useMuteFilter } from "@/nostr/mute";
 import { useNoteStats, watchStats } from "@/nostr/stats";
@@ -116,6 +117,9 @@ const Page = memo(function Page({ item, active, height, width }: { item: Item; a
   );
 });
 
+/** 「みんな」の動画を読むリレー：世界の大きなリレーと、縦の短い動画の多い divine.video のリレー */
+const SHORTS_RELAYS = [...GLOBAL_RELAYS, "wss://relay.divine.video"];
+
 export default function ShortsScreen() {
   const on = usePlay("shorts");
   const me = useAccount((s) => s.pubkey);
@@ -124,10 +128,15 @@ export default function ShortsScreen() {
   const { width, height } = useWindowDimensions();
   const focused = useIsFocused();
   const authors = useMemo(() => [...new Set([...follows, ...(me ? [me] : [])])].sort(), [follows, me]);
-  const feed = useNoteFeed(on && authors.length > 0 ? { kinds: VIDEO_KINDS as NDKKind[], authors } : null, "shorts", undefined, {
-    verifyOnShow: true,
-    revision: String(authors.length),
-  });
+  // フォローの人だけか、みんな（世界の大きなリレーと、縦の短い動画の多い divine.video のリレー）か
+  const [source, setSource] = useState<"follow" | "all">("follow");
+  const all = source === "all";
+  const feed = useNoteFeed(
+    !on ? null : all ? { kinds: VIDEO_KINDS as NDKKind[] } : authors.length > 0 ? { kinds: VIDEO_KINDS as NDKKind[], authors } : null,
+    all ? "shorts:all" : "shorts",
+    all ? SHORTS_RELAYS : undefined,
+    { verifyOnShow: true, revision: all ? "all" : String(authors.length) },
+  );
   // 行（NoteRow）を通らずに、人の名前と一緒に出すので、署名を確かめたものだけ
   const verified = useVerifiedOnly(feed.events);
   const notMuted = useMuteFilter();
@@ -137,11 +146,13 @@ export default function ShortsScreen() {
     const out: Item[] = [];
     for (const event of verified) {
       if (!fresh(event) || !notMuted(event) || deleted[event.id]) continue;
+      // 知らない人の動画（みんな）は、閲覧注意のものを出さない（押す前に再生がはじまるため）
+      if (all && event.tags.some((tag) => tag[0] === "content-warning")) continue;
       const info = parseVideo(event);
       if (info?.short) out.push({ event, info });
     }
     return out;
-  }, [verified, notMuted, deleted]);
+  }, [verified, notMuted, deleted, all]);
 
   // 上げた人の名前・アイコンを、まとめて読んでおく（フォローの人でも、開いてすぐは手元にないことがある）
   const people = useMemo(() => [...new Set(items.map((i) => i.event.pubkey))], [items]);
@@ -173,11 +184,13 @@ export default function ShortsScreen() {
         <Notice title={t("ショート動画はオフになっています")} body={t("設定 →「遊び機能」でオンにすると、ここで見られます")} />
       ) : items.length === 0 ? (
         <Notice
-          title={feed.eose ? t("縦の短い動画がまだありません") : t("読み込んでいます…")}
-          body={feed.eose ? t("フォローしている人が縦の短い動画（NIP-71）を上げると、ここに並びます") : ""}
+          title={feed.eose || (!all && authors.length === 0) ? t("縦の短い動画がまだありません") : t("読み込んでいます…")}
+          body={feed.eose || (!all && authors.length === 0) ? (all ? t("しばらくしてから、もう一度開いてください") : t("フォローしている人が縦の短い動画（NIP-71）を上げると、ここに並びます")) : ""}
+          action={!all ? { label: t("みんなの動画を見る"), onPress: () => setSource("all") } : undefined}
         />
       ) : (
         <FlatList
+          key={source}
           data={items}
           keyExtractor={(i) => i.event.id}
           renderItem={renderItem}
@@ -204,6 +217,27 @@ export default function ShortsScreen() {
       >
         <Icon name="close" size={20} color={WHITE} />
       </Pressable>
+      {on ? (
+        <View style={{ position: "absolute", top: insets.top + 12, alignSelf: "center", flexDirection: "row", gap: 4, padding: 3, borderRadius: 18, backgroundColor: "rgba(0,0,0,0.45)" }}>
+          {(["follow", "all"] as const).map((s) => (
+            <Pressable
+              key={s}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: source === s }}
+              accessibilityLabel={s === "follow" ? t("フォローの人の動画") : t("みんなの動画")}
+              onPress={() => {
+                setIndex(0);
+                setSource(s);
+              }}
+              style={{ height: 30, paddingHorizontal: 14, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: source === s ? WHITE : "transparent" }}
+            >
+              <Txt className="text-[13px] font-bold" style={{ color: source === s ? "#000" : WHITE }}>
+                {s === "follow" ? t("フォロー") : t("みんな")}
+              </Txt>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
       {items.length > 0 ? (
         <View style={{ position: "absolute", top: insets.top + 20, right: 14 }} pointerEvents="none">
           <Txt className="text-[12px] font-bold" style={{ color: WHITE, opacity: 0.8 }} testID="shorts-position">
@@ -216,7 +250,7 @@ export default function ShortsScreen() {
   );
 }
 
-function Notice({ title, body }: { title: string; body: string }) {
+function Notice({ title, body, action }: { title: string; body: string; action?: { label: string; onPress: () => void } }) {
   return (
     <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 28 }}>
       <Txt round className="text-center text-[16px]" style={{ color: WHITE }}>
@@ -226,6 +260,13 @@ function Notice({ title, body }: { title: string; body: string }) {
         <Txt className="text-center text-[13px] leading-[20px]" style={{ color: WHITE, opacity: 0.75 }}>
           {body}
         </Txt>
+      ) : null}
+      {action ? (
+        <Pressable accessibilityRole="button" onPress={action.onPress} style={{ marginTop: 8, height: 40, paddingHorizontal: 18, borderRadius: 20, backgroundColor: WHITE, alignItems: "center", justifyContent: "center" }}>
+          <Txt className="text-[14px] font-bold" style={{ color: "#000" }}>
+            {action.label}
+          </Txt>
+        </Pressable>
       ) : null}
     </View>
   );

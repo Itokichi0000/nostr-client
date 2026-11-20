@@ -67,12 +67,16 @@ const play: Dict = {
 
   // ── ショート動画（機能の名前・説明・メニュー・画面）
   "ショート動画": "Short videos",
-  "フォローの人の縦の短い動画を、縦にはらって続けて見る画面（メニューに出ます）": "A full-screen viewer for vertical short videos from people you follow (appears in the menu)",
+  "縦の短い動画を、縦にはらって続けて見る画面（フォローの人・みんな。メニューに出ます）": "Swipe through short vertical videos, from people you follow or everyone (shows in the menu)",
   "ショート": "Shorts",
   "縦にはらって見る": "Swipe to watch",
   "フォローの人の縦の短い動画を、続けて見る": "Watch vertical short videos from people you follow",
   "いいね {n}件": (v) => plural(v.n, "like", "likes"),
   "いいね {n}件、いいね済み": (v) => `${plural(v.n, "like", "likes")}, liked`,
+  "しばらくしてから、もう一度開いてください": "Try opening it again in a little while",
+  "みんなの動画を見る": "See videos from everyone",
+  "フォローの人の動画": "Videos from people you follow",
+  "みんなの動画": "Videos from everyone",
   "ショート動画はオフになっています": "Short videos are turned off",
   "設定 →「遊び機能」でオンにすると、ここで見られます": "Turn it on in Settings → Fun features to watch here",
   "縦の短い動画がまだありません": "No short videos yet",

@@ -11276,7 +11276,7 @@ async function turnOnPlay(page, on) {
   await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
 }
 
-test("ショート動画（遊び機能・初期オフ）：オンにするとメニューに出て、フォローの人の縦の短い動画だけを 1 本ずつ縦にめくって見られる。見えている 1 本だけ再生する", async () => {
+test("ショート動画（遊び機能・初期オン）：オフにするとメニューから消え、オンならメニューに出て、フォローの人の縦の短い動画だけを 1 本ずつ縦にめくって見られる。見えている 1 本だけ再生する", async () => {
   const me = user("e2e-shorts-me");
   const friend = user("e2e-shorts-friend");
   const muted = user("e2e-shorts-muted");
@@ -11290,7 +11290,8 @@ test("ショート動画（遊び機能・初期オフ）：オンにすると�
   await publish(friend, { kind: 21, created_at: now() - 100, content: "横の動画", tags: [["title", "横の動画"], ["imeta", `url ${clip}?3`, "m video/webm", "dim 160x90"]] });
   await publish(muted, { kind: 22, created_at: now() - 50, content: "ミュートした人の動画", tags: [["imeta", `url ${clip}?4`, "m video/webm", "dim 90x160"]] });
   const page = await open(me, { prefs: { mutedPubkeys: [muted.pk] } });
-  // 初期オフ：メニューに出ない・画面を開いても読み込まない
+  // オフにすると：メニューに出ない・画面を開いても読み込まない
+  await turnOnPlay(page, { shorts: false });
   await goInApp(page, "/me");
   await until(async () => (await page.getByLabel("機能をさがす").filter({ visible: true }).count()) > 0, "メニューが開かない", 15_000);
   if ((await page.getByRole("button", { name: /^ショート動画/ }).filter({ visible: true }).count()) > 0) throw new Error("オフなのに、メニューにショート動画がある");
@@ -14719,29 +14720,8 @@ test("表示モード・朝刊（初期オフ）：きのう（日本時間）�
   return page;
 });
 
-// ── 集める・育てる・続ける（collect7）：実績バッジ・育つ焚き火・gm ストリーク・今日のお題・絵文字図鑑・年間まとめ・
+// ── 集める・育てる・続ける（collect7）：実績バッジ・今日のお題・絵文字図鑑・年間まとめ・
 //    フォローおみくじ・はじめましてボタン・穴に叫ぶ・下書き供養・相性チェック
-
-/** 端末内の統計（lib/localStats.ts）を置いて読み込み直す。days は [何日前, { posts, reactions… }] の並び */
-async function collectSeedStats(page, me, days) {
-  await page.evaluate(
-    ([pk, days]) => {
-      const pad = (n) => String(n).padStart(2, "0");
-      const key = (back) => {
-        const d = new Date(Date.now() - back * 86400_000);
-        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-      };
-      const empty = { posts: 0, reactions: 0, replies: 0, zapsIn: 0, satsIn: 0, zapsOut: 0, satsOut: 0 };
-      const out = {};
-      for (const [back, v] of days) out[key(back)] = { ...empty, ...v };
-      const t = Math.floor(Date.now() / 1000);
-      localStorage.setItem(`noroshi.stats.${pk}`, JSON.stringify({ v: 1, since: t - 40 * 86400, until: t - 60, days: out, seen: [] }));
-    },
-    [me.pk, days],
-  );
-  await page.goto(BASE);
-  await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
-}
 
 /** 投稿画面から 1 つ上げて、リレーに届くまで待つ */
 async function collectPost(page, me, text) {
@@ -14772,52 +14752,6 @@ test("実績バッジ（初期オン）：はじめて投稿すると「はじ�
   await turnOnPlay(page, { achievements: false });
   await goInApp(page, "/achievements");
   await until(() => visible(page, "「実績バッジ」はオフになっています"), "オフなのに、実績の画面が出る");
-  return page;
-});
-
-test("育つ焚き火（初期オン）：この 7 日の記録で大きさが変わり（新しい日ほど重い）、自分のプロフィールにだけ出る。記録がなければ「消えかけ」", async () => {
-  const me = user("e2e-fire-me");
-  const friend = user("e2e-fire-friend");
-  await Promise.all([profile(me), profile(friend)]);
-  const page = await open(me);
-  await page.goto(`${BASE}/user/${me.pk}`);
-  await page.getByTestId("growing-fire-0").waitFor({ timeout: 15_000 });
-  // 今日 5 投稿・10 リアクション = 25 点 → めらめら（3）
-  await collectSeedStats(page, me, [[0, { posts: 5, reactions: 10 }]]);
-  await page.goto(`${BASE}/user/${me.pk}`);
-  await page.getByTestId("growing-fire-3").waitFor({ timeout: 15_000 });
-  if (!(await visible(page, "めらめら"))) throw new Error("段の名前が出ない");
-  // 同じ数でも 6 日前なら小さい（25 × 1/7 ≒ 3.6 → くすぶり）
-  await collectSeedStats(page, me, [[6, { posts: 5, reactions: 10 }]]);
-  await page.goto(`${BASE}/user/${me.pk}`);
-  await page.getByTestId("growing-fire-1").waitFor({ timeout: 15_000 });
-  // ほかの人のプロフィールには出さない
-  await page.goto(`${BASE}/user/${friend.pk}`);
-  await until(() => visible(page, "フォロワー"), "相手のプロフィールが出ない", 15_000);
-  await sleep(800);
-  if ((await page.locator('[data-testid^="growing-fire-"]').count()) > 0) throw new Error("ほかの人のプロフィールに焚き火が出ている");
-  return page;
-});
-
-test("gm ストリーク（初期オン）：6 日続けたあと今日投稿すると 7 日の節目を祝い、マイページのカードが 7 日連続になる。同じひと続きでは 2 回祝わない", async () => {
-  const me = user("e2e-gm-me");
-  await profile(me);
-  const page = await open(me, { play: { achievements: false } });
-  await collectSeedStats(page, me, [1, 2, 3, 4, 5, 6].map((b) => [b, { posts: 1 }]));
-  await page.goto(`${BASE}/user/${me.pk}`);
-  await page.getByTestId("gm-streak-card").waitFor({ timeout: 15_000 });
-  if ((await page.getByLabel("連続投稿 6 日").count()) === 0) throw new Error("きのうまでの 6 日が出ない");
-  if (!(await visible(page, "今日はまだ投稿していません。今日のうちに投稿すると続きます"))) throw new Error("今日まだ投稿していないことを知らせない");
-  await collectPost(page, me, "七日目の gm");
-  await until(() => visible(page, "7 日連続でのろしを上げました！"), "7 日目に投稿しても、節目を祝わない", 15_000);
-  if (!(await page.evaluate(() => window.__noroshiFx.includes("confetti")))) throw new Error("節目で紙吹雪を出していない");
-  // 端末内の統計は 1.2 秒ためてから保存する（lib/localStats.ts）。保存される前に読み込み直さない
-  await sleep(1800);
-  await page.goto(`${BASE}/user/${me.pk}`);
-  await until(async () => (await page.getByLabel("連続投稿 7 日").count()) > 0, "カードが 7 日連続にならない", 15_000);
-  await collectPost(page, me, "七日目の二つ目");
-  await sleep(2500);
-  if (await page.evaluate(() => window.__noroshiFx.includes("confetti"))) throw new Error("同じ節目を 2 回祝った");
   return page;
 });
 

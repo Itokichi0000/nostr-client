@@ -1,8 +1,6 @@
 // i18n-ignore-file（実績・焚き火の段の名前の表。出すところで t() を通す。英語の訳は src/i18n/en/playCollect7.ts に手で足す）
 // 「集める・育てる・続ける」の遊び機能（まとまり collect7）の計算。画面・保存の部品を持たない（tests/unit/collect7.test.ts が Node で読む）。
 // - 実績バッジ（achievements）：端末内の統計（lib/localStats.ts）の合計から決まる。端末の中だけで解く（公開しない）
-// - 育つ焚き火（growingFire）：直近 7 日の投稿・交流を、新しい日ほど重く数えて 5 段階に
-// - gm ストリーク（gmStreak）：連続投稿日数の節目（7・30・100 日）を、続いているひと続きごとに 1 回だけ祝う
 // - 日付で決める（今日のお題・フォローおみくじ）：日本時間の日付と FNV-1a の 32 ビットのハッシュ
 // - 相性チェック（compat）・絵文字図鑑（emojiDex）・はじめましてボタン（hello）・年間まとめ（yearReview）
 import { longestStreak, shiftDay, sumDays, type Days, type DayStats } from "../statsMath";
@@ -77,73 +75,6 @@ export function cleanUnlocked(raw: unknown): Record<string, number> {
   }
   return out;
 }
-
-// ── 育つ焚き火
-
-/** 焚き火の段（0〜4）の名前 */
-export const FIRE_LEVELS: readonly { label: string; hint: string }[] = [
-  { label: "消えかけ", hint: "しばらく火の番をしていません" },
-  { label: "くすぶり", hint: "小さな火がついています" },
-  { label: "ぱちぱち", hint: "火が育ってきました" },
-  { label: "めらめら", hint: "よく燃えています" },
-  { label: "大焚き火", hint: "丘の上まで煙がのぼっています" },
-];
-
-/** 段に上がる点（level i は FIRE_STEPS[i] 点から） */
-export const FIRE_STEPS = [0, 1, 8, 20, 45] as const;
-/** 焚き火を数える日数 */
-export const FIRE_WINDOW = 7;
-/** 1 日に数える点の上限（1 日にたくさん投稿しても、それだけで大焚き火にしない） */
-export const FIRE_DAY_CAP = 30;
-
-/** その日の点：投稿 3・返信をもらう 2・Zap（もらう・送る）2・リアクション 1 */
-export function dayPoints(d: DayStats | undefined): number {
-  if (!d) return 0;
-  return Math.min(FIRE_DAY_CAP, d.posts * 3 + d.replies * 2 + d.zapsIn * 2 + d.zapsOut * 2 + d.reactions);
-}
-
-/** 直近 7 日の点。今日は 7/7、6 日前は 1/7 の重み（放っておくと日ごとに小さくなる） */
-export function fireScore(days: Days, today: string): number {
-  let score = 0;
-  for (let age = 0; age < FIRE_WINDOW; age++) score += (dayPoints(days[shiftDay(today, -age)]) * (FIRE_WINDOW - age)) / FIRE_WINDOW;
-  return Math.round(score * 10) / 10;
-}
-
-/** 点から段（0〜4） */
-export function fireLevel(score: number): number {
-  let level = 0;
-  for (let i = 1; i < FIRE_STEPS.length; i++) if (score >= FIRE_STEPS[i]) level = i;
-  return level;
-}
-
-/** 次の段まであと何点か（いちばん上なら null） */
-export function toNextLevel(score: number): number | null {
-  const level = fireLevel(score);
-  if (level >= FIRE_STEPS.length - 1) return null;
-  return Math.max(0.1, Math.round((FIRE_STEPS[level + 1] - score) * 10) / 10);
-}
-
-// ── gm ストリーク
-
-export const GM_MILESTONES = [7, 30, 100] as const;
-
-/**
- * いま祝う節目。streak は currentStreak（statsMath.ts）の結果。今日まだ投稿していない（atRisk）ときは祝わない。
- * 鍵はひと続きの始まりの日つき（同じひと続きで同じ節目を 2 回祝わない。とぎれてまた 7 日続いたら、また祝う）。
- * いくつも越えていたら（機能をあとでオンにした）、いちばん大きいものだけ
- */
-export function milestoneToCelebrate(streak: { days: number; atRisk: boolean }, today: string, celebrated: readonly string[]): { milestone: number; key: string } | null {
-  if (streak.atRisk || streak.days <= 0) return null;
-  const start = shiftDay(today, -(streak.days - 1));
-  let pick: number | null = null;
-  for (const m of GM_MILESTONES) if (streak.days >= m) pick = m;
-  if (pick === null) return null;
-  const key = `${pick}:${start}`;
-  return celebrated.includes(key) ? null : { milestone: pick, key };
-}
-
-/** 次の節目（なければ null） */
-export const nextMilestone = (days: number): number | null => GM_MILESTONES.find((m) => m > days) ?? null;
 
 // ── 日付で決める
 

@@ -14,27 +14,21 @@ import {
   DEX_MAX,
   emojiTagsOf,
   EMPTY_HELLO,
-  fireLevel,
-  fireScore,
-  FIRE_STEPS,
   fnv1a,
   hashtagsOf,
   HELLO_DAILY_MAX,
   jstDay,
-  milestoneToCelebrate,
   newlyUnlocked,
-  nextMilestone,
   omikujiPick,
   progressOf,
   recordHello,
-  toNextLevel,
   topicIndex,
   totalsOf,
   yearSummary,
 } from "../../src/lib/play/collectMath";
 import { DAILY_TOPICS } from "../../src/lib/play/dailyTopics";
 import { clipText, layoutYearCard, yearCardFileName } from "../../src/lib/play/yearCard";
-import { addToDay, currentStreak, emptyDay, shiftDay, type Days } from "../../src/lib/statsMath";
+import { emptyDay, shiftDay, type Days } from "../../src/lib/statsMath";
 
 const https = (u: string) => u.startsWith("https://");
 const pk = (n: number) => n.toString(16).padStart(64, "0");
@@ -67,47 +61,6 @@ test("実績：id は重ならず、合計から解ける。新しく解いた�
   assert.deepEqual(cleanUnlocked({ post1: 1700000000, nope: 1, react1: "x", zapIn1: -3, constructor: 5 }), { post1: 1700000000 });
   assert.deepEqual(cleanUnlocked(null), {});
   assert.deepEqual(cleanUnlocked([1, 2]), {});
-});
-
-test("育つ焚き火：新しい日ほど重く、放っておくと小さくなる。1 日の点には上限がある", () => {
-  const today = "2026-11-17";
-  assert.equal(fireScore({}, today), 0);
-  assert.equal(fireLevel(0), 0);
-  // 今日 1 投稿 = 3 点 → くすぶり
-  const one = daysWith([[today, { posts: 1 }]]);
-  assert.equal(fireScore(one, today), 3);
-  assert.equal(fireLevel(fireScore(one, today)), 1);
-  // 同じ投稿でも 6 日前なら 1/7 の重み
-  const old = daysWith([[shiftDay(today, -6), { posts: 1 }]]);
-  assert.equal(fireScore(old, today), 0.4);
-  // 7 日より前は数えない
-  assert.equal(fireScore(daysWith([[shiftDay(today, -7), { posts: 50 }]]), today), 0);
-  // 1 日の点は 30 まで
-  assert.equal(fireScore(daysWith([[today, { posts: 100 }]]), today), 30);
-  // 毎日よく投稿・交流していれば大焚き火
-  const busy = daysWith(Array.from({ length: 7 }, (_x, i) => [shiftDay(today, -i), { posts: 3, replies: 2, reactions: 5 }] as [string, object]));
-  assert.equal(fireLevel(fireScore(busy, today)), 4);
-  assert.equal(toNextLevel(fireScore(busy, today)), null);
-  assert.equal(toNextLevel(3), FIRE_STEPS[2] - 3);
-  for (let i = 0; i < FIRE_STEPS.length; i++) assert.equal(fireLevel(FIRE_STEPS[i]), i);
-});
-
-test("gm ストリーク：今日投稿して節目に届いたら、そのひと続きで 1 回だけ祝う", () => {
-  const today = "2026-11-17";
-  let days: Days = {};
-  for (let i = 0; i < 7; i++) days = addToDay(days, shiftDay(today, -i), "posts", 1);
-  const s = currentStreak(days, today);
-  assert.deepEqual(s, { days: 7, atRisk: false });
-  const c = milestoneToCelebrate(s, today, []);
-  assert.deepEqual(c, { milestone: 7, key: `7:${shiftDay(today, -6)}` });
-  assert.equal(milestoneToCelebrate(s, today, [c!.key]), null);
-  // 次の日、まだ投稿していない（atRisk）なら祝わない
-  assert.equal(milestoneToCelebrate(currentStreak(days, shiftDay(today, 1)), shiftDay(today, 1), []), null);
-  // 6 日では祝わない・いくつも越えていたらいちばん大きい節目
-  assert.equal(milestoneToCelebrate({ days: 6, atRisk: false }, today, []), null);
-  assert.equal(milestoneToCelebrate({ days: 45, atRisk: false }, today, [])?.milestone, 30);
-  assert.equal(nextMilestone(8), 30);
-  assert.equal(nextMilestone(100), null);
 });
 
 test("日付で決める：日本時間の日付・FNV-1a・今日のお題とフォローおみくじは同じ入力なら同じ", () => {

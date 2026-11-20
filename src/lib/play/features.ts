@@ -56,7 +56,7 @@ export const PLAY_FEATURES: PlayFeature[] = [
   { id: "selfMemo", label: "自分へのメモ", desc: "DM の一覧のいちばん上に、自分だけが読めるメモの置き場を出します", group: "handy", kind: "feature", defaultOn: true }, // i18n-ignore
   { id: "reminderNotify", label: "リマインダーを端末の通知でも", desc: "「あとで知らせる」を、アプリを閉じていても端末の通知で知らせます", group: "handy", kind: "feature", defaultOn: true, platforms: ["ios", "android"] }, // i18n-ignore
   { id: "musicStatus", label: "聴いている曲", desc: "空の合図に、いま聴いている曲を出せます（ほかの人の曲も出ます）", group: "handy", kind: "feature", defaultOn: true }, // i18n-ignore
-  { id: "shorts", label: "ショート動画", desc: "フォローの人の縦の短い動画を、縦にはらって続けて見る画面（メニューに出ます）", group: "handy", kind: "feature", defaultOn: false }, // i18n-ignore
+  { id: "shorts", label: "ショート動画", desc: "縦の短い動画を、縦にはらって続けて見る画面（フォローの人・みんな。メニューに出ます）", group: "handy", kind: "feature", defaultOn: true }, // i18n-ignore
   { id: "bookmarkFolders", label: "ブックマークのフォルダ", desc: "ブックマークをフォルダに分けて取っておけます（フォルダの中身は公開のリストです）", group: "handy", kind: "feature", defaultOn: false }, // i18n-ignore
   { id: "bookmarkFire", label: "薪をくべる", desc: "ブックマークすると、焚き火に薪をくべる小さな火が上がります", group: "fx", kind: "fx", defaultOn: true }, // i18n-ignore
   // ── 投稿を作る（post2：合言葉・俳句・語尾・酔っ払いガード・タイプライター音・ルーレット・使い捨て）
@@ -98,8 +98,6 @@ export const PLAY_FEATURES: PlayFeature[] = [
   { id: "modeNewspaper", label: "朝刊モード", desc: "きのう（日本時間）の投稿を紙面に。反応のいちばん多い投稿が一面です", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
   // ── 集める・育てる・続ける（collect7。計算は lib/play/collectMath.ts。docs/notes/collect7.md）
   { id: "achievements", label: "実績バッジ", desc: "この端末の記録から、はじめての投稿・10 日連続などの実績を解きます（端末の中だけ。公開しません）", group: "collect", kind: "feature", defaultOn: true }, // i18n-ignore
-  { id: "growingFire", label: "育つ焚き火", desc: "投稿・交流で大きくなり、放っておくと小さくなる焚き火を、マイページに出します（自分にだけ見えます）", group: "collect", kind: "feature", defaultOn: true }, // i18n-ignore
-  { id: "gmStreak", label: "gm ストリーク", desc: "連続投稿日数をマイページに出し、7・30・100 日の節目で祝います", group: "collect", kind: "feature", defaultOn: true }, // i18n-ignore
   { id: "dailyTopic", label: "今日のお題", desc: "日付で決まるお題を 1 つ出します（だれが見ても同じ）。メニューの遊び場から開きます", group: "collect", kind: "feature", defaultOn: false }, // i18n-ignore
   { id: "emojiDex", label: "絵文字図鑑", desc: "見かけたカスタム絵文字を、この端末に集めます（500 個まで）", group: "collect", kind: "feature", defaultOn: true }, // i18n-ignore
   { id: "yearReview", label: "年間まとめ", desc: "1 年の投稿の数・よく投稿した月や曜日・連続日数を、1 枚のカードにします", group: "collect", kind: "feature", defaultOn: true }, // i18n-ignore

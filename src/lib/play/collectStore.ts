@@ -1,6 +1,6 @@
 // 「集める・育てる・続ける」（collect7）の、アカウントごとに端末にだけ置く記録（リレーには出さない）。
 // - 解いた実績（noroshi.play.ach.<公開鍵>）：実績の id → 解いた時刻（秒）
-// - 祝った gm ストリークの節目（noroshi.play.gm.<公開鍵>）：「節目:ひと続きの始まりの日」の並び
+// - 前の版の gm ストリークの節目（noroshi.play.gm.<公開鍵>）：機能はやめたが、ログアウトで消す
 // - はじめましてボタンであいさつした人と、今日の数（noroshi.play.hello.<公開鍵>）
 // ログアウト・アカウントを外すときに forgetCollect で消す（nostr/forgetAccount.ts）。計算は collectMath.ts
 import { create } from "zustand";
@@ -13,7 +13,6 @@ const achKey = (pk: string) => `noroshi.play.ach.${pk}`;
 const gmKey = (pk: string) => `noroshi.play.gm.${pk}`;
 const helloKey = (pk: string) => `noroshi.play.hello.${pk}`;
 /** 祝った節目を覚えておく数 */
-const MAX_CELEBRATED = 30;
 
 type State = { unlocked: Record<string, Record<string, number>>; hello: Record<string, HelloLog> };
 
@@ -65,18 +64,6 @@ export function markUnlocked(pk: string, ids: readonly string[], at: number) {
   for (const id of ids) if (!Object.hasOwn(next, id)) next[id] = at;
   useStore.setState((s) => ({ unlocked: { ...s.unlocked, [pk]: next } }));
   writeJson(achKey(pk), next);
-}
-
-// ── gm ストリークの節目
-
-export function readCelebrated(pk: string): string[] {
-  const raw = readJson(gmKey(pk));
-  return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string" && x.length <= 40).slice(-MAX_CELEBRATED) : [];
-}
-
-export function addCelebrated(pk: string, key: string) {
-  if (!HEX64.test(pk)) return;
-  writeJson(gmKey(pk), [...readCelebrated(pk).filter((k) => k !== key), key].slice(-MAX_CELEBRATED));
 }
 
 // ── はじめましてボタン

@@ -220,11 +220,9 @@ export function Services() {
     return () => stopBookmarkFolders();
   }, [me, foldersOn]);
 
-  // 実績バッジ・gm ストリークの節目（遊び機能 achievements・gmStreak。端末内の統計を見て祝う。components/collect/collectWatch.ts）
+  // 実績バッジ（遊び機能 achievements。端末内の統計を見て祝う。components/collect/collectWatch.ts）
   const achOn = usePlay("achievements");
-  const gmOn = usePlay("gmStreak");
-  const collectOn = achOn || gmOn;
-  useEffect(() => (me && collectOn ? startCollectWatch(me) : undefined), [me, collectOn]);
+  useEffect(() => (me && achOn ? startCollectWatch(me) : undefined), [me, achOn]);
   // 今日の焚き火の夜の知らせ（遊び機能 dailyFire。iPhone・Android。許可はここでは聞かず、許されているときだけ次の分を頼む）
   const dailyFireOn = usePlay("dailyFire");
   useEffect(() => {
