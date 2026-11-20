@@ -24,6 +24,7 @@ import playReact4 from "./playReact4";
 import group9 from "./group9";
 import playLive8 from "./playLive8";
 import dmReceipts from "./dmReceipts";
+import collab from "./collab";
 
 export const EN_PARTS: Record<string, Dict> = {
   common,
@@ -48,6 +49,7 @@ export const EN_PARTS: Record<string, Dict> = {
   group9,
   playLive8,
   dmReceipts,
+  collab,
 };
 
 export const EN: Dict = Object.assign({}, ...Object.values(EN_PARTS)) as Dict;

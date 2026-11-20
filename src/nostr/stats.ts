@@ -514,6 +514,15 @@ const riders = new Map<number, (event: NDKEvent) => void>();
 export function rideStatsQuery(kind: number, onEvent: (event: NDKEvent) => void) {
   riders.set(kind, onEvent);
 }
+/**
+ * 反応の数の問い合わせに届いたイベントを、数えるのとは別に見せてもらう（共同投稿の承認のリポスト。nostr/collab.ts）。
+ * 署名も id も確かめていない（skipValidation）ので、受け手が使う前に verified() で確かめる。ここでは数を変えない
+ */
+const peekers: ((event: NDKEvent | NostrEvent, relay?: NDKRelay) => void)[] = [];
+/** 2 つ目からの写し（onEventDup）も渡す（先の写しが署名だけ壊したものでも、本物の写しを受け手が確かめられるように） */
+export function peekStatsQuery(onEvent: (event: NDKEvent | NostrEvent, relay?: NDKRelay) => void) {
+  peekers.push(onEvent);
+}
 /** この投稿の反応の数を聞いている（聞いた）か。相乗りする側が、同じ投稿を別に聞かないために見る */
 export const statsWatching = (id: string) => watched.has(id);
 
@@ -652,12 +661,14 @@ function runJobs() {
               return rider(event);
             }
             countRelay(event, relay);
+            for (const peek of peekers) peek(event);
             if (job.me && event.pubkey === job.me && ownKinds.includes(event.kind ?? -1)) applyOwn(event);
             else apply(event, job.me);
           },
           onEventDup: (event: NDKEvent | NostrEvent, relay?: NDKRelay) => {
             const rider = riders.get(event.kind ?? -1);
             if (!rider) countRelay(event, relay);
+            if (!rider && job.gen === generation) for (const peek of peekers) peek(event, relay);
             // 先の写しが確かめに通らなかったものだけ、この写しで確かめ直す（自分の反応・相乗りの種類）
             if (!event.id || !recheck.delete(event.id) || job.gen !== generation) return;
             const copy = event instanceof NDKEvent ? event : new NDKEvent(ndk, event);

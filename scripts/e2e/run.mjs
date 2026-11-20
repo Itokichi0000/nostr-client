@@ -16601,6 +16601,95 @@ test("会場チェックイン：参加者は会場の QR のリンクを開き�
   return page;
 });
 
+test("共同投稿：いっしょに書いた人を選ぶと p と noroshi-collab が付き、相手が承認する（リポスト＋accept）まで名前は並ばず、承認すると「A と B」になる", async () => {
+  const me = user("e2e-collab-author");
+  const friend = user("e2e-collab-friend");
+  const stranger = user("e2e-collab-stranger");
+  await Promise.all([profile(me), profile(friend), profile(stranger)]);
+  await contacts(me, [friend, stranger]);
+  const page = await open(me);
+  await page.getByLabel("投稿する（のろしを上げる）").filter({ visible: true }).first().click();
+  await page.getByLabel("投稿の本文").fill("ふたりで書いた投稿");
+  await composeTool(page, "いっしょに書いた人");
+  await until(() => visible(page, "いっしょに書いた人を選ぶ"), "いっしょに書いた人を選ぶ画面が出ない");
+  await page.getByRole("checkbox", { name: friend.name }).click();
+  await page.getByText("1 人と共同投稿にする").click();
+  await page.getByTestId("collab-panel").filter({ visible: true }).first().waitFor({ timeout: 5000 });
+  await until(() => visible(page, `${friend.name} と共同投稿`), "決めた札に、いっしょに書いた人の名前が出ない");
+  await shotIf(page, "collab-compose");
+  await page.getByRole("button", { name: "のろしを上げる", exact: true }).filter({ visible: true }).last().click();
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "ふたりで書いた投稿"), "投稿がリレーに届かない", 20_000);
+  const post = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content === "ふたりで書いた投稿");
+  const has = (name, value) => post.tags.some((t) => t[0] === name && t[1] === value);
+  if (!has("p", friend.pk) || !has("noroshi-collab", friend.pk) || post.tags.filter((t) => t[0] === "noroshi-collab").length !== 1)
+    throw new Error(`共同投稿のタグがおかしい：${JSON.stringify(post.tags)}`);
+
+  // 承認するまでは名前を並べず、自分の画面にだけ「承認待ち」
+  await goInApp(page, "/");
+  await until(() => visible(page, `${friend.name} の承認待ち`), "自分の共同投稿に「承認待ち」が出ない", 15_000);
+  if ((await page.getByTestId("collab-names").filter({ visible: true }).count()) > 0) throw new Error("承認する前に名前を並べた");
+  // 署名の壊れた「承認」と、書かれていない人の「承認」では並べない
+  const acceptTags = [["e", post.id, RELAY], ["p", me.pk], ["noroshi-collab", "accept"]];
+  await sendRaw(forge(friend, { kind: 6, created_at: now(), content: JSON.stringify(post), tags: acceptTags }));
+  await publish(stranger, { kind: 6, created_at: now(), content: JSON.stringify(post), tags: acceptTags });
+  await sleep(4000);
+  if ((await page.getByTestId("collab-names").filter({ visible: true }).count()) > 0) throw new Error("偽の承認・書かれていない人の承認で名前を並べた");
+  // 本物の承認（いっしょに書いた人のリポスト＋accept）
+  await publish(friend, { kind: 6, created_at: now() + 1, content: JSON.stringify(post), tags: acceptTags });
+  await until(async () => (await page.getByTestId("collab-names").filter({ visible: true }).count()) > 0, "承認が届いても「A と B」にならない", 20_000);
+  const names = await page.getByTestId("collab-names").filter({ visible: true }).first().getAttribute("aria-label");
+  if (!names?.includes(me.name) || !names.includes(friend.name)) throw new Error(`名前の行に 2 人が並ばない：${names}`);
+  if (names.includes(stranger.name)) throw new Error("書かれていない人の名前まで並べた");
+  await until(async () => !(await visible(page, `${friend.name} の承認待ち`)), "承認したのに「承認待ち」が残る");
+  // 承認のリポストは「〜がリポスト」の見出しでなく、共同投稿として 1 行だけ（同じ投稿を 2 回並べない）
+  if ((await page.getByText("ふたりで書いた投稿").filter({ visible: true }).count()) !== 1) throw new Error("共同投稿が 2 回並んだ");
+  await shotIf(page, "collab-home");
+  // スレッドの主役にも、いっしょに書いた人
+  await goInApp(page, `/thread/${post.id}`);
+  await page.getByTestId("collab-focus").filter({ visible: true }).first().waitFor({ timeout: 10_000 });
+  await shotIf(page, "collab-thread");
+  if (page.errors.length > 0) throw new Error(`エラー：${page.errors[0]}`);
+  return page;
+});
+
+test("共同投稿：お願いは通知に出て、「承認する」でリポスト（kind 6・accept）を出し、「断る」は端末の中だけで通知から消える", async () => {
+  const me = user("e2e-collab-invitee");
+  const author = user("e2e-collab-inviter");
+  await Promise.all([profile(me), profile(author)]);
+  await contacts(me, [author]);
+  const collabT = [["p", me.pk], ["noroshi-collab", me.pk]];
+  const first = await publish(author, { kind: 1, created_at: now() - 120, content: "いっしょに書いた投稿その一", tags: collabT });
+  await publish(author, { kind: 1, created_at: now() - 60, content: "いっしょに書いた投稿その二", tags: collabT });
+  const page = await open(me);
+  await goInApp(page, "/alerts");
+  await until(async () => (await visible(page, "いっしょに書いた投稿その一")) && (await visible(page, "いっしょに書いた投稿その二")), "共同投稿のお願いが通知に出ない", 15_000);
+  if (!(await visible(page, /あなたを共同投稿に誘っています/))) throw new Error("通知が「共同投稿のお願い」の形になっていない");
+  await shotIf(page, "collab-alerts");
+  const row = (text) => page.getByRole("button", { name: new RegExp(text) }).filter({ visible: true }).first();
+  await row("いっしょに書いた投稿その一").getByRole("button", { name: "承認する" }).click();
+  await until(
+    async () => (await query({ kinds: [6], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "e" && t[1] === first.id) && e.tags.some((t) => t[0] === "noroshi-collab" && t[1] === "accept")),
+    "「承認する」を押しても、承認のリポストが出ない",
+    20_000,
+  );
+  const accepted = (await query({ kinds: [6], authors: [me.pk] })).find((e) => e.tags.some((t) => t[0] === "e" && t[1] === first.id));
+  if (!accepted.tags.some((t) => t[0] === "p" && t[1] === author.pk)) throw new Error("承認のリポストに投稿の作者の p タグがない");
+  await until(() => visible(page, "承認しました。あなたのリポストとして出ています"), "承認したあとの表示にならない");
+  // 断る：確かめ（ダイアログ）のあと、通知から消える。リレーには何も出さない
+  const before = (await query({ authors: [me.pk] })).length;
+  await row("いっしょに書いた投稿その二").getByRole("button", { name: "断る" }).click();
+  await until(async () => !(await visible(page, "いっしょに書いた投稿その二")), "断っても通知から消えない");
+  if (!page.dialogs.some((d) => d.includes("共同投稿を断りますか"))) throw new Error("断る前に確かめない");
+  await sleep(1500);
+  if ((await query({ authors: [me.pk] })).length !== before) throw new Error("断ったのに、リレーに何か出した");
+  // 開き直しても断ったまま
+  await page.reload();
+  await until(() => visible(page, "いっしょに書いた投稿その一"), "開き直すと承認した通知が出ない", 15_000);
+  if (await visible(page, "いっしょに書いた投稿その二")) throw new Error("開き直すと、断った共同投稿の通知が戻った");
+  if (page.errors.length > 0) throw new Error(`エラー：${page.errors[0]}`);
+  return page;
+});
+
 // ↑ ここより上に足す（遊び機能の確認）
 
 async function main() {

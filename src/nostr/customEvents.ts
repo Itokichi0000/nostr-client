@@ -93,6 +93,8 @@ export const CUSTOM_TAGS = {
   bigBang: "noroshi-bigbang",
   /** 会場チェックイン：DM（NIP-17 の rumor）に付ける、バッジの座標（30009:<主催者>:<d>） */
   checkin: "noroshi-checkin",
+  // ── 共同投稿（kind 1 にいっしょに書いた人の公開鍵、承認のリポスト kind 6 に "accept"。nostr/collabTags.ts）
+  collab: "noroshi-collab",
   // ── 下書きの同期（NIP-37 の暗号化した中身に入れる。nostr/draftSync.ts）
   draftMention: "noroshi-mention",
   draftMedia: "noroshi-media",

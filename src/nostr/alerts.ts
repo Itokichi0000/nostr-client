@@ -36,8 +36,11 @@ import { readZapReceipt } from "./zapReceipt";
 import { listedThreads, useListedThreads } from "./muteSync";
 import { searchRelayUrls } from "./searchRelays";
 import { classifyExtra, extraAlertSubs, startExtraAlerts, stopExtraAlerts } from "./alertsExtra";
+// 共同投稿のお願い・承認（nostr/collab.ts・collabTags.ts）
+import { considerCollabAccept, useCollabResponses, useDeclinedCollabs } from "./collab";
+import { collabInvitees, isCollabAccept } from "./collabTags";
 
-export type AlertType = "zap" | "like" | "reply" | "repost" | "mention" | "quote" | "keyword" | "post" | "reminder" | "badge" | "rsvp" | "vote";
+export type AlertType = "zap" | "like" | "reply" | "repost" | "mention" | "quote" | "keyword" | "post" | "reminder" | "badge" | "rsvp" | "vote" | "collab";
 
 export type AlertItem = {
   /** 一覧の key（いいねは対象の投稿ごとにまとめる） */
@@ -64,6 +67,8 @@ export type AlertItem = {
   coord?: string;
   /** 予定への出欠の答え（accepted・tentative・declined） */
   status?: "accepted" | "tentative" | "declined";
+  /** 共同投稿の承認の印が付いたリポスト（承認として効くかは、投稿の noroshi-collab を見て決める。collab.ts） */
+  collab?: "accept";
 };
 
 type AlertsState = {
@@ -146,9 +151,12 @@ export function classify(event: NDKEvent, owner: string): AlertItem | null {
     case NDKKind.Repost:
     case NDKKind.GenericRepost:
       if (!lastE || lastP !== owner) return null;
-      return { key: event.id, type: "repost", createdAt: at, actors: [event.pubkey], targetId: lastE, openId: lastE };
+      return { key: event.id, type: "repost", createdAt: at, actors: [event.pubkey], targetId: lastE, openId: lastE, ...(isCollabAccept(event) ? { collab: "accept" as const } : null) };
     case NDKKind.Text: {
       const isReply = !!getReplyTag(event);
+      // 共同投稿のお願い：いっしょに書いた人に自分の名前が書かれている投稿（返信は除く）
+      if (!isReply && collabInvitees(event).includes(owner))
+        return { key: event.id, type: "collab", createdAt: at, actors: [event.pubkey], targetId: event.id, openId: event.id, text: event.content, tags: event.tags };
       // 引用（NIP-18 の q タグ）。返信の中の引用は返信として扱う
       const quoted = isReply ? undefined : event.tags.find((t) => t[0] === "q" && t[1])?.[1];
       return {
@@ -278,6 +286,8 @@ function addCopy(raw: NDKEvent | NostrEvent, relay: NDKRelay | undefined, owner:
 /** 確かめ終えた通知を出し、端末内の統計（lib/localStats.ts）にも数える */
 function deliver(item: AlertItem, event: NDKEvent, owner: string) {
   const at = event.created_at ?? 0;
+  // 共同投稿の承認のリポスト：投稿の noroshi-collab の人のものなら、名前の行に並べる（collab.ts が投稿と一緒に確かめる）
+  if (item.collab === "accept") considerCollabAccept(event);
   if (item.type === "zap") recordIncoming(owner, "zap", event.id, at, item.sats ?? 0);
   else if (item.type === "like" || item.type === "repost") recordIncoming(owner, "reaction", event.id, at);
   else if (item.type === "reply" || item.type === "mention" || item.type === "quote") recordIncoming(owner, "reply", event.id, at);
@@ -429,14 +439,18 @@ export type AlertSilencer = {
   reported?: ((pubkey: string) => boolean) | null;
   /** 安全の設定：スパムらしさを見る */
   spam?: boolean;
+  /** 断った共同投稿の id（端末の中だけ。collab.ts） */
+  declined?: ReadonlySet<string>;
 };
 
 const SOCIAL: ReadonlySet<AlertType> = new Set<AlertType>(["like", "reply", "repost", "mention", "quote"]);
-const EXTRA_SOCIAL: ReadonlySet<AlertType> = new Set<AlertType>(["badge", "rsvp", "vote"]);
+const EXTRA_SOCIAL: ReadonlySet<AlertType> = new Set<AlertType>(["badge", "rsvp", "vote", "collab"]);
 
 /** この通知を一覧・未読の数・音から外すか */
 export function alertSilenced(item: AlertItem, s: AlertSilencer): boolean {
   if (item.actors.every(s.muted)) return true;
+  // 断った共同投稿のお願い
+  if (item.type === "collab" && item.openId && s.declined?.has(item.openId)) return true;
   for (const id of [item.thread, item.targetId, item.openId]) if (id && s.threads.has(id)) return true;
   // 安全の設定：フォローしている人が通報した人・知らない人・スパムらしいもの（たくさんの人へのメンション）
   if (s.reported && item.actors.length > 0 && item.actors.every(s.reported)) return true;
@@ -472,6 +486,7 @@ function silencer(): AlertSilencer {
     stranger: strangerRule(sp) === "show" ? null : (pk) => strangerState(pk) === true,
     reported: sp.reportsFrom > 0 ? (pk) => (reports[pk] ?? 0) >= sp.reportsFrom : null,
     spam: sp.spamGuess,
+    declined: new Set(useCollabResponses.getState().declined),
   };
 }
 
@@ -487,6 +502,7 @@ export function useAlertSilencer(opts?: { showStrangers?: boolean }): AlertSilen
   const reportsFrom = useShieldPrefs((s) => s.reportsFrom);
   const spam = useShieldPrefs((s) => s.spamGuess);
   const reports = useReports((s) => s.pubkeys);
+  const declined = useDeclinedCollabs();
   // 「たたむ」のときは、通知の画面で「見る」を押すと出す（出さないときは出さない）
   const showStrangers = !!opts?.showStrangers && rule === "fold";
   return useMemo(
@@ -497,8 +513,9 @@ export function useAlertSilencer(opts?: { showStrangers?: boolean }): AlertSilen
       stranger: rule === "show" || showStrangers ? null : isStranger,
       reported: reportsFrom > 0 ? (pk: string) => (reports[pk] ?? 0) >= reportsFrom : null,
       spam,
+      declined,
     }),
-    [muted, threads, listed, followingOnly, follows, rule, showStrangers, isStranger, reportsFrom, reports, spam],
+    [muted, threads, listed, followingOnly, follows, rule, showStrangers, isStranger, reportsFrom, reports, spam, declined],
   );
 }
 

@@ -58,6 +58,8 @@ import { warmRemoteSigners } from "@/nostr/nip46";
 import { checkRelaysBeforeSending } from "@/nostr/relayHealth";
 // Zap を分ける（NIP-57 付録 G。Amethyst・お金）
 import { useZapSplit, ZapSplitChip, ZapSplitPanel } from "@/components/compose/ZapSplit";
+import { CollabPanel, CollabPickerHost, runCollabOption, useCollabOptionText, useCollabPeople } from "@/components/compose/Collab";
+import { collabTags } from "@/nostr/collabTags";
 import { useHomeDigest } from "@/components/home/homeDigest";
 import { hashtagCandidates, hashtagQuery, rememberHashtags, tagsInEvents, useUsedHashtags } from "@/lib/hashtagHistory";
 import { usePrefs } from "@/lib/prefs";
@@ -344,6 +346,8 @@ export default function ComposeScreen() {
   const other = !!authorPubkey && authorPubkey !== me;
   // この投稿への Zap を分ける人（components/compose/ZapSplit.tsx）
   const zapSplit = useZapSplit();
+  // いっしょに書いた人（共同投稿。components/compose/Collab.tsx）
+  const collab = useCollabPeople();
   const replyTo = useNote(params.reply);
   // 開いたときにもう読めていた返信先か（あとから届いたものだけ、ふわっと出す）
   const [replyAtOpen] = useState(() => !!replyTo);
@@ -768,8 +772,10 @@ export default function ComposeScreen() {
         // 遊びの札のタグ
         tags.push(...played.tags);
         const parts = threadParts ? threadParts.map((p, i) => (i === 0 ? withMedia(p) : p)) : [content];
-        // doodleTags は画像の入っている投稿（連投なら 1 つ目）にだけ付ける。companions は投稿と一緒に上げる
-        return { content, tags, parts, doodleTags, companions };
+        // 共同投稿（いっしょに書いた人の p と noroshi-collab）。kind 1 だけ、連投なら 1 つ目にだけ付ける
+        const collabT = kind === NDKKind.Text ? collabTags(collab.people, author) : [];
+        // firstTags（落書きの描き順・共同投稿）は 1 つ目の投稿にだけ付ける。companions は投稿と一緒に上げる
+        return { content, tags, parts, firstTags: [...doodleTags, ...collabT], companions };
       };
 
       // 使ったタグは、次から「#」の候補に出す
@@ -789,7 +795,7 @@ export default function ComposeScreen() {
           sign: async (list) => {
             const b = await build(list);
             companions = b.companions;
-            return signNote(b.content, replyTo ?? undefined, [...b.tags, ...b.doodleTags], signer, undefined, kind, { skipP, author });
+            return signNote(b.content, replyTo ?? undefined, [...b.tags, ...b.firstTags], signer, undefined, kind, { skipP, author });
           },
           companions: () => companions,
           undo: usePrefs.getState().undoSend,
@@ -810,7 +816,7 @@ export default function ComposeScreen() {
       // 予約・連投・書き直しは、置いている途中の写真が終わるのを待ってから組み立てる
       // 予約と「編集として出す」は、描き順のイベントを作らない（あとで上げる・元の投稿を差し替えるので、画像だけにする）
       const editing = !!rewriteOf && editMode === "edit" && canEditAsModification(rewriteOf);
-      const { content, tags, parts, doodleTags, companions } = await build(uploading > 0 ? await att.settle() : media, !sendAt && !editing);
+      const { content, tags, parts, firstTags, companions } = await build(uploading > 0 ? await att.settle() : media, !sendAt && !editing);
       if (sendAt) {
         // 予約送信：いま署名だけして、この端末に置いておく（時刻は送る時刻。連投は 1 秒ずつずらして順番を保つ）
         const events: NDKEvent[] = [];
@@ -818,7 +824,7 @@ export default function ComposeScreen() {
         for (const [i, part] of parts.entries()) {
           const own =
             parts.length === 1 ? tags : tags.filter((t) => tagBelongs(t, part));
-          prev = await signNote(part, prev, own, signer, sendAt + i, kind, { skipP, author });
+          prev = await signNote(part, prev, i === 0 ? [...own, ...firstTags] : own, signer, sendAt + i, kind, { skipP, author });
           events.push(prev);
         }
         scheduleNotes(authorPubkey!, events, sendAt, content);
@@ -855,7 +861,7 @@ export default function ComposeScreen() {
         // 絵文字・画像のタグは、その投稿の本文に入っているものだけを付ける
         const own =
           parts.length === 1 ? tags : tags.filter((t) => tagBelongs(t, part));
-        prev = await publishNote(part, prev, i === 0 ? [...own, ...doodleTags] : own, setDelivery, signer, kind, { skipP, author });
+        prev = await publishNote(part, prev, i === 0 ? [...own, ...firstTags] : own, setDelivery, signer, kind, { skipP, author });
       }
       sent.current = true;
       removeDraft(key, author);
@@ -1006,13 +1012,16 @@ export default function ComposeScreen() {
     (isCommunity && !community) ||
     !pollReady;
   /** 投稿の設定（予約・消える・閲覧注意・投票・ライブ配信）。名前つきの札で、送るボタンのすぐ上に並べる */
-  type OptionId = "schedule" | "expire" | "warning" | "poll" | "live" | "picture";
+  type OptionId = "schedule" | "expire" | "warning" | "poll" | "live" | "picture" | "collab";
   type Option = { id: OptionId; icon: IconName; label: string; text: string; active: boolean; title: string; hint: string };
   const plainPost = !isReply && !isQuote && !isCommunity && !isRewrite;
   // 写真として出せるのは、ふつうの投稿で、添付が画像だけのとき（投票・連投・動画は出せない）
   const canPicture = plainPost && canPostAsPicture(att.items);
   const pictureChoosable = canPicture && !pollOn;
   const expireLabelJa = EXPIRE_CHOICES.find((c) => c.sec === expireSec)?.label;
+  // 共同投稿は kind 1 の投稿だけ（返信・引用・コミュニティ・投票・写真の投稿・書き直しでは使えない）
+  const collabUsable = plainPost && !pollOn && !(pictureOn && canPicture);
+  const collabText = useCollabOptionText(collab.people);
   const expireLabel = expireLabelJa ? t(expireLabelJa) : undefined;
   const options: Option[] = [
     // 写真として出す（NIP-68）：画像を添付したときだけ（いちばん前に出す）。Olas などで写真として見える
@@ -1035,6 +1044,7 @@ export default function ComposeScreen() {
     { id: "expire", icon: "hourglass", label: t("消える投稿にする"), text: expireLabel ? t("{time}で消える", { time: expireLabel }) : t("消える"), active: !!expireSec, title: t("消える投稿"), hint: t("時間がたつと消える") },
     { id: "warning", icon: "eye-off", label: t("閲覧注意を付ける"), text: t("閲覧注意"), active: warning !== null, title: t("閲覧注意"), hint: t("押すまで中身を隠す") },
     ...(plainPost ? [{ id: "poll" as const, icon: "poll" as const, label: t("投票を作る"), text: t("投票"), active: pollOn, title: t("投票"), hint: t("選択肢をつけて聞く") }] : []),
+    ...(collabUsable ? [{ id: "collab" as const, icon: "users" as const, label: t("いっしょに書いた人"), text: collabText, active: collab.people.length > 0, title: t("いっしょに書いた人"), hint: t("共同投稿にする（相手が承認すると名前が並ぶ）") }] : []),
     ...(plainPost ? [{ id: "live" as const, icon: "live" as const, label: t("ライブ配信"), text: t("ライブ配信"), active: false, title: t("ライブ配信のお知らせ"), hint: t("配信の URL を知らせる") }] : []),
   ];
   const activeOptions = options.filter((o) => o.active);
@@ -1072,6 +1082,8 @@ export default function ComposeScreen() {
       case "picture":
         feedback.tap();
         return setPictureOn((v) => !v);
+      case "collab":
+        return runCollabOption(collab);
     }
   };
 
@@ -1235,6 +1247,7 @@ export default function ComposeScreen() {
             </View>
           ) : null}
           {!delivery ? <ZapSplitPanel split={zapSplit} author={authorPubkey} /> : null}
+          {!delivery ? <CollabPanel state={collab} usable={collabUsable} /> : null}
           {!delivery && threadCount > 1 && !pollOn && !isCommunity ? (
             <Pressable
               accessibilityRole="switch"
@@ -1616,6 +1629,8 @@ export default function ComposeScreen() {
           att.add([m]);
         }}
       />
+      {/* いっしょに書いた人を選ぶ画面（共同投稿） */}
+      <CollabPickerHost state={collab} author={authorPubkey} />
       {/* iPhone ではこの画面がシートになるので、メニューと知らせの置き場は ScreenFrame がこの中にも置く（hostStack.ts） */}
     </ScreenFrame>
   );
