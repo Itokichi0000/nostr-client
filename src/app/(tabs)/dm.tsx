@@ -21,6 +21,7 @@ import { Window } from "@/components/Window";
 import { useAnyRelayConnected } from "@/hooks/useRelayCount";
 import { RelativeTime } from "@/components/note/TimeStamp";
 import { displayName, relativeTime } from "@/lib/format";
+import { animateNextLayout, registerLayoutList } from "@/lib/layoutMotion";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { signerAppName } from "@/lib/deviceWords";
 import { resolvePubkey } from "@/nostr/actions";
@@ -68,7 +69,10 @@ function openConversationMenu(peer: string, name: string, last: DmMessage, unrea
       {
         label: pinned ? t("ピン留めを外す") : t("上にピン留め"),
         icon: "pin",
-        onPress: () => setPinned(peer, !pinned),
+        onPress: () => {
+          animateNextLayout();
+          setPinned(peer, !pinned);
+        },
       },
       {
         label: muted ? t("通知を入れる") : t("通知を切る"),
@@ -87,7 +91,10 @@ function openConversationMenu(peer: string, name: string, last: DmMessage, unrea
         label: t("一覧から外す"),
         icon: "eye-off",
         hint: t("新しいメッセージが来たら、また出ます（メッセージは消えません）"),
-        onPress: () => hideConversation(peer, last.createdAt),
+        onPress: () => {
+          animateNextLayout();
+          hideConversation(peer, last.createdAt);
+        },
       },
     ],
   });
@@ -173,6 +180,12 @@ const ConversationRow = memo(function ConversationRow({
             ? `${displayName(sender, last.sender)}: `
             : "";
 
+  // ピン留めで並びが変わる。ほかの行がすっと動くように（iPhone。lib/layoutMotion.ts）
+  const togglePin = () => {
+    animateNextLayout();
+    setPinned(peer, !pinned);
+  };
+
   return (
     // 右へはらうと既読・未読（iPhone のメールと同じ向き）、左へはらうとピン留め
     <SwipeRow
@@ -181,7 +194,7 @@ const ConversationRow = memo(function ConversationRow({
           ? { icon: "check", label: t("既読"), color: SWIPE_READ, onAction: () => markRead(peer) }
           : { icon: "mail", label: t("未読"), color: SWIPE_READ, onAction: () => setMarkedUnread(peer, true) }
       }
-      right={{ icon: "pin", label: pinned ? tc("unpin", "外す") : t("ピン留め"), color: SWIPE_PIN, onAction: () => setPinned(peer, !pinned) }}
+      right={{ icon: "pin", label: pinned ? tc("unpin", "外す") : t("ピン留め"), color: SWIPE_PIN, onAction: togglePin }}
     >
     <RowPress
       onPress={() => router.push(`/dm/${peer}`)}
@@ -307,6 +320,8 @@ export default function DmListScreen() {
   const settled = state.ready || (waitedFor !== null && waitedFor === state.owner);
   const [composing, setComposing] = useState(false);
   const listRef = useRef<FlashListRef<ConvItem>>(null);
+  // ピン留め・一覧から外すで並びが変わるとき、行がすっと動くように（lib/layoutMotion.ts）
+  useEffect(() => registerLayoutList(() => listRef.current), []);
   useScrollToTop(listRef);
   // 会話から戻ってきたら、書きかけの下書きを読み直す（一覧の「下書き：…」）
   const [draftTick, setDraftTick] = useState(0);

@@ -7,6 +7,7 @@ import { FlatList, Pressable, View } from "react-native";
 
 import { ArticleCard } from "@/components/article/ArticleCard";
 import { ArticleFeed, WriteArticleButton } from "@/components/article/ArticleFeed";
+import { FeedSwipe, tabNeighbors } from "@/components/home/FeedSwipe";
 import { FeedTabs } from "@/components/home/FeedTabs";
 import { Icon } from "@/components/icons/Icon";
 import { EmptyState, SkeletonRows } from "@/components/Placeholders";
@@ -20,6 +21,7 @@ import { parseArticle, useMyArticles } from "@/nostr/articles";
 import { t } from "@/i18n";
 
 type Tab = "follow" | "mine";
+const TABS_ORDER: readonly Tab[] = ["follow", "mine"];
 
 function DraftRow({ event }: { event: NDKEvent }) {
   const a = parseArticle(event);
@@ -88,7 +90,10 @@ export default function ArticlesScreen() {
           current={tab}
           onSelect={setTab}
         />
-        {tab === "follow" ? <ArticleFeed authors={authors} /> : <MyArticles me={me} />}
+        {/* 横にはらうと、となりのタブへ */}
+        <FeedSwipe enabled motionKey={tab} {...tabNeighbors(TABS_ORDER, tab, setTab)}>
+          {tab === "follow" ? <ArticleFeed authors={authors} /> : <MyArticles me={me} />}
+        </FeedSwipe>
       </Window>
     </ScreenFrame>
   );

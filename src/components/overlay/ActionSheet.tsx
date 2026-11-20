@@ -80,62 +80,97 @@ export function closeSheet(then?: () => void, opts?: { instant?: boolean }) {
 /** はらって閉じる：見出しのあたりを下へ引くとメニューがついてきて、この距離を越えて離すと閉じる */
 const DISMISS_AT = 90;
 
-/** 見出しのあたりを下へ引く動き。越えた瞬間に「カチッ」、越えて離すと下へ落ちて閉じる。越えなければばねで戻る */
+/** はらって閉じたばかりの時刻（Web 版では、引いて離したときにブラウザの click も行に届くので、そのあいだの押すを捨てる） */
+let lastDragAt = 0;
+const justDragged = () => Date.now() - lastDragAt < 400;
+const markDragged = () => {
+  lastDragAt = Date.now();
+};
+
+/**
+ * 下へ引いて閉じる動き。越えた瞬間に「カチッ」、越えて離すと下へ落ちて閉じる。越えなければばねで戻る。
+ * - handlers：つまみと見出し。押しはじめからそのまま引ける
+ * - body：項目の一覧。いちばん上までもどしてあるときだけ、下へはっきり動いたら引き取る（iPhone のシートと同じ。途中まで読んでいるときはスクロールのまま）
+ */
 function useSheetDrag(open: boolean) {
   const y = useSharedValue(0);
   const armed = useRef(false);
+  const atTop = useRef(true);
   useEffect(() => {
-    if (open) y.set(0);
+    if (open) {
+      y.set(0);
+      atTop.current = true;
+    }
   }, [open, y]);
-  const responder = useMemo(
-    () =>
-      // 手の動きのときだけ armed を読む（描くときには読まない）
+  const [head, body] = useMemo(() => {
+    // 手の動きのときだけ armed を読む（描くときには読まない）
+    const moves = {
+      onPanResponderMove: (_e: unknown, g: { dy: number }) => {
+        // 上へはゴムのように少しだけ
+        y.set(g.dy > 0 ? g.dy : g.dy / 4);
+        const over = g.dy > DISMISS_AT;
+        if (over !== armed.current) {
+          armed.current = over;
+          if (over) feedback.snap();
+        }
+      },
+      onPanResponderRelease: (_e: unknown, g: { dy: number; vy: number }) => {
+        const felt = armed.current;
+        armed.current = false;
+        if (Math.abs(g.dy) > 6) markDragged();
+        // はじいて閉じたとき（境目の手前）も「コトッ」
+        if (g.dy > DISMISS_AT || (g.dy > 30 && g.vy > 1.1)) {
+          if (!felt) feedback.snap();
+          y.set(withTiming(600, { duration: 170 }));
+          // もう画面の外へ動かしたので、閉じる動きはしない。元の位置へは、次に開いたときに戻す（いま戻すと 1 コマだけ見える）
+          setTimeout(() => closeSheet(undefined, { instant: true }), 150);
+        } else {
+          y.set(withSpring(0, SPRING.settle));
+        }
+      },
+      onPanResponderTerminate: () => {
+        armed.current = false;
+        y.set(withSpring(0, SPRING.settle));
+      },
+    };
+    return [
       // eslint-disable-next-line react-hooks/refs
       PanResponder.create({
         // 見出しの上で押しはじめたら、そのまま引けるように受け取る（閉じるボタンは、その中で先に受け取る）
         onStartShouldSetPanResponder: () => true,
         onMoveShouldSetPanResponder: (_e, g) => g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx),
-        onPanResponderMove: (_e, g) => {
-          // 上へはゴムのように少しだけ
-          y.set(g.dy > 0 ? g.dy : g.dy / 4);
-          const over = g.dy > DISMISS_AT;
-          if (over !== armed.current) {
-            armed.current = over;
-            if (over) feedback.snap();
-          }
-        },
-        onPanResponderRelease: (_e, g) => {
-          const felt = armed.current;
-          armed.current = false;
-          // はじいて閉じたとき（境目の手前）も「コトッ」
-          if (g.dy > DISMISS_AT || (g.dy > 30 && g.vy > 1.1)) {
-            if (!felt) feedback.snap();
-            y.set(withTiming(600, { duration: 170 }));
-            // もう画面の外へ動かしたので、閉じる動きはしない。元の位置へは、次に開いたときに戻す（いま戻すと 1 コマだけ見える）
-            setTimeout(() => closeSheet(undefined, { instant: true }), 150);
-          } else {
-            y.set(withSpring(0, SPRING.settle));
-          }
-        },
-        onPanResponderTerminate: () => {
-          armed.current = false;
-          y.set(withSpring(0, SPRING.settle));
-        },
+        ...moves,
       }),
-    [y],
-  );
+      // eslint-disable-next-line react-hooks/refs
+      PanResponder.create({
+        // 項目を押すのは項目に任せる。下へはっきり引いたときだけ、行より先に引き取る
+        onMoveShouldSetPanResponderCapture: (_e, g) => atTop.current && g.dy > 10 && g.dy > Math.abs(g.dx) * 1.5,
+        onPanResponderTerminationRequest: () => false,
+        ...moves,
+      }),
+    ];
+  }, [y]);
   const style = useAnimatedStyle(() => ({ transform: [{ translateY: y.get() }] }));
-  return { handlers: responder.panHandlers, style };
+  const onBodyScroll = useMemo(
+    () => (e: { nativeEvent: { contentOffset: { y: number } } }) => {
+      atTop.current = e.nativeEvent.contentOffset.y <= 0;
+    },
+    [],
+  );
+  return { handlers: head.panHandlers, bodyHandlers: body.panHandlers, onBodyScroll, style };
 }
 
-/** メニューの 1 行。押すとふわっと塗られ、離すとゆっくり消える */
 function SheetRow({ item }: { item: SheetItem }) {
   const glow = usePressGlow();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={item.label}
-      onPress={() => closeSheet(item.onPress)}
+      onPress={() => {
+        // 下へ引いて閉じた指が、そのまま行を押したことにならないように（Web 版の click）
+        if (justDragged()) return;
+        closeSheet(item.onPress);
+      }}
       onPressIn={glow.onPressIn}
       onPressOut={glow.onPressOut}
       unstable_pressDelay={40}
@@ -307,11 +342,14 @@ export function ActionSheetHost() {
                     {sheet.header}
                   </View>
                 ) : null}
-                <ScrollView bounces={false} keyboardShouldPersistTaps="handled">
-                  {sheet.items.map((item, i) => (
-                    <SheetRow key={`${item.label}-${i}`} item={item} />
-                  ))}
-                </ScrollView>
+                {/* 項目の一覧も、いちばん上までもどしてあれば下へ引いて閉じられる（スマホ） */}
+                <View {...(wide ? {} : drag.bodyHandlers)} style={{ flexShrink: 1, minHeight: 0 }}>
+                  <ScrollView bounces={false} keyboardShouldPersistTaps="handled" onScroll={drag.onBodyScroll} scrollEventThrottle={32}>
+                    {sheet.items.map((item, i) => (
+                      <SheetRow key={`${item.label}-${i}`} item={item} />
+                    ))}
+                  </ScrollView>
+                </View>
               </Animated.View>
             </PopIn>
           </Animated.View>

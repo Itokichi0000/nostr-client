@@ -3,7 +3,8 @@
 // あとから来たふつうの知らせで消さない（Zap の「送っています…」のすぐあとのエラーが、別の知らせで消えていた）
 import { usePathname } from "expo-router";
 import { useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Animated, Pressable, View } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { create } from "zustand";
 
@@ -18,6 +19,7 @@ import { PopIn } from "../motion";
 import { Txt } from "../Txt";
 import { Vanish } from "../Vanish";
 import { useTopHost } from "./hostStack";
+import { justSwipedToast, useToastSwipe } from "./toastSwipe";
 import { t as tr } from "@/i18n";
 
 /** 知らせの右に出すボタン（「取り消す」「もう一度」など） */
@@ -164,16 +166,23 @@ function ToastBubble({ t, gone, onGone }: { t: ToastItem; gone: boolean; onGone:
   }, [t]);
   const error = t.tone === "error";
   const closable = sticky(t);
+  const reduced = useReducedMotion();
+  // 押して閉じる知らせは、横にはらっても閉じる
+  const swipe = useToastSwipe(closable && !gone, reduced, () => dismissToast(t.id));
   return (
     // ふつうの知らせは触っても下の画面に届く。エラー・ボタンのある知らせだけ押せる（消えていくあいだは押せない）
     <View pointerEvents={closable && !gone ? "box-none" : "none"} style={{ maxWidth: "100%" }}>
       <Vanish gone={gone} onGone={onGone}>
         <PopIn>
+          {/* Web 版では、はらうときに文字が選ばれないように */}
+          <Animated.View {...swipe.handlers} style={[swipe.style, { userSelect: "none" } as never]}>
           <Pressable
             disabled={!closable}
             accessibilityRole={closable ? "alert" : undefined}
-            accessibilityHint={closable ? tr("押すと閉じます") : undefined}
-            onPress={() => dismissToast(t.id)}
+            accessibilityHint={closable ? tr("押すか横にはらうと閉じます") : undefined}
+            onPress={() => {
+              if (!justSwipedToast()) dismissToast(t.id);
+            }}
             style={{
               flexDirection: "row",
               alignItems: "center",
@@ -201,6 +210,8 @@ function ToastBubble({ t, gone, onGone }: { t: ToastItem; gone: boolean; onGone:
                 accessibilityLabel={t.action.label}
                 hitSlop={10}
                 onPress={() => {
+                  // はらって閉じた指が、そのままボタンを押したことにならないように（Web 版の click）
+                  if (justSwipedToast()) return;
                   const action = t.action;
                   dismissToast(t.id);
                   action?.onPress();
@@ -214,6 +225,7 @@ function ToastBubble({ t, gone, onGone }: { t: ToastItem; gone: boolean; onGone:
               </Pressable>
             ) : null}
           </Pressable>
+          </Animated.View>
         </PopIn>
       </Vanish>
     </View>

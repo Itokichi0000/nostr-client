@@ -12,6 +12,7 @@ import { BadgeForm } from "@/components/badges/BadgeForm";
 import { agoText, BadgeTile, IssuerName, whenText } from "@/components/badges/BadgeTile";
 import { GivePanel } from "@/components/badges/GivePanel";
 import { Button } from "@/components/Button";
+import { FeedSwipe, tabNeighbors } from "@/components/home/FeedSwipe";
 import { FeedTabs, type FeedTab } from "@/components/home/FeedTabs";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { RowPress } from "@/components/motion";
@@ -52,6 +53,7 @@ const TABS: (FeedTab & { id: Tab; en: string })[] = [
   { id: "discover", label: "さがす", en: "Discover", icon: "compass" }, // i18n-ignore
 ];
 const isTab = (v: unknown): v is Tab => TABS.some((t) => t.id === v);
+const TAB_IDS = TABS.map((x) => x.id);
 
 /** 一覧に一度に出す数 */
 const PAGE = 40;
@@ -534,6 +536,8 @@ export default function BadgesScreen() {
     <ScreenFrame>
       <Window title={t("バッジ")} onClose={goBack}>
         <FeedTabs<Tab> tabs={TABS.map((x) => ({ ...x, label: isEnglish() ? x.en : x.label }))} current={tab} onSelect={setTab} homeFeeds={false} />
+        {/* 横にはらうと、となりのタブへ */}
+        <FeedSwipe enabled motionKey={tab} {...tabNeighbors(TAB_IDS, tab, setTab)}>
         <ScrollView
           contentContainerStyle={{ padding: 14, gap: 12, width: "100%", maxWidth: 640, alignSelf: "center" }}
           keyboardShouldPersistTaps="handled"
@@ -550,6 +554,7 @@ export default function BadgesScreen() {
             <DiscoverTab me={me} />
           )}
         </ScrollView>
+        </FeedSwipe>
       </Window>
     </ScreenFrame>
   );

@@ -24,14 +24,29 @@ export function switchesFeed(dx: number, vx: number): boolean {
   return Math.abs(dx) >= SWITCH_AT || (Math.abs(dx) > 30 && Math.abs(vx) > 0.6 && Math.sign(vx) === Math.sign(dx));
 }
 
+/** タブの並び ids で、current のとなり（前・次）へ移る関数。端では undefined（そちらへははらえない） */
+export function tabNeighbors<T extends string>(ids: readonly T[], current: T, select: (id: T) => void): { onPrev?: () => void; onNext?: () => void } {
+  const i = ids.indexOf(current);
+  if (i < 0) return {};
+  const prev = ids[i - 1];
+  const next = ids[i + 1];
+  return { onPrev: prev ? () => select(prev) : undefined, onNext: next ? () => select(next) : undefined };
+}
+
 export function FeedSwipe({
   enabled,
   motionKey,
   onPrev,
   onNext,
+  follow = true,
   children,
 }: {
   enabled: boolean;
+  /**
+   * 指の動きに中身がついてくるか（初期は true）。上に名刺などの見出しがある一覧（プロフィール）では false：
+   * 見出しごと横に動くと落ち着かないので、はらった向きだけを読んで、となりへ移る（境目の「コトッ」はそのまま）
+   */
+  follow?: boolean;
   /** 選択中のフィード。タップ切替のときだけ、少し浮かびながら現れる */
   motionKey?: string;
   /** 右へはらった（左のフィードへ）。なければ動かない */
@@ -69,9 +84,9 @@ export function FeedSwipe({
     return () => animation.stop();
   }, [motionKey, reduced, arrival]);
   const armed = useRef(false);
-  const latest = useRef({ onPrev, onNext, reduced, width });
+  const latest = useRef({ onPrev, onNext, reduced: reduced || !follow, width });
   useEffect(() => {
-    latest.current = { onPrev, onNext, reduced, width };
+    latest.current = { onPrev, onNext, reduced: reduced || !follow, width };
   });
 
   const responder = useMemo(
@@ -94,7 +109,7 @@ export function FeedSwipe({
         onPanResponderMove: (_e, g) => {
           const { onPrev: p, onNext: n } = latest.current;
           const dx = (g.dx > 0 && !p) || (g.dx < 0 && !n) ? 0 : g.dx;
-          x.setValue(Math.sign(dx) * Math.min(MAX_PULL, Math.abs(dx) * 0.45));
+          if (!latest.current.reduced) x.setValue(Math.sign(dx) * Math.min(MAX_PULL, Math.abs(dx) * 0.45));
           const over = Math.abs(dx) >= SWITCH_AT;
           if (over !== armed.current) {
             armed.current = over;

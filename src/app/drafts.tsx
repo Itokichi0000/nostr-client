@@ -11,6 +11,7 @@ import { Window } from "@/components/Window";
 import { Alert } from "@/lib/alert";
 import { useNow } from "@/lib/clock";
 import { draftVisibleTo, putDraft, removeDraft, useDrafts, type Draft } from "@/lib/drafts";
+import { animateNextLayout } from "@/lib/layoutMotion";
 import { relativeTime } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { useAccount } from "@/nostr/account";
@@ -33,9 +34,15 @@ let lastSpun = "";
 
 /** 下書きを消して、知らせに「元に戻す」を出す（消した下書きは、時刻もそのまま戻る） */
 function removeWithUndo(d: Draft) {
+  // 消した行のあとの下書きが、すっと詰まるように（iPhone。lib/layoutMotion.ts）
+  animateNextLayout();
   removeDraft(d.id, d.owner);
   feedback.pop(false);
-  toast(t("下書きを消しました"), "ok", { action: { label: t("元に戻す"), onPress: () => putDraft(d) }, ms: 6000 });
+  const undo = () => {
+    animateNextLayout();
+    putDraft(d);
+  };
+  toast(t("下書きを消しました"), "ok", { action: { label: t("元に戻す"), onPress: undo }, ms: 6000 });
 }
 
 function mourn(d: Draft, at?: { x: number; y: number }) {

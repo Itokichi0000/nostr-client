@@ -148,7 +148,7 @@ const lib: Dict = {
 
   // ─── 知らせ・メニュー・鍵のロック（components/overlay） ───
   "メニューを閉じる": "Close menu",
-  "押すと閉じます": "Tap to dismiss",
+  "押すか横にはらうと閉じます": "Tap or swipe sideways to dismiss",
   "鍵のロックを解除": "Unlock your key",
   "署名・DM を読むために、このブラウザに暗号化して保存した秘密鍵を開きます。保存したときのパスワードを入れてください。":
     "To sign and read DMs, Noroshi needs to open the private key saved encrypted in this browser. Enter the password you used when saving it.",

@@ -34,6 +34,7 @@ import { recordPost } from "@/lib/localStats";
 // Amethyst・細かい動き（書く）：nostr: のない npub…・note…・naddr… を正しい形に、秘密鍵（nsec）を書いたまま送らない
 import { normalizeRefs } from "@/lib/bech32Refs";
 import { assertNoSecret } from "@/lib/secretGuard";
+import { animateNextLayout } from "@/lib/layoutMotion";
 import { emojiTag } from "@/lib/nostrTags";
 import { t } from "@/i18n";
 
@@ -291,6 +292,8 @@ export async function deleteNote(event: NDKEvent): Promise<void> {
   for (const id of strokesIdsOf(event.tags)) deletion.tags.push(["e", id]);
   await sign(deletion);
   await publishFast(deletion);
+  // 一覧の行は、ぱっと消さずにまわりの行がすっと詰まる（iPhone。lib/layoutMotion.ts）
+  animateNextLayout();
   useDeleted.setState((s) => ({ ids: { ...s.ids, [event.id]: true } }));
 }
 

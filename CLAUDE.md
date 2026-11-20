@@ -3310,6 +3310,36 @@ DM：
 - iPhone で、投稿画面から開いた落書き・ドット絵・写真をかざるの見出しが、ステータスバーの下に出るか（作業環境の Web 版には上の余白がなく、確かめられていない）
 - 紙の縁の近くを描くとき、紙からはみ出したところで線が切れるのが気にならないか
 
+
+### 10-111. 触っていて気持ちいい動き：タブをはらう・メニューを引いて閉じる・行がすっと詰まる（2026-11-20、ブランチ `claude/magical-heisenberg-3w3gog`）
+
+本人の依頼「ユーザーが触っているときにヌルヌル動く、気持ちいい動きに。何かが消える・表示される・スワイプするとき、iPhone で直感的に手で操作できる感じ、動かしたときの質感を」。押して沈む・ばね・出入りの動きは 10-59・10-86 章でそろっていたので、まだ指で動かせなかったところ・ぱっと消えていたところを足した。内容は HISTORY.md の「触っていて気持ちいい動き」、決まりは `docs/MOTION_UX.md` の「はらう・引く」。ライブラリは足していない（EAS Update で届く）。
+
+- タブを横にはらう：`FeedSwipe`（ホームと同じ部品）と `tabNeighbors`。通知の種類（`(tabs)/alerts.tsx`）・プロフィール（`ProfileView.tsx`。`follow={false}`）・バッジ（`badges.tsx`）・記事（`articles.tsx`）
+- 選んだタブを見えるところへ：`hooks/useChipScroll.ts`（ホームのフィードのタブ `FeedTabs`・通知の札）
+- 下から出るメニュー（`ActionSheet.tsx` の `useSheetDrag`）：項目の一覧も、いちばん上までもどしてあれば下へ引いて閉じる（`bodyHandlers`・`onBodyScroll`）
+- 知らせ（`Toast.tsx`・`overlay/toastSwipe.ts`）：押して閉じる知らせ（エラー・ボタンのあるもの）は横にはらって閉じる
+- 行が消える・並びが変わる：`lib/layoutMotion.ts` の `animateNextLayout()`（iPhone の LayoutAnimation）。自分の投稿を消す（`deleteNote`）・ミュート・通報で隠す（`noteMenu.tsx`）・DM のピン留めと一覧から外す（`(tabs)/dm.tsx`）・下書きを消す・元に戻す（`drafts.tsx`）。NoteList・DM の一覧は `registerLayoutList`
+
+同じ不具合を作らないための決まり：
+
+- タブのある画面を足したら、`FeedSwipe` と `tabNeighbors` で横にはらえるようにする。上に見出し（名刺など）が一覧の中にあるときは `follow={false}`。行が自分で横にはらう一覧（`SwipeRow`・`SwipeReply` のある DM）には付けない（行が Capture で先に引き取り、はらえない）
+- 横にはらって移るタブの列には `useChipScroll` を付ける（はらって移った先のタブが画面の外のままにならないように）
+- フックが返すものの名前に `ref` を使わない。ref に渡す値は分けて受ける（`const { attach } = useChipScroll(…)`）。まとめた入れものごと ref に渡すと、React Compiler の lint が入れもの全体を ref とみなし、描くところで読んだことにする
+- 引いて・はらって離したとき、Web 版はブラウザの click も下の行・ボタンに届く。閉じる・はらう動きのある入れものの中のボタンは、直後（400ms）の押すを捨てる（`justDragged`・`justSwipedToast`。`SwipeRow` と同じ）
+- `animateNextLayout()` は、本人の操作で行が消える・動く直前だけに呼ぶ。届いた投稿・読み込み・偽の署名で隠すときには呼ばない（スクロール中の一覧ががたつく）。iPhone だけ（Android の Fabric の LayoutAnimation は落ちることがあった）。FlashList を足したら `registerLayoutList(() => ref.current)` で登録する（動かす前に `prepareForLayoutAnimationRender` を呼ぶため）
+- 自動の確認で触る画面のまねをするときは `open(me, { touch: true })`（`hasTouch`。`FeedSwipe` は触る画面のときだけ動く）。はらう動きは `dragBy(page, from, to)`。引く先が画面の外に出ないようにする（マウスの動きが届かない）
+- 自動の確認：`npm run e2e -- --only=なめらかな手ざわり`（3 件。どれも直す前のコードで失敗した）
+- 直す前のコードで確かめた（`git stash` して `npm run e2e`）あとは、`--no-build` で流さない。Web 版（`.e2e-dist`）が直す前のコードで作られたまま残り、そのあとの確認がみな古いコードを確かめることになる（今回それで、通るはずの確認がまとめて落ちた）
+
+【要確認】（実機で確かめてほしいこと。作業環境では Web 版だけを動かした）：
+
+- iPhone で、通知・プロフィール・バッジ・記事を横にはらってとなりのタブへ移れるか。縦のスクロール・プロフィールの中の横に並ぶもの・iPhone の左の端からの「戻る」とぶつからないか（画面の端 24px から始めたはらいは引き取らない）
+- プロフィールは中身が指についてこない形にした。指についてくるほうがよいか
+- 下から出るメニューを項目の上から下へ引いて閉じるのが、絵文字の一覧などのスクロールとぶつからないか（一覧が途中まで読まれているあいだは引き取らない）
+- 投稿を消す・ミュートする・会話をピン留めするとき、まわりの行がすっと詰まるか（LayoutAnimation。Web 版では動かないので確かめられていない）。がたつく・ちらつくなら知らせてほしい（止められる）
+- 知らせを横にはらって閉じるのが、指についてきて気持ちよいか
+
 ---
 
 ## 付録A 画面の見本（HTML）
