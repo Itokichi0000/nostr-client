@@ -3,8 +3,8 @@ import { StatusBar } from "expo-status-bar";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Easing, Modal, PanResponder, Platform, Pressable, ScrollView, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useWindowInsets } from "@/hooks/useWindowInsets";
 import { useWebKeys } from "@/hooks/useWebKeys";
 import { feedback } from "@/lib/feedback";
 import { openUrl } from "@/lib/openUrl";
@@ -372,7 +372,7 @@ export function ImageViewer({
   /** 一覧の小さな画像の、画面の中の位置（そこから広げて開く） */
   from?: FromRect;
 }) {
-  const insets = useSafeAreaInsets();
+  const insets = useWindowInsets();
   const { width, height } = useWindowDimensions();
   const [index, setIndex] = useState(start);
   const current = images[index] ?? images[0];

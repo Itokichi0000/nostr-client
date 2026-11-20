@@ -1,10 +1,10 @@
 import { Image } from "expo-image";
 import { useState } from "react";
 import { Modal, Pressable, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon } from "../icons/Icon";
 
 import { Txt } from "../Txt";
+import { useWindowInsets } from "@/hooks/useWindowInsets";
 import { IMAGE_FADE_MS } from "@/lib/imageFade";
 import { t } from "@/i18n";
 
@@ -12,7 +12,7 @@ import { t } from "@/i18n";
 export function NoteImage({ url }: { url: string }) {
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
-  const insets = useSafeAreaInsets();
+  const insets = useWindowInsets();
   const name = url.split("/").pop()?.split("?")[0] ?? "image";
 
   return (

@@ -4,9 +4,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard, Modal, PanResponder, Platform, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { create } from "zustand";
 
+import { useWindowInsets } from "@/hooks/useWindowInsets";
 import { useKeyboardInset } from "@/hooks/useKeyboardInset";
 import { useWide } from "@/hooks/useWide";
 import { feedback } from "@/lib/feedback";
@@ -220,7 +220,7 @@ export function ActionSheetHost() {
   const sheet = shown?.sheet ?? null;
   const exit = useSheetExit(leaving);
   const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = useWindowInsets();
   const { wide } = useWide();
   // シートの中に入力欄があるとき（合図の文など）、キーボードに隠れないよう下に余白を足す
   const keyboard = useKeyboardInset();

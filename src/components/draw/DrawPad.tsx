@@ -8,9 +8,9 @@
 import { Image } from "expo-image";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Modal, PanResponder, Platform, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path, Rect } from "react-native-svg";
 
+import { useWindowInsets } from "@/hooks/useWindowInsets";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
 import { Txt } from "@/components/Txt";
@@ -24,7 +24,7 @@ import { clearDoodleDraft, loadDoodleDraft, saveDoodleDraft } from "./doodleDraf
 import { attachDoodle } from "./doodleRegistry";
 import { exportDrawing } from "./exportDrawing";
 import { BaseImageLayer, CardLayer, InkLayers } from "./InkLayers";
-import { AVATAR_PX, EXPORT_PX, INKS, inkPath, MAX_POINTS, MAX_STROKES, PAPERS, sheetFor, SIGN_PX, SIGN_SHEET, SQUARE, STAMP_PX, STAMP_WIDTHS, WIDTHS, type PaperId, type Sheet, type Stroke } from "./ink";
+import { AVATAR_PX, edgePoint, EXPORT_PX, INKS, inkPath, MAX_POINTS, MAX_STROKES, PAPERS, sheetFor, SIGN_PX, SIGN_SHEET, SQUARE, STAMP_PX, STAMP_WIDTHS, WIDTHS, type PaperId, type Sheet, type Stroke } from "./ink";
 import { loadBaseImage, releaseBaseImage, type LoadedImage } from "./loadBase";
 import { layoutCard, type CardBase, type CardItem } from "./noteCard";
 import { t } from "@/i18n";
@@ -207,7 +207,7 @@ const sameSheet = (a: Sheet, doc: DoodleDoc | null) => !!doc && doc.w === a.w &&
 
 function Pad({ onClose, onDone, target, owner }: Required<Omit<Props, "visible">>) {
   const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = useWindowInsets();
   const { width, height } = useWindowDimensions();
   // 開いているあいだ、Esc で下の画面まで戻らないように
   useOverlayOpen(true);
@@ -329,12 +329,24 @@ function Pad({ onClose, onDone, target, owner }: Required<Omit<Props, "visible">
     tool.current = { color: eraser ? null : ink, width: eraser ? Math.max(penWidth, 24) : penWidth, dispW, sheet };
   });
   const pan = useMemo(() => {
-    const at = (e: { nativeEvent: { locationX?: number; locationY?: number } }) => {
+    // 紙の上の位置。紙の外に出た点は端に寄せない（寄せると、紙の外をなぞったぶんだけ端に沿って線が引かれていた）
+    // 位置は「描きはじめた点の画面の位置 − 紙の中の位置」を紙の左上として、pageX・pageY から出す。
+    // locationX は指の下の部品からの位置になることがあり（Web 版で紙の外の道具の上に出たとき）、紙の外ではあてにならない
+    type Ev = { nativeEvent: { locationX?: number; locationY?: number; pageX?: number; pageY?: number } };
+    const origin = { x: 0, y: 0 };
+    const grab = (e: Ev) => {
+      const { pageX, pageY, locationX, locationY } = e.nativeEvent;
+      origin.x = (pageX ?? 0) - (locationX ?? 0);
+      origin.y = (pageY ?? 0) - (locationY ?? 0);
+    };
+    const at = (e: Ev) => {
       const { dispW: w, sheet: sh } = tool.current;
       const k = sh.w / w;
-      const x = Math.min(sh.w, Math.max(0, (e.nativeEvent.locationX ?? 0) * k));
-      const y = Math.min(sh.h, Math.max(0, (e.nativeEvent.locationY ?? 0) * k));
-      return [x, y] as const;
+      return [((e.nativeEvent.pageX ?? 0) - origin.x) * k, ((e.nativeEvent.pageY ?? 0) - origin.y) * k] as const;
+    };
+    const inside = (x: number, y: number) => {
+      const sh = tool.current.sheet;
+      return x >= 0 && y >= 0 && x <= sh.w && y <= sh.h;
     };
     const finish = () => {
       const s = live.end();
@@ -351,12 +363,27 @@ function Pad({ onClose, onDone, target, owner }: Required<Omit<Props, "visible">
       // 描いているあいだは、ほかの部品（シートを閉じる手の動きなど）に渡さない
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (e) => {
+        grab(e);
         const [x, y] = at(e);
+        if (!inside(x, y)) return;
         live.start(x, y, tool.current.color, tool.current.width);
       },
       onPanResponderMove: (e) => {
         const [x, y] = at(e);
-        live.add(x, y);
+        const drawing = live.pts.length > 0;
+        if (inside(x, y)) {
+          // 紙の外から戻ってきたら、新しい線にする
+          if (drawing) live.add(x, y);
+          else live.start(x, y, tool.current.color, tool.current.width);
+          return;
+        }
+        if (!drawing) return;
+        // 紙の外へ出た：紙の端まで引いて、線を終える
+        const n = live.pts.length;
+        const sh = tool.current.sheet;
+        const [ex, ey] = edgePoint(live.pts[n - 2], live.pts[n - 1], x, y, sh.w, sh.h);
+        live.add(ex, ey);
+        finish();
       },
       onPanResponderRelease: finish,
       onPanResponderTerminate: finish,
@@ -518,7 +545,8 @@ function Pad({ onClose, onDone, target, owner }: Required<Omit<Props, "visible">
         </View>
       ) : (
         <>
-          <View className="flex-1 items-center justify-center px-[12px]">
+          {/* 紙は道具のすぐ上に寄せる（縦長の画面で、紙と道具のあいだが大きく空かないように） */}
+          <View className="flex-1 items-center justify-end px-[12px] pb-[10px]">
             <View
               className="overflow-hidden rounded-[16px] border border-line"
               style={[{ width: dispW, height: dispH, boxShadow: "0 4px 18px rgba(60,30,90,0.10)" }, Platform.OS === "web" ? ({ cursor: "crosshair" } as object) : null]}
@@ -555,124 +583,127 @@ function Pad({ onClose, onDone, target, owner }: Required<Omit<Props, "visible">
             ) : null}
           </View>
 
-          {/* 筆の色 */}
-          <View className="flex-row flex-wrap justify-center gap-[8px] px-[12px] pt-[10px]" accessibilityRole="radiogroup" accessibilityLabel={t("筆の色")}>
-            {INKS.map((c) => {
-              const on = !eraser && ink === c.color;
-              return (
-                <Pressable
-                  key={c.color}
-                  accessibilityRole="radio"
-                  accessibilityLabel={t("筆の色：{name}", { name: t(c.label) })}
-                  accessibilityState={{ checked: on }}
-                  aria-checked={on}
-                  hitSlop={4}
-                  onPress={() => {
-                    feedback.tap();
-                    setInk(c.color);
-                    setEraser(false);
-                  }}
-                  className={`h-[34px] w-[34px] items-center justify-center rounded-full ${on ? "border-2 border-accent" : "border border-line"}`}
-                >
-                  <View className="h-[24px] w-[24px] rounded-full" style={{ backgroundColor: c.color, borderWidth: c.color === "#ffffff" ? 1 : 0, borderColor: colors.line }} />
-                </Pressable>
-              );
-            })}
-          </View>
+          {/* 道具は 1 枚のパネルにまとめる */}
+          <View className="mx-[10px] mb-[6px] rounded-[22px] border border-line bg-panel pt-[2px]">
+            {/* 筆の色 */}
+            <View className="flex-row flex-wrap justify-center gap-[8px] px-[12px] pt-[10px]" accessibilityRole="radiogroup" accessibilityLabel={t("筆の色")}>
+              {INKS.map((c) => {
+                const on = !eraser && ink === c.color;
+                return (
+                  <Pressable
+                    key={c.color}
+                    accessibilityRole="radio"
+                    accessibilityLabel={t("筆の色：{name}", { name: t(c.label) })}
+                    accessibilityState={{ checked: on }}
+                    aria-checked={on}
+                    hitSlop={4}
+                    onPress={() => {
+                      feedback.tap();
+                      setInk(c.color);
+                      setEraser(false);
+                    }}
+                    className={`h-[34px] w-[34px] items-center justify-center rounded-full ${on ? "border-2 border-accent" : "border border-line"}`}
+                  >
+                    <View className="h-[24px] w-[24px] rounded-full" style={{ backgroundColor: c.color, borderWidth: c.color === "#ffffff" ? 1 : 0, borderColor: colors.line }} />
+                  </Pressable>
+                );
+              })}
+            </View>
 
-          {/* 太さ・消しゴム・ひとつ戻す・やり直す・全部消す */}
-          <View className="flex-row items-center justify-center gap-[6px] px-[12px] pt-[10px]">
-            {widths.map((w, i) => {
-              const on = penWidth === w.width;
-              const dot = 6 + i * 5;
-              return (
-                <Pressable
-                  key={w.width}
-                  accessibilityRole="radio"
-                  accessibilityLabel={t("筆の太さ：{name}", { name: t(w.label) })}
-                  accessibilityState={{ checked: on }}
-                  aria-checked={on}
-                  hitSlop={4}
-                  onPress={() => {
-                    feedback.tap();
-                    setPenWidth(w.width);
-                  }}
-                  className={`h-[36px] w-[38px] items-center justify-center rounded-full ${on ? "bg-soft" : "bg-chip"}`}
-                >
-                  <View className={`rounded-full ${on ? "bg-accent" : "bg-sub"}`} style={{ width: dot, height: dot }} />
-                </Pressable>
-              );
-            })}
-            <View className="h-[24px] w-px bg-line" />
-            <Pressable
-              accessibilityRole="switch"
-              accessibilityLabel={t("消しゴム")}
-              accessibilityState={{ checked: eraser }}
-              hitSlop={4}
-              onPress={() => {
-                feedback.tap();
-                setEraser((v) => !v);
-              }}
-              className={`h-[36px] flex-row items-center gap-[4px] rounded-full px-[10px] ${eraser ? "bg-accent" : "bg-chip"}`}
-            >
-              <Txt tone={eraser ? "panel" : "fg"} className="text-[12.5px] font-bold">
-                {t("消しゴム")}
-              </Txt>
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={t("ひとつ戻す")} hitSlop={4} disabled={strokes.length === 0} onPress={undo} className="h-[36px] w-[36px] items-center justify-center rounded-full bg-chip" style={{ opacity: strokes.length === 0 ? 0.4 : 1 }}>
-              <Icon name="corner-left" size={17} tone="fg" />
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={t("やり直す")} hitSlop={4} disabled={redo.length === 0} onPress={redoOne} className="h-[36px] w-[36px] items-center justify-center rounded-full bg-chip" style={{ opacity: redo.length === 0 ? 0.4 : 1 }}>
-              {/* 「ひとつ戻す」の矢印を左右に返したもの */}
-              <View style={{ transform: [{ scaleX: -1 }] }}>
-                <Icon name="corner-left" size={17} tone="fg" />
-              </View>
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={t("全部消す")} hitSlop={4} disabled={strokes.length === 0} onPress={clear} className="h-[36px] w-[36px] items-center justify-center rounded-full bg-chip" style={{ opacity: strokes.length === 0 ? 0.4 : 1 }}>
-              <Icon name="trash" size={17} tone="hot" />
-            </Pressable>
-          </View>
-
-          {/* 紙の色（新しい落書き・手書きメモ）／下の絵を選び直す（返信）／スタンプのひとこと */}
-          <View className="min-h-[54px] flex-row items-center justify-center gap-[8px] px-[12px] pb-[12px] pt-[10px]" accessibilityRole={paper ? "radiogroup" : undefined} accessibilityLabel={paper ? t("紙の色") : undefined}>
-            {paper ? (
-              <>
-                <Txt tone="sub" className="text-[12px]">
-                  {t("紙")}
+            {/* 太さ・消しゴム・ひとつ戻す・やり直す・全部消す */}
+            <View className="flex-row items-center justify-center gap-[6px] px-[12px] pt-[10px]">
+              {widths.map((w, i) => {
+                const on = penWidth === w.width;
+                const dot = 6 + i * 5;
+                return (
+                  <Pressable
+                    key={w.width}
+                    accessibilityRole="radio"
+                    accessibilityLabel={t("筆の太さ：{name}", { name: t(w.label) })}
+                    accessibilityState={{ checked: on }}
+                    aria-checked={on}
+                    hitSlop={4}
+                    onPress={() => {
+                      feedback.tap();
+                      setPenWidth(w.width);
+                    }}
+                    className={`h-[36px] w-[38px] items-center justify-center rounded-full ${on ? "bg-soft" : "bg-chip"}`}
+                  >
+                    <View className={`rounded-full ${on ? "bg-accent" : "bg-sub"}`} style={{ width: dot, height: dot }} />
+                  </Pressable>
+                );
+              })}
+              <View className="h-[24px] w-px bg-line" />
+              <Pressable
+                accessibilityRole="switch"
+                accessibilityLabel={t("消しゴム")}
+                accessibilityState={{ checked: eraser }}
+                hitSlop={4}
+                onPress={() => {
+                  feedback.tap();
+                  setEraser((v) => !v);
+                }}
+                className={`h-[36px] flex-row items-center gap-[4px] rounded-full px-[10px] ${eraser ? "bg-accent" : "bg-chip"}`}
+              >
+                <Txt tone={eraser ? "panel" : "fg"} className="text-[12.5px] font-bold">
+                  {t("消しゴム")}
                 </Txt>
-                {PAPERS.map((p) => {
-                  const on = paperId === p.id;
-                  return (
-                    <Pressable
-                      key={p.id}
-                      accessibilityRole="radio"
-                      accessibilityLabel={t("紙の色：{name}", { name: t(p.label) })}
-                      accessibilityState={{ checked: on }}
-                      aria-checked={on}
-                      hitSlop={4}
-                      onPress={() => {
-                        feedback.tap();
-                        touch();
-                        setPaperId(p.id);
-                      }}
-                      className={`h-[32px] w-[32px] items-center justify-center rounded-full ${on ? "border-2 border-accent" : "border border-line"}`}
-                    >
-                      <View className="h-[22px] w-[22px] rounded-full" style={{ backgroundColor: p.color, borderWidth: 1, borderColor: colors.line }} />
-                    </Pressable>
-                  );
-                })}
-              </>
-            ) : stamp || sign ? (
-              <Txt tone="sub" className="text-center text-[12px] leading-[17px]">
-                {sign ? t("背景は透明になります。投稿の最後に、小さな絵として付きます") : t("背景は透明になります。太い線で大きく描くと、小さくしても見やすいです")}
-              </Txt>
-            ) : canRepick ? (
-              <Button size="sm" icon="image" label={t("下の絵を選び直す")} onPress={repick} />
-            ) : (
-              <Txt tone="sub" className="text-center text-[12px] leading-[17px]">
-                {t("元の投稿のカードの上に描けます")}
-              </Txt>
-            )}
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={t("ひとつ戻す")} hitSlop={4} disabled={strokes.length === 0} onPress={undo} className="h-[36px] w-[36px] items-center justify-center rounded-full bg-chip" style={{ opacity: strokes.length === 0 ? 0.4 : 1 }}>
+                <Icon name="corner-left" size={17} tone="fg" />
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={t("やり直す")} hitSlop={4} disabled={redo.length === 0} onPress={redoOne} className="h-[36px] w-[36px] items-center justify-center rounded-full bg-chip" style={{ opacity: redo.length === 0 ? 0.4 : 1 }}>
+                {/* 「ひとつ戻す」の矢印を左右に返したもの */}
+                <View style={{ transform: [{ scaleX: -1 }] }}>
+                  <Icon name="corner-left" size={17} tone="fg" />
+                </View>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={t("全部消す")} hitSlop={4} disabled={strokes.length === 0} onPress={clear} className="h-[36px] w-[36px] items-center justify-center rounded-full bg-chip" style={{ opacity: strokes.length === 0 ? 0.4 : 1 }}>
+                <Icon name="trash" size={17} tone="hot" />
+              </Pressable>
+            </View>
+
+            {/* 紙の色（新しい落書き・手書きメモ）／下の絵を選び直す（返信）／スタンプのひとこと */}
+            <View className="min-h-[54px] flex-row items-center justify-center gap-[8px] px-[12px] pb-[12px] pt-[10px]" accessibilityRole={paper ? "radiogroup" : undefined} accessibilityLabel={paper ? t("紙の色") : undefined}>
+              {paper ? (
+                <>
+                  <Txt tone="sub" className="text-[12px]">
+                    {t("紙")}
+                  </Txt>
+                  {PAPERS.map((p) => {
+                    const on = paperId === p.id;
+                    return (
+                      <Pressable
+                        key={p.id}
+                        accessibilityRole="radio"
+                        accessibilityLabel={t("紙の色：{name}", { name: t(p.label) })}
+                        accessibilityState={{ checked: on }}
+                        aria-checked={on}
+                        hitSlop={4}
+                        onPress={() => {
+                          feedback.tap();
+                          touch();
+                          setPaperId(p.id);
+                        }}
+                        className={`h-[32px] w-[32px] items-center justify-center rounded-full ${on ? "border-2 border-accent" : "border border-line"}`}
+                      >
+                        <View className="h-[22px] w-[22px] rounded-full" style={{ backgroundColor: p.color, borderWidth: 1, borderColor: colors.line }} />
+                      </Pressable>
+                    );
+                  })}
+                </>
+              ) : stamp || sign ? (
+                <Txt tone="sub" className="text-center text-[12px] leading-[17px]">
+                  {sign ? t("背景は透明になります。投稿の最後に、小さな絵として付きます") : t("背景は透明になります。太い線で大きく描くと、小さくしても見やすいです")}
+                </Txt>
+              ) : canRepick ? (
+                <Button size="sm" icon="image" label={t("下の絵を選び直す")} onPress={repick} />
+              ) : (
+                <Txt tone="sub" className="text-center text-[12px] leading-[17px]">
+                  {t("元の投稿のカードの上に描けます")}
+                </Txt>
+              )}
+            </View>
           </View>
         </>
       )}

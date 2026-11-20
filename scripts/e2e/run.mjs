@@ -17134,6 +17134,46 @@ test("グループチャット（Marmot）を作る：フォローの人のう�
   }
 });
 
+test("落書き：紙の外へはみ出してなぞっても、紙の端に沿って線が引かれない（外へ出たら線を終え、戻ったら新しい線）", async () => {
+  const me = user("e2e-draw-edge");
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().fill("はみ出し");
+  await composeTool(page, "落書き");
+  const box = await doodlePaper(page);
+  const P = (fx, fy) => [box.x + box.width * fx, box.y + box.height * fy];
+  // 紙の中 → 下へはみ出す → 紙の外を右へ → 紙の中へ戻る
+  const path = [];
+  for (let i = 0; i <= 10; i++) path.push(P(0.3, 0.5 + 0.9 * (i / 10)));
+  for (let i = 1; i <= 10; i++) path.push(P(0.3 + 0.45 * (i / 10), 1.4));
+  for (let i = 1; i <= 10; i++) path.push(P(0.75, 1.4 - 0.9 * (i / 10)));
+  await page.mouse.move(...path[0]);
+  await page.mouse.down();
+  for (const pt of path.slice(1)) await page.mouse.move(...pt);
+  await page.mouse.up();
+  await page.getByRole("button", { name: "この絵を添付する" }).click();
+  await until(async () => (await page.getByLabel(/^添付 1（置いています）/).count()) === 0 && (await page.getByLabel("添付 1 に説明を付ける").count()) > 0, "描いた絵が添付に並ばない");
+  await page.getByRole("button", { name: "のろしを上げる", exact: true }).last().click();
+  let ev;
+  await until(
+    async () => {
+      ev = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content.startsWith("はみ出し"));
+      return !!ev;
+    },
+    "落書きの投稿が上がらない",
+    15_000,
+  );
+  const dark = { min: [0, 0, 0, 200], max: [90, 90, 90, 255] };
+  const px = await countPixels(page, imetaOf(ev).url, {
+    left: { ...dark, box: [0.26, 0.55, 0.34, 0.95] },
+    right: { ...dark, box: [0.71, 0.55, 0.79, 0.95] },
+    edge: { ...dark, box: [0.4, 0.95, 0.65, 1] },
+  });
+  if (px.left < 50 || px.right < 50) throw new Error(`紙の中の線が描かれていない（${JSON.stringify(px)}）`);
+  if (px.edge > 0) throw new Error(`紙の外をなぞったぶん、下の端に沿って線が引かれた（${px.edge} 点）`);
+  return page;
+});
+
 // ↑ ここより上に足す（遊び機能の確認）
 
 async function main() {

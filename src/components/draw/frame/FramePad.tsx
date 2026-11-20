@@ -5,10 +5,10 @@
 // 選んでいるステッカーの点線は、書き出す SVG とは別の SVG に描く（絵に入らないように）
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Image } from "expo-image";
 import Svg, { Image as SvgImage, Path, Rect, Text as SvgText } from "react-native-svg";
 
+import { useWindowInsets } from "@/hooks/useWindowInsets";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
 import { Txt } from "@/components/Txt";
@@ -103,7 +103,7 @@ const NOROSHI = [...CHARACTER_STAMPS, ...MOJI_STAMPS.slice(0, 8)];
 
 function Pad({ photo, onClose, onDone }: { photo: PickedMedia; onClose: () => void; onDone: (media: PickedMedia) => void }) {
   const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = useWindowInsets();
   const { width, height } = useWindowDimensions();
   // 開いているあいだ、Esc で下の画面まで戻らないように
   useOverlayOpen(true);
