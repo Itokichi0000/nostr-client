@@ -50,6 +50,8 @@ import { TimeStamp } from "./TimeStamp";
 import { HoverCardAnchor } from "../hover/HoverCard";
 import { isEnglish, t } from "@/i18n";
 import { usePlay } from "@/lib/play/flags";
+import { useCollab } from "@/nostr/collab";
+import { CollabFocusLine, CollabNames, CollabPending } from "./CollabNames";
 
 export { ReactionGlyph } from "./ReactionChips";
 
@@ -70,7 +72,7 @@ export function useHandle(profile: Record<string, unknown> | undefined | null, p
  * 一覧の行の名前・呼び名・時刻（アイコンは左の列に出す）。呼び名は確かめられた NIP-05 だけを ✓ つきで出す
  * （短い npub は一覧では読めず、見た目をうるさくするだけなので出さない。プロフィールとスレッドの主役には出す）
  */
-function NameLine({ pubkey, createdAt, look }: { pubkey: string; createdAt?: number; look: PostLayoutId }) {
+function NameLine({ pubkey, createdAt, look, collab }: { pubkey: string; createdAt?: number; look: PostLayoutId; collab?: readonly string[] }) {
   const profile = useProfileValue(pubkey);
   const nip05 = typeof profile?.nip05 === "string" ? profile.nip05.trim() : "";
   const ok = useNip05(pubkey, nip05 || undefined);
@@ -78,12 +80,17 @@ function NameLine({ pubkey, createdAt, look }: { pubkey: string; createdAt?: num
   const pop = look === "pop";
   return (
     <View className="flex-row items-center gap-[5px]">
+      {collab && collab.length > 0 ? (
+        // 共同投稿：「A と B」（承認した人だけ。呼び名は出さない）
+        <CollabNames author={pubkey} accepted={collab} />
+      ) : (
       <HoverCardAnchor pubkey={pubkey} style={{ flexShrink: 1, minWidth: 0 }}>
         <Txt round className="shrink text-[15.5px]" numberOfLines={1} onPress={() => router.push(`/user/${pubkey}`)} accessibilityRole="link">
           {displayName(profile, pubkey)}
         </Txt>
       </HoverCardAnchor>
-      {nip05 && ok === true ? (
+      )}
+      {nip05 && ok === true && !collab?.length ? (
         <View className="shrink flex-row items-center gap-[2px]" style={{ minWidth: 0 }}>
           <Icon name="check" size={12} tone="accent" weight={2.8} />
           <Txt tone="sub" className="shrink text-[12px]" numberOfLines={1}>
@@ -169,6 +176,18 @@ function FocusAuthor({ pubkey }: { pubkey: string }) {
           {handle}
         </Txt>
       </View>
+    </View>
+  );
+}
+
+/** スレッドの主役：いっしょに書いた人（承認した人）と、自分の投稿なら承認待ち */
+function FocusCollab({ event }: { event: NDKEvent }) {
+  const { accepted, pending } = useCollab(event);
+  if (accepted.length === 0 && pending.length === 0) return null;
+  return (
+    <View className="gap-[4px]">
+      <CollabFocusLine accepted={accepted} />
+      <CollabPending author={event.pubkey} pending={pending} />
     </View>
   );
 }
@@ -655,6 +674,7 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
       <LikeTarget.Provider value={showStats ? event : null}>
       <View className="gap-[10px]">
         <FocusAuthor pubkey={event.pubkey} />
+        <FocusCollab event={event} />
         {hideReplyContext ? null : <ReplyContext event={event} />}
         {/* 件名・書き直し（kind 1010）・橋渡し・via・知らない種類のカード（NoteMain.tsx） */}
         <NoteMain key={event.id} event={event} focus selectable size="lg" />
@@ -685,6 +705,8 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
 /** 一覧の 1 件：左にアイコン、右に名前・本文・操作の 2 列。形は着せ替えで決まる（ポップは太い線のふち、もちもちはその人の色の輪） */
 function ListBody({ event, name, showStats, hideReplyContext }: { event: NDKEvent; name: string; showStats: boolean; hideReplyContext?: boolean }) {
   const look = usePostLook().layout;
+  // 共同投稿（承認した人・承認待ち。noroshi-collab のない投稿は空のまま。nostr/collab.ts）
+  const collab = useCollab(event);
   const { skin, chipLine } = useSkin();
   const pop = look === "pop";
   const flat = look === "flat";
@@ -692,7 +714,8 @@ function ListBody({ event, name, showStats, hideReplyContext }: { event: NDKEven
     <View className="flex-row" style={{ gap: flat ? 10 : 11 }}>
       <AvatarLink pubkey={event.pubkey} size={avatarSizeOf(look)} ring={!pop && !flat} ink={pop ? { color: skin.ink, width: chipLine } : undefined} />
       <View className="flex-1" style={{ minWidth: 0, gap: flat ? 2 : 4 }}>
-        <NameLine pubkey={event.pubkey} createdAt={event.created_at} look={look} />
+        <NameLine pubkey={event.pubkey} createdAt={event.created_at} look={look} collab={collab.accepted} />
+        <CollabPending author={event.pubkey} pending={collab.pending} />
         {hideReplyContext ? null : <ReplyContext event={event} />}
         {/* 一覧の行は使い回されるので、投稿ごとに作り直す（閲覧注意を開いた状態などを持ち越さない） */}
         <NoteMain key={event.id} event={event} collapse size="big" />
@@ -781,6 +804,11 @@ function RepostedNote({ repost, reposters }: { repost: NDKEvent; reposters: stri
   const [load, setLoad] = useState({ id: repost.id, waited: !inner });
   if (load.id !== repost.id) setLoad({ id: repost.id, waited: !inner });
   const waited = load.id === repost.id ? load.waited : !inner;
+  // 共同投稿の承認のリポスト：「B がリポスト」の見出しではなく、共同投稿（A と B）として出す。
+  // 見出しに残すのは、承認した人でないリポストした人だけ（いなければ見出しを出さない）
+  const { accepted } = useCollab(inner);
+  const allReposters = reposters.length > 0 ? reposters : [repost.pubkey];
+  const headReposters = accepted.length > 0 ? allReposters.filter((p) => !accepted.includes(p)) : allReposters;
   const body = inner ? (
     waited ? (
       <Enter playKey={inner.id} kind="fade">
@@ -794,9 +822,10 @@ function RepostedNote({ repost, reposters }: { repost: NDKEvent; reposters: stri
       {inner === null ? t("元の投稿が見つかりません") : t("読み込み中…")}
     </Txt>
   );
+  if (inner && headReposters.length === 0) return <View testID="collab-repost">{body}</View>;
   return (
     <RepostLayout
-      reposters={reposters.length > 0 ? reposters : [repost.pubkey]}
+      reposters={headReposters}
       author={inner?.pubkey ?? [eTag?.[4], repost.tagValue("p")].find((p) => !!p && /^[0-9a-f]{64}$/.test(p))}
       createdAt={repost.created_at}
       targetId={eTag?.[1]}

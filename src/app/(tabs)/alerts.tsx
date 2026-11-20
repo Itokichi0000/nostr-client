@@ -48,6 +48,7 @@ import { openSheet } from "@/components/overlay/ActionSheet";
 import { formatSendTime, untilText } from "@/components/SendTimePicker";
 import { removeReminder, usePendingReminders } from "@/nostr/reminders";
 import { EXTRA_BADGES, ExtraAlertBody, extraAlertRoute, extraVerb } from "@/components/alerts/AlertExtras";
+import { COLLAB_BADGE, CollabAlertActions, useCollabRepostVerb } from "@/components/alerts/CollabAlert";
 import { t } from "@/i18n";
 
 type Filter = "all" | "like" | "reply" | "zap" | "keyword" | "post";
@@ -73,6 +74,8 @@ const BADGE: Record<Exclude<AlertType, "like">, { icon: IconName; bg: string }> 
   reminder: { icon: "clock", bg: "#e8873a" },
   // バッジ・出欠・投票の答え（components/alerts/AlertExtras.tsx）
   ...EXTRA_BADGES,
+  // 共同投稿のお願い（components/alerts/CollabAlert.tsx）
+  collab: COLLAB_BADGE,
 };
 
 function Name({ pubkey }: { pubkey: string }) {
@@ -188,7 +191,10 @@ const AlertRow = memo(function AlertRow({ item, unread }: { item: AlertItem; unr
     [item],
   );
   const many = item.actors.length > 1;
+  // 共同投稿の承認のリポスト（確かめた承認だけ。そうでなければ、ふつうの「リポスト」）
+  const collabVerb = useCollabRepostVerb(item);
   const verb =
+    collabVerb ??
     extraVerb(item) ??
     (item.type === "like"
       ? item.reactions
@@ -206,6 +212,8 @@ const AlertRow = memo(function AlertRow({ item, unread }: { item: AlertItem; unr
               ? t("が投稿しました")
             : item.type === "reminder"
               ? t("の投稿：あとで見る時間です")
+            : item.type === "collab"
+              ? t("があなたを共同投稿に誘っています")
             : item.type === "reply"
               ? t("が返信")
               : t("がメンション"));
@@ -280,10 +288,11 @@ const AlertRow = memo(function AlertRow({ item, unread }: { item: AlertItem; unr
             {item.text ? `「${item.text}」` : ""}
           </Txt>
         ) : null}
-        {item.type === "reply" || item.type === "mention" || item.type === "quote" || item.type === "keyword" || item.type === "post" || item.type === "reminder" ? (
+        {item.type === "reply" || item.type === "mention" || item.type === "quote" || item.type === "keyword" || item.type === "post" || item.type === "reminder" || item.type === "collab" ? (
           <NoteContent event={body} numberOfLines={3} size="sm" />
         ) : null}
-        {item.type !== "reply" && item.type !== "mention" && item.type !== "keyword" && item.type !== "post" && item.type !== "reminder" ? <TargetQuote id={item.targetId} /> : null}
+        {item.type !== "reply" && item.type !== "mention" && item.type !== "keyword" && item.type !== "post" && item.type !== "reminder" && item.type !== "collab" ? <TargetQuote id={item.targetId} /> : null}
+        <CollabAlertActions item={item} />
         <ExtraAlertBody item={item} />
       </View>
     </RowPress>
@@ -446,7 +455,7 @@ function AlertsScreenInner() {
       Object.values(items)
         .filter((i) => !alertSilenced(i, silence))
         .filter((i) =>
-          filter === "all" ? true : filter === "reply" ? i.type === "reply" || i.type === "mention" || i.type === "quote" : i.type === filter,
+          filter === "all" ? true : filter === "reply" ? i.type === "reply" || i.type === "mention" || i.type === "quote" || i.type === "collab" : i.type === filter,
         )
         .sort((a, b) => b.createdAt - a.createdAt),
     [items, filter, silence],

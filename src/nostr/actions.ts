@@ -295,17 +295,20 @@ export async function deleteNote(event: NDKEvent): Promise<void> {
 }
 
 /** リポスト（kind 6） */
-export async function repost(target: NDKEvent): Promise<void> {
+export async function repost(target: NDKEvent, extraTags?: NDKTag[]): Promise<NDKEvent> {
   requireSigner();
   await assertGenuineTarget(target, "リポスト"); // i18n-ignore
   markReacted(target.id);
   bumpStats(target.id, (s) => ({ ...s, reposts: s.reposts + 1, repostedByMe: true }));
   try {
     const ev = await target.repost(false);
+    // 共同投稿の承認の印（nostr/collab.ts）など
+    if (extraTags) ev.tags.push(...extraTags);
     await sign(ev);
     await publishFast(ev);
     markCounted(ev.id);
     bumpStats(target.id, (s) => ({ ...s, myRepostId: ev.id }));
+    return ev;
   } catch (e) {
     bumpStats(target.id, (s) => ({ ...s, reposts: Math.max(0, s.reposts - 1), repostedByMe: false }));
     throw e;

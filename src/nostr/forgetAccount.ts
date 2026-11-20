@@ -18,6 +18,7 @@ import { articleDraftKey } from "./articles";
 import { forgetBlockedRelays } from "./blockedRelays";
 import { forgetEventReminders } from "./calendarEdit";
 import { forgetChannels } from "./channels28";
+import { forgetCollab } from "./collab";
 import { forgetDms } from "./dm/store";
 import { forgetDraftSync } from "./draftSync";
 import { forgetFootprints } from "./footprints";
@@ -64,6 +65,8 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   forgetBadges(pubkey);
   forgetFootprints(pubkey);
   forgetPersonNotes(pubkey);
+  // 共同投稿の返事（断った・承認したもの。nostr/collab.ts）
+  forgetCollab(pubkey);
   forgetMeetings(pubkey);
   forgetReminders(pubkey);
   forgetPlazaRead(pubkey);

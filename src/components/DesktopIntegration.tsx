@@ -27,6 +27,7 @@ const LABEL: Record<AlertType, string> = {
   badge: "バッジが届きました", // i18n-ignore
   rsvp: "予定に出欠の返事が届きました", // i18n-ignore
   vote: "投票に答えが届きました", // i18n-ignore
+  collab: "共同投稿のお願いが届きました", // i18n-ignore
 };
 
 /** 通知の種類 → 設定の「通知」のどの切り替えに従うか */
@@ -43,6 +44,7 @@ const PREF: Record<AlertType, NotifyType | null> = {
   badge: "reaction",
   rsvp: "reaction",
   vote: "reaction",
+  collab: "mention",
 };
 
 const looking = () => typeof document !== "undefined" && document.visibilityState === "visible" && document.hasFocus();
