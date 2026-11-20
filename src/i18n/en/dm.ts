@@ -152,8 +152,8 @@ const dm: Dict = {
   "招待する人を探す": "Find people to invite",
   "{name} を足す": "Add {name}",
   "招待が {n} 件届いています": (v) => `${plural(v.n, "invite", "invites")} waiting`,
-  "{n} 個のグループ（MLS で暗号化）": (v) => `${plural(v.n, "group", "groups")} (MLS encrypted)`,
-  "MLS で暗号化したグループチャット": "Group chats encrypted with MLS",
+  "{n} 個のグループ（暗号化）": (v) => `${plural(v.n, "group", "groups")} (encrypted)`,
+  "Marmot 対応アプリの人と、暗号化して話す": "Encrypted chats with people on Marmot apps",
   "（新着 {n} 件）": (v) => ` (${v.n} new)`,
   // ── スター付きのメッセージ
   "{conv}、{who}：{body}。{time}": "{conv}, {who}: {body}. {time}",
@@ -411,7 +411,6 @@ const dm: Dict = {
   "グループチャットを作る": "Create a group chat",
   "ログインすると使えます": "Log in to use this",
   "グループチャットを読み込めませんでした": "Couldn't load group chats",
-  "鍵パッケージをリレーに出せませんでした。このままだと、ほかの人があなたを招待できません": "Couldn't publish your key package to relays. Until it's published, others can't invite you",
   "もう一度出す": "Publish again",
   "DM を受け取るリレーを公開していないので、ほかの人からの招待が届かないことがあります（招待は、DM と同じリレーに届きます）":
     "You haven't published DM relays, so invites may not reach you (invites arrive on the same relays as DMs)",
@@ -669,6 +668,21 @@ const dm: Dict = {
   "長押しでリアクション・返信・コピー": "Long-press to react, reply, or copy",
   "暗号化されたグループ": "Encrypted group",
   "{name} は DM を受け取るリレーを公開していません。代わりに相手がふだん読んでいるリレーへ送りますが、相手のアプリによっては届いたことに気づけません": "{name} hasn't published relays for receiving DMs. Messages go to the relays they usually read instead, but some apps may not notice them.",
+  "招待を受け取れるようになりました": "You can receive invites now",
+  "まだ出せませんでした": "Still couldn't publish",
+  "まだ招待を受け取れません": "You can't receive invites yet",
+  "招待に使う「鍵パッケージ」をリレーに出せませんでした。グループを作ることはできます": "Your key package (used for invites) couldn't be published to relays. You can still create groups",
+  "招待を受け取れる状態です": "Ready to receive invites",
+  "招待を受け取れるように準備しています…": "Getting ready to receive invites…",
+  "招待してもらうための npub をコピー": "Copy your npub to get invited",
+  "端から端まで暗号化": "End-to-end encrypted",
+  "招待の届く先が決まっていません": "No inbox for invites yet",
+  "グループ（{n}）": (v) => `Groups (${v.n})`,
+  "（Noroshi・White Noise など）": " (Noroshi, White Noise, etc.)",
+  "リレーに受け取ってもらえませんでした（{reason}）": "Relays didn't accept it ({reason})",
+  "使っているアカウントが切り替わりました": "The account in use changed",
+  "署名の返事がありませんでした。署名アプリ（Clave など）が開いているか確かめてください（{reason}）": "No reply from your signer. Check that your signer app (Clave, etc.) is open ({reason})",
+  "署名を断られました。署名アプリで、この種類（kind 450・30443）の署名を許してください（{reason}）": "Your signer refused. Allow signing these kinds (450 and 30443) in your signer app ({reason})",
 };
 
 export default dm;

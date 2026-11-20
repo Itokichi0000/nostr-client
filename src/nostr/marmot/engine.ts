@@ -13,12 +13,13 @@ import { cleanName } from "@/lib/format";
 import { writeRelayUrls } from "../dm/store";
 import { isMuted } from "../mute";
 import { relaysFor } from "../relayUse";
+import { AccountChangedError } from "../signers";
 import { knownWriteRelays } from "../userRelays";
 import { forgetMarmotFlags, isMarmotOn, marmotSlot, setMarmotOn } from "./flags";
 import { createGate, type Gate } from "./gate";
 import { onWelcomeStored, welcomeStore, type WelcomeRumor } from "./inbox";
 import { forgetMarmotStores, openMarmotStores } from "./kvStore";
-import { marmotNetwork } from "./network";
+import { marmotNetwork, resetKeyPackageSend, takeKeyPackageSend } from "./network";
 import { marmotSigner } from "./signer";
 import { blobLike, MAX_MARMOT_MEDIA_BYTES, marmotBlobTransport, marmotImageTransport, marmotMediaEndpoints } from "./transfer";
 import { forgetGroupMeta, forgetMarmotMeta, loadMarmotMeta, noteLast, resetMarmotState, useMarmot, type MarmotGroup, type MarmotInvite } from "./state";
@@ -156,7 +157,7 @@ export function startMarmot(owner: string): Promise<void> {
   if (starting?.owner === owner) return starting.done;
   stopMarmot();
   const gen = ++generation;
-  useMarmot.setState({ owner, phase: "starting", error: null, groups: {}, invites: [], keyPackage: "unknown", viewing: null, ...loadMarmotMeta(owner) });
+  useMarmot.setState({ owner, phase: "starting", error: null, groups: {}, invites: [], keyPackage: "unknown", keyPackageError: null, viewing: null, ...loadMarmotMeta(owner) });
   const done = (async () => {
     try {
       // 準備（iPhone・Android では足りないものを足す）も、使う人だけが使うときに読み込む
@@ -246,6 +247,9 @@ export function stopMarmot() {
   starting = null;
   onWelcomeStored(null);
   keyPackageCache.clear();
+  if (keyPackageRetry) clearTimeout(keyPackageRetry);
+  keyPackageRetry = null;
+  keyPackageTries = 0;
   const r = running;
   running = null;
   if (r) {
@@ -303,18 +307,86 @@ function myKeyPackageRelays(owner: string): string[] {
   return (write.length > 0 ? write : relaysFor("general")).slice(0, MAX_KEY_PACKAGE_RELAYS);
 }
 
-/** まだ使われていない鍵パッケージが 1 つ、リレーに出ているようにする */
-export async function ensureKeyPackage(): Promise<void> {
+/** 出せなかったとき、自動でもう一度試すまでの間（3 回まで。それより先は、画面の「もう一度出す」かアプリに戻ったとき） */
+const KEY_PACKAGE_RETRY_MS = [20_000, 90_000, 300_000];
+let keyPackageRetry: ReturnType<typeof setTimeout> | null = null;
+let keyPackageTries = 0;
+let keyPackageBusy: Promise<boolean> | null = null;
+
+/** 自分の鍵パッケージ（その d の）がリレーに出ているか。どのリレーにも聞けなければ null */
+async function keyPackageOnRelays(r: Running, identifier: string | undefined, relays: string[]): Promise<boolean | null> {
+  if (!identifier) return null;
+  try {
+    const found = await requestSome(r, relays, { kinds: [30443], authors: [r.owner], "#d": [identifier], limit: 1 });
+    return found.length > 0;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * まだ使われていない鍵パッケージが 1 つ、リレーに出ているようにする。出せたら true。
+ * 出せなかったわけは state の keyPackageError に入れて、画面に出す（前は黙って「失敗」だけを出していた）
+ */
+export function ensureKeyPackage(): Promise<boolean> {
+  keyPackageBusy ??= publishKeyPackage().finally(() => {
+    keyPackageBusy = null;
+  });
+  return keyPackageBusy;
+}
+
+async function publishKeyPackage(): Promise<boolean> {
   const r = running;
-  if (!r) return;
+  if (!r) return false;
+  if (keyPackageRetry) clearTimeout(keyPackageRetry);
+  keyPackageRetry = null;
+  useMarmot.setState({ keyPackage: "publishing" });
   try {
     const relays = myKeyPackageRelays(r.owner);
     if (relays.length === 0) throw new Error(t("鍵パッケージを出すリレーがありません"));
-    await r.client.keyPackages.ensurePublished({ relays });
-    if (running === r) useMarmot.setState({ keyPackage: "published" });
-  } catch {
-    if (running === r) useMarmot.setState({ keyPackage: "failed" });
+    resetKeyPackageSend();
+    const pkg = await r.client.keyPackages.ensurePublished({ relays });
+    const sent = takeKeyPackageSend();
+    if (sent && !sent.ok) throw new RelayRefused(sent.reason);
+    if (!sent && (await keyPackageOnRelays(r, pkg.identifier, relays)) === false) {
+      // 前に作ったものを使い回したが、リレーに残っていない（前に出せなかった・リレーが消した）：同じ d で出し直す
+      resetKeyPackageSend();
+      await r.client.keyPackages.rotate(pkg.keyPackageRef, { relays });
+      const again = takeKeyPackageSend();
+      if (again && !again.ok) throw new RelayRefused(again.reason);
+    }
+    if (running === r) useMarmot.setState({ keyPackage: "published", keyPackageError: null });
+    keyPackageTries = 0;
+    return true;
+  } catch (e) {
+    if (running !== r) return false;
+    useMarmot.setState({ keyPackage: "failed", keyPackageError: keyPackageReason(e) });
+    const wait = KEY_PACKAGE_RETRY_MS[keyPackageTries++];
+    if (wait) keyPackageRetry = setTimeout(() => void ensureKeyPackage(), wait);
+    return false;
   }
+}
+
+/** どのリレーにも受け取ってもらえなかった（署名はできている） */
+class RelayRefused extends Error {
+  constructor(reason?: string) {
+    super(t("リレーに受け取ってもらえませんでした（{reason}）", { reason: reason ?? "" }));
+  }
+}
+
+/** 出せなかったわけを、読める文にする */
+function keyPackageReason(e: unknown): string {
+  if (e instanceof RelayRefused) return e.message;
+  if (e instanceof AccountChangedError) return t("使っているアカウントが切り替わりました");
+  const text = errorText(e);
+  if (/timeout|timed out|時間/i.test(text)) return t("署名の返事がありませんでした。署名アプリ（Clave など）が開いているか確かめてください（{reason}）", { reason: text });
+  if (/reject|denied|declin|refus|断/i.test(text)) return t("署名を断られました。署名アプリで、この種類（kind 450・30443）の署名を許してください（{reason}）", { reason: text });
+  return text;
+}
+
+/** アプリに戻ったときなど：出せていなければ、もう一度試す */
+export function retryKeyPackageIfFailed() {
+  if (running && useMarmot.getState().keyPackage === "failed") void ensureKeyPackage();
 }
 
 /** 見つかってから、ほかのリレーの新しい版を待つ間 */

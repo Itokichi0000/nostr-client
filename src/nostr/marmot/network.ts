@@ -54,6 +54,28 @@ const rawOf = (e: NDKEvent | NostrEvent): RawEvent => (e instanceof NDKEvent ? e
 
 const live = new Set<NDKSubscription>();
 
+const KEY_PACKAGE_KIND = 30443;
+/**
+ * 鍵パッケージ（kind 30443）を送った結果。marmot-ts は送った結果を見ずに「出した」とするので、
+ * どのリレーにも受け取ってもらえなかったのに「出した」になり、次からは同じものを使い回して出し直さなかった
+ */
+let keyPackageSend: { ok: boolean; reason?: string } | null = null;
+export function resetKeyPackageSend() {
+  keyPackageSend = null;
+}
+export function takeKeyPackageSend() {
+  const r = keyPackageSend;
+  keyPackageSend = null;
+  return r;
+}
+function noted(kind: number, out: Record<string, PublishResponse>) {
+  if (kind === KEY_PACKAGE_KIND) {
+    const results = Object.values(out);
+    keyPackageSend = results.some((r) => r.ok) ? { ok: true } : { ok: false, reason: results.map((r) => r.message).find(Boolean) ?? t("つなげるリレーがありません") };
+  }
+  return out;
+}
+
 /** 裏から戻ったとき：続く購読を、最後に聞こえたところから聞き直す */
 export function catchUpMarmotSubs() {
   catchUpSubs(live);
@@ -116,7 +138,7 @@ export function marmotNetwork(gate: Gate): NostrNetworkInterface {
       const targets = usable(relays);
       const out: Record<string, PublishResponse> = {};
       for (const given of relays) if (![...targets.values()].includes(given)) out[given] = { from: given, ok: false, message: t("このリレーにはつなげません") };
-      if (targets.size === 0) return out;
+      if (targets.size === 0) return noted(event.kind, out);
       const urls = [...targets.keys()];
       const signed = new NDKEvent(ndk, event as NostrEvent);
       const mark = (url: string, r: Omit<PublishResponse, "from">) => {
@@ -130,7 +152,7 @@ export function marmotNetwork(gate: Gate): NostrNetworkInterface {
         } catch (e) {
           for (const url of urls) mark(url, { ok: false, message: e instanceof Error ? e.message : String(e) });
         }
-        return out;
+        return noted(event.kind, out);
       }
       for (const url of urls) holdRelay(url, "marmot-send");
       const release = () => {
@@ -150,7 +172,7 @@ export function marmotNetwork(gate: Gate): NostrNetworkInterface {
           mark(url, { ok: false, message: reason, uncertain: /timeout|disconnect/i.test(reason) });
         }
       }
-      return out;
+      return noted(event.kind, out);
     },
 
     async request(relays, filters) {

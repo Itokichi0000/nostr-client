@@ -68,6 +68,9 @@ const PERMS = [
   "sign_event:24242",
   // 落書きの描き順（docs/doodle.md）
   "sign_event:2773",
+  // グループチャット（Marmot）：鍵パッケージと、その中に入れる本人の証明
+  "sign_event:450",
+  "sign_event:30443",
   "nip44_encrypt",
   "nip44_decrypt",
   "nip04_encrypt",
