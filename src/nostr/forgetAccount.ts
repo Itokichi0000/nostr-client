@@ -21,6 +21,7 @@ import { forgetChannels } from "./channels28";
 import { forgetDms } from "./dm/store";
 import { forgetDraftSync } from "./draftSync";
 import { forgetFootprints } from "./footprints";
+import { forgetForYou } from "./forYouSignals";
 import { forgetMarmot } from "./marmot/engine";
 import { forgetMuteSync } from "./muteSync";
 import { forgetRemoteSigner } from "./nip46";
@@ -83,6 +84,8 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   // 集める・育てる：解いた実績・祝った gm ストリークの節目・あいさつした人（lib/play/collectStore.ts）
   forgetCollect(pubkey);
   forgetOnThisDay(pubkey);
+  // ホームの「おすすめ」の手がかり（フォローのフォローの数を端末に置いている）
+  forgetForYou(pubkey);
   forgetBlockedRelays(pubkey);
   forgetMuteSync(pubkey);
   forgetPrivateTags(pubkey);
