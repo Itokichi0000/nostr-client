@@ -16690,6 +16690,207 @@ test("共同投稿：お願いは通知に出て、「承認する」でリポ�
   return page;
 });
 
+// ─── 音声ルーム（Nostr Nests と同じ形の kind 30312。声はまね） ───
+const NESTS_AUTH = "https://moq-auth.nostrnests.com/auth";
+const nestsRoom = (host, d, title, extra = []) => ({
+  kind: 30312,
+  content: "",
+  tags: [
+    ["d", d],
+    ["title", title],
+    ["status", "live"],
+    ["starts", String(now())],
+    ["color", "gradient-1"],
+    ["streaming", "https://moq.nostrnests.com:4443"],
+    ["auth", "https://moq-auth.nostrnests.com"],
+    ["relays", "wss://nos.lol"],
+    ...extra,
+  ],
+});
+/** 声を運ぶ部品のまね（window.__noroshiAudioTransport）。つないで 0.3 秒で、speaking の人が話しはじめる */
+async function mockAudioTransport(page, speaking) {
+  await page.context().addInitScript((pk) => {
+    window.__audioLog = [];
+    window.__noroshiAudioTransport = {
+      name: "e2e",
+      async connect(o) {
+        window.__audioLog.push(["connect", o.server, o.namespace, o.token, o.publish, o.identity]);
+        let cbs = [];
+        setTimeout(() => cbs.forEach((cb) => cb([pk])), 300);
+        return {
+          async setMicOn(on) {
+            window.__audioLog.push(["mic", on]);
+          },
+          onSpeaking(cb) {
+            cbs.push(cb);
+            return () => (cbs = cbs.filter((x) => x !== cb));
+          },
+          close() {
+            window.__audioLog.push(["close"]);
+          },
+        };
+      },
+    };
+  }, speaking);
+}
+/** moq-auth のまね。受け取った要求を reqs に残す */
+async function mockNestsAuth(page, reqs) {
+  await page.context().route(NESTS_AUTH, async (route) => {
+    const req = route.request();
+    const auth = req.headers()["authorization"] ?? "";
+    const event = auth.startsWith("Nostr ") ? JSON.parse(Buffer.from(auth.slice(6), "base64").toString("utf8")) : null;
+    reqs.push({ method: req.method(), event, body: JSON.parse(req.postData() ?? "null") });
+    await route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ token: "e2e.token.abc" }) });
+  });
+}
+
+test("音声ルーム：Nests の形の部屋が一覧に並び、開いただけでは入らず、入ると札（NIP-98）をもらって聞き、手を挙げ・話す人になってマイク・チャット・出るができる", async () => {
+  const host = user("e2e-audio-host");
+  const me = user("e2e-audio-me");
+  await Promise.all([profile(host), profile(me)]);
+  const d = "0f0e0d0c-0b0a-4908-8706-050403020100";
+  const coord = `30312:${host.pk}:${d}`;
+  const room = await publish(host, nestsRoom(host, d, "朝のビットコイン談話室"));
+  // LiveKit の部屋（Nests も捨てている）・終わった部屋は並べない
+  await publish(host, { kind: 30312, tags: [["d", "lk"], ["title", "古い LiveKit の部屋"], ["status", "live"], ["streaming", "wss+livekit://nostrnests.com"]] });
+  const endedRoom = nestsRoom(host, "ended-room", "終わった部屋");
+  await publish(host, { ...endedRoom, tags: endedRoom.tags.map((t) => (t[0] === "status" ? ["status", "ended"] : t)) });
+  // ホストはいる（10312）
+  await publish(host, { kind: 10312, tags: [["a", coord], ["hand", "0"], ["publishing", "1"], ["muted", "0"], ["onstage", "1"]] });
+
+  const page = await open(me, { width: 375, height: 760 });
+  const reqs = [];
+  await mockNestsAuth(page, reqs);
+  await mockAudioTransport(page, host.pk);
+  // まねは読み込み直したあとのページに入る
+  await page.goto(`${BASE}/audio-rooms`);
+  await until(() => visible(page, "朝のビットコイン談話室"), "音声ルームの一覧に部屋が出ない", 15_000);
+  await sleep(800);
+  if (await visible(page, "古い LiveKit の部屋")) throw new Error("LiveKit の部屋を並べた");
+  if (await visible(page, "終わった部屋")) throw new Error("終わった部屋を並べた");
+  await shotIf(page, "audio-rooms-list");
+  await page.getByLabel(/^音声ルーム：朝のビットコイン談話室/).filter({ visible: true }).first().click();
+  const naddr = nip19.naddrEncode({ kind: 30312, pubkey: host.pk, identifier: d });
+  await until(() => page.url().includes(`/audio-room/${naddr}`), "部屋の画面が開かない");
+  await until(() => visible(page, "入って聞く"), "「入って聞く」が出ない", 15_000);
+  // 開いただけでは入らない：札をもらわない・声のサーバーにつながない・いるを出さない
+  await sleep(1500);
+  if (reqs.length > 0) throw new Error("開いただけで、声のサーバーに札をもらいにいった");
+  if ((await page.evaluate(() => window.__audioLog.length)) > 0) throw new Error("開いただけで、声のサーバーにつないだ");
+  if ((await query({ kinds: [10312], authors: [me.pk] })).length > 0) throw new Error("開いただけで、いる（10312）を出した");
+  await shotIf(page, "audio-room-before");
+
+  await page.getByText("入って聞く", { exact: true }).click();
+  await until(() => reqs.length === 1, "入っても、札（moq-auth）をもらいにいかない", 15_000);
+  const req = reqs[0];
+  if (req.method !== "POST" || req.event?.kind !== 27235) throw new Error(`札の求めが NIP-98 でない：${JSON.stringify(req)}`);
+  if (req.event.pubkey !== me.pk || !req.event.tags.some((t) => t[0] === "u" && t[1] === NESTS_AUTH) || !req.event.tags.some((t) => t[0] === "method" && t[1] === "POST"))
+    throw new Error(`NIP-98 の u・method が違う：${JSON.stringify(req.event.tags)}`);
+  if (req.body?.namespace !== `nests/${coord}` || req.body?.publish !== false) throw new Error(`札の本文が違う：${JSON.stringify(req.body)}`);
+  await until(async () => (await page.evaluate(() => window.__audioLog))[0]?.[0] === "connect", "声のサーバーにつながない");
+  const conn = (await page.evaluate(() => window.__audioLog))[0];
+  if (conn[1] !== "https://moq.nostrnests.com:4443" || conn[2] !== `nests/${coord}` || conn[3] !== "e2e.token.abc" || conn[4] !== false) throw new Error(`つなぎ方が違う：${JSON.stringify(conn)}`);
+  // 話している人の輪が光る
+  await until(async () => (await page.getByTestId("audio-speaking").filter({ visible: true }).count()) > 0, "話している人が光らない");
+  // いる（10312）を出す
+  await until(async () => (await query({ kinds: [10312], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "a" && t[1] === coord)), "入っても、いる（10312）を出さない", 15_000);
+  await shotIf(page, "audio-room-joined");
+
+  // 手を挙げる
+  await page.getByText("手を挙げる", { exact: true }).click();
+  await until(
+    async () => (await query({ kinds: [10312], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "hand" && t[1] === "1")),
+    "手を挙げても、いるの hand が 1 にならない",
+    15_000,
+  );
+
+  // ホストが話す人にする → マイクのボタンが出て、押すと話す人の札（publish）でつなぎ直す
+  await publish(host, { ...nestsRoom(host, d, "朝のビットコイン談話室", [["p", me.pk, "", "speaker"]]), created_at: (room.created_at ?? now()) + 1 });
+  await until(() => visible(page, "マイクを入れる"), "話す人にされても、マイクのボタンが出ない", 15_000);
+  await page.getByText("マイクを入れる", { exact: true }).click();
+  await until(() => reqs.length === 2, "マイクを入れても、話す人の札をもらいにいかない", 15_000);
+  if (reqs[1].body?.publish !== true) throw new Error(`話す人の札に publish がない：${JSON.stringify(reqs[1].body)}`);
+  await until(async () => (await page.evaluate(() => window.__audioLog)).some((l) => l[0] === "mic" && l[1] === true), "マイクを入れていない");
+  await until(() => visible(page, "マイクを切る"), "マイクのボタンが「切る」にならない");
+
+  // 部屋のチャット（kind 1311）
+  await page.getByLabel("部屋のチャットに書く").fill("おはようございます");
+  await page.getByLabel("チャットに送る").click();
+  await until(async () => (await query({ kinds: [1311], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "a" && t[1] === coord)), "チャット（1311）が部屋を指して上がらない", 15_000);
+  await until(() => visible(page, "おはようございます"), "書いたチャットが出ない");
+
+  // 出る
+  await page.getByText("出る", { exact: true }).click();
+  await until(async () => (await page.evaluate(() => window.__audioLog)).some((l) => l[0] === "close"), "出ても、声のサーバーから切らない");
+  await until(() => visible(page, "入って聞く"), "出たあと「入って聞く」に戻らない");
+  return page;
+});
+
+test("音声ルーム：部屋を作るとホストになり、手を挙げた人を話す人にでき、部屋を終えられる。声を運ぶ部品のない版では、わけと「Nests で開く」を出して入らない", async () => {
+  const me = user("e2e-audio-maker");
+  const guest = user("e2e-audio-guest");
+  await Promise.all([profile(me), profile(guest)]);
+  const page = await open(me, { width: 375, height: 760 });
+  await goInApp(page, "/audio-rooms");
+  await page.getByText("部屋を作る", { exact: true }).first().click();
+  await until(() => page.url().includes("/audio-room-new"), "部屋を作る画面が開かない");
+  await page.getByLabel("部屋の名前").fill("夜のノード雑談");
+  await page.getByLabel("部屋の説明").fill("のんびり");
+  await shotIf(page, "audio-room-new");
+  await page.getByText("部屋を作る", { exact: true }).last().click();
+  let room;
+  await until(async () => !!(room = (await query({ kinds: [30312], authors: [me.pk] }))[0]), "部屋（30312）が上がらない", 15_000);
+  const tag = (k) => room.tags.find((t) => t[0] === k)?.[1];
+  if (tag("title") !== "夜のノード雑談" || tag("summary") !== "のんびり" || tag("status") !== "live" || tag("streaming") !== "https://moq.nostrnests.com:4443" || tag("auth") !== "https://moq-auth.nostrnests.com")
+    throw new Error(`部屋のタグが違う：${JSON.stringify(room.tags)}`);
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(tag("d"))) throw new Error(`部屋の d が UUID の形でない：${tag("d")}`);
+  if (!room.tags.some((t) => t[0] === "p" && t[1] === me.pk && t[3] === "host")) throw new Error("作った人がホストの p タグにない");
+  await until(() => page.url().includes("/audio-room/"), "作ったあと、部屋の画面が開かない");
+  // 声を運ぶ部品がない（この版）：わけと Nests で開く、入れない
+  await until(async () => (await page.getByTestId("audio-no-voice").filter({ visible: true }).count()) > 0, "声を運ぶ部品がないときのわけが出ない", 15_000);
+  await until(() => visible(page, "Nests で開く"), "「Nests で開く」が出ない");
+
+  // 手を挙げた人がいる
+  const coord = `30312:${me.pk}:${tag("d")}`;
+  await publish(guest, { kind: 10312, tags: [["a", coord], ["hand", "1"], ["publishing", "0"], ["muted", "1"], ["onstage", "0"]] });
+  const tile = page.getByLabel(/^e2e-audio-guest（聞いている人・手を挙げています）/).filter({ visible: true });
+  await until(async () => (await tile.count()) > 0, "手を挙げた人が出ない", 15_000);
+  await shotIf(page, "audio-room-host");
+  await tile.first().click();
+  await page.getByText("話す人にする", { exact: true }).click();
+  await until(
+    async () => (await query({ kinds: [30312], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "p" && t[1] === guest.pk && t[3] === "speaker")),
+    "話す人にしても、部屋の p タグに speaker が足されない",
+    15_000,
+  );
+  // 部屋を終える（確かめのダイアログは e2e が受ける）
+  await page.getByLabel("部屋を終える").click();
+  await until(
+    async () => (await query({ kinds: [30312], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "status" && t[1] === "ended")),
+    "部屋を終えても、status が ended にならない",
+    15_000,
+  );
+  return page;
+});
+
+test("音声ルーム：英語の画面・いつもの着せ替え（もちもち）でも、一覧と部屋の画面が崩れずに英語で出る", async () => {
+  const host = user("e2e-audio-en-host");
+  const me = user("e2e-audio-en");
+  await Promise.all([profile(host), profile(me)]);
+  const d = "1f0e0d0c-0b0a-4908-8706-050403020100";
+  await publish(host, nestsRoom(host, d, "Morning sats talk"));
+  const page = await open(me, { locale: "en-US", width: 375, height: 760, prefs: { skin: "classic" } });
+  await goInApp(page, "/audio-rooms");
+  await until(() => visible(page, "Audio rooms"), "英語の画面で、音声ルームの見出しが英語でない", 15_000);
+  await until(() => visible(page, "Create a room"), "英語の画面で「部屋を作る」が英語でない");
+  await until(() => visible(page, "Morning sats talk"), "もちもちの着せ替えで、部屋が一覧に出ない", 15_000);
+  await shotIf(page, "audio-rooms-classic-en");
+  await page.getByLabel(/^Audio room: Morning sats talk/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "Open in Nests"), "英語の画面で、声が使えないわけが英語でない", 15_000);
+  await shotIf(page, "audio-room-classic-en");
+  return page;
+});
+
 // ↑ ここより上に足す（遊び機能の確認）
 
 async function main() {

@@ -69,6 +69,8 @@ export const MENU_SECTIONS: MenuSection[] = [
       // 公開のチャンネル（NIP-28。Amethyst・絵文字とフィード）
       { path: "/channels", label: tr("チャンネル"), tag: tr("公開のおしゃべり"), icon: "megaphone", desc: tr("だれでも読めて書ける、公開のおしゃべり"), color: "#3a7bd5" },
       { path: "/events", label: tr("イベント"), tag: tr("集まりの予定"), icon: "calendar", desc: tr("集まり・勉強会などの予定"), color: "#f2545b" },
+      // 音声ルーム（声で話す部屋。Nostr Nests と同じ形の kind 30312）
+      { path: "/audio-rooms", label: tr("音声ルーム"), shortEn: "Audio", tag: tr("声で話す部屋"), icon: "mic", desc: tr("声で話す部屋（Nostr Nests の部屋も並ぶ）"), color: "#d6409f" },
       { path: "/live", label: tr("ライブ"), tag: tr("いま配信中"), icon: "live", desc: tr("いま配信している人"), color: "#e5484d" },
     ],
   },
