@@ -3330,6 +3330,7 @@ DM：
 - `animateNextLayout()` は、本人の操作で行が消える・動く直前だけに呼ぶ。届いた投稿・読み込み・偽の署名で隠すときには呼ばない（スクロール中の一覧ががたつく）。iPhone だけ（Android の Fabric の LayoutAnimation は落ちることがあった）。FlashList を足したら `registerLayoutList(() => ref.current)` で登録する（動かす前に `prepareForLayoutAnimationRender` を呼ぶため）
 - 自動の確認で触る画面のまねをするときは `open(me, { touch: true })`（`hasTouch`。`FeedSwipe` は触る画面のときだけ動く）。はらう動きは `dragBy(page, from, to)`。引く先が画面の外に出ないようにする（マウスの動きが届かない）
 - 自動の確認：`npm run e2e -- --only=なめらかな手ざわり`（3 件。どれも直す前のコードで失敗した）
+- 直す前のコードで確かめた（`git stash` して `npm run e2e`）あとは、`--no-build` で流さない。Web 版（`.e2e-dist`）が直す前のコードで作られたまま残り、そのあとの確認がみな古いコードを確かめることになる（今回それで、通るはずの確認がまとめて落ちた）
 
 【要確認】（実機で確かめてほしいこと。作業環境では Web 版だけを動かした）：
 
