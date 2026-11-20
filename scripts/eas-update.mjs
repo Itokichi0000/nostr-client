@@ -61,11 +61,33 @@ for (const k of ["IOS_BUNDLE_ID", "ANDROID_PACKAGE", "EXPO_PUBLIC_DEV_RELAY_URL"
 say(`届けるもの：${commit}（${branch}）「${message ?? subject}」`);
 say(`届け先：channel ${CHANNEL} の ${platforms.map((p) => (p === "ios" ? "iPhone" : "Android")).join("・")}`);
 
+// ─── 部品が package-lock.json のとおりに入っているか ─────────────
+// git pull のあと npm ci を忘れると、足りない部品のまま束ねてしまう（npx は足りない expo-updates を別の場所に取りに行き、
+// 「Cannot find module 'expo/fingerprint'」で止まった。2026-11-20）
+{
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  const lock = JSON.parse(fs.readFileSync(path.join(ROOT, "package-lock.json"), "utf8"));
+  const stale = [];
+  for (const name of Object.keys({ ...pkg.dependencies, ...pkg.devDependencies })) {
+    const want = lock.packages?.[`node_modules/${name}`]?.version;
+    let have = null;
+    try {
+      have = JSON.parse(fs.readFileSync(path.join(ROOT, "node_modules", name, "package.json"), "utf8")).version;
+    } catch {
+      // 入っていない
+    }
+    if (!have || (want && have !== want)) stale.push(`${name}（${have ?? "なし"} → ${want ?? "?"}）`);
+  }
+  if (stale.length) stop(`部品が package-lock.json と合っていません。先に npm ci を実行してから、もう一度 npm run update を実行してください\n  ${stale.slice(0, 8).join("\n  ")}${stale.length > 8 ? `\n  ほか ${stale.length - 8} 個` : ""}`);
+}
+
 // ─── 型が合うビルドがあるか ───────────────────────────────
 const npx = (a, opts = {}) => spawnSync("npx", a, { cwd: ROOT, env, encoding: "utf8", ...opts });
+// expo-updates はこのプロジェクトに入っているものを使う（npx に任せると、別の場所に取りに行くことがある）
+const updatesCli = (a) => spawnSync(process.execPath, [path.join(ROOT, "node_modules", "expo-updates", "bin", "cli.js"), ...a], { cwd: ROOT, env, encoding: "utf8" });
 
 for (const platform of platforms) {
-  const fp = npx(["expo-updates", "fingerprint:generate", "--platform", platform]);
+  const fp = updatesCli(["fingerprint:generate", "--platform", platform]);
   let hash;
   try {
     hash = JSON.parse(fp.stdout).hash;
