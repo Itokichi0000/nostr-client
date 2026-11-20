@@ -1,7 +1,7 @@
 # 点検する人へ（セキュリティの読みどころ）
 
 > **English summary.** Thank you for reviewing Noroshi. This repository is a history-less snapshot of the private
-> development repository, made for code review. Please report findings privately (kohei.otani@tutanota.com, or see "見つけたことの伝え方"), not in a
+> development repository, made for code review. Please report findings privately (see "見つけたことの伝え方"), not in a
 > public issue. The most security-relevant code is listed below (key storage, remote signing, forged-event handling,
 > Zap/NWC payments, DM encryption, outbound fetches, the Electron shell and the notification server). Known, accepted
 > risks are listed at the end so you can skip them. `ARCHITECTURE.md` is a map of the codebase.
@@ -14,10 +14,8 @@ Noroshi（のろし）の点検を引き受けてくださって、ありがと�
 
 ## 見つけたことの伝え方
 
-- **公開の issue・PR には書かないでください**。次のどれかで知らせてください：
-  - メール：kohei.otani@tutanota.com（Tuta のアドレスどうしなら暗号化されます）
-  - GitHub の「Security → Report a vulnerability」（非公開の報告。有効になっていれば）
-  - 招待した本人に直接
+- **公開の issue・PR には書かないでください**（このリポジトリが公開になっていることがあります）。招待した本人に直接か、
+  GitHub の「Security → Report a vulnerability」（非公開の報告。有効になっていれば）で知らせてください
 - 書いてほしいこと：ファイルと行、起こること（どんな入力で何が起きるか）、どの版の画面・端末で起きるか（わかれば）
 - 鍵・接続文字列など本物の秘密は送らないでください
 
