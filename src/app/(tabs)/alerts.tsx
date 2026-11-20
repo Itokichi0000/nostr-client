@@ -8,6 +8,8 @@ import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { DashedLine } from "@/components/DashedLine";
 import { FadeEdge } from "@/components/FadeEdge";
+import { FeedSwipe, tabNeighbors } from "@/components/home/FeedSwipe";
+import { useChipScroll } from "@/hooks/useChipScroll";
 import { NoRelayState } from "@/components/NoteList";
 import { toast } from "@/components/overlay/Toast";
 import { EmptyState, SkeletonRows } from "@/components/Placeholders";
@@ -410,6 +412,10 @@ export default function AlertsScreen() {
     }, []),
   );
 
+  // ref に渡すものは分けて受ける（まとめた入れものごと ref だと lint が読む）
+  const { attach: attachChips, onLayout: onChipsLayout, measure: measureChip } = useChipScroll(filter);
+  const filterIds = useMemo(() => filters.map((f) => f.id), [filters]);
+  const swipe = tabNeighbors(filterIds, filter, setFilter);
   const filtered = useMemo(
     () =>
       Object.values(items)
@@ -468,6 +474,8 @@ export default function AlertsScreen() {
       <Window title={newCount > 0 ? t("通知（新着 {n}）", { n: newCount }) : t("通知")}>
         <FadeEdge>
           <ScrollView
+            ref={attachChips}
+            onLayout={onChipsLayout}
             scrollsToTop={false}
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -475,15 +483,19 @@ export default function AlertsScreen() {
             contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingVertical: 10 }}
           >
             {filters.map((f) => (
-              <Button
-                key={f.id}
-                label={t(f.label)}
-                icon={f.icon}
-                size="sm"
-                variant={filter === f.id ? "selected" : "outline"}
-                accessibilityState={{ selected: filter === f.id }}
-                onPress={() => setFilter(f.id)}
-              />
+              <View key={f.id} onLayout={measureChip(f.id)}>
+                <Button
+                  label={t(f.label)}
+                  icon={f.icon}
+                  size="sm"
+                  variant={filter === f.id ? "selected" : "outline"}
+                  accessibilityState={{ selected: filter === f.id }}
+                  onPress={() => {
+                    if (filter !== f.id) feedback.tap();
+                    setFilter(f.id);
+                  }}
+                />
+              </View>
             ))}
             <View className="mx-[2px] my-[6px] w-px bg-line" />
             {/* X の「フォローしている人から」：知らない人の反応・返信を出さない（Zap は残す） */}
@@ -503,6 +515,8 @@ export default function AlertsScreen() {
         </FadeEdge>
         <PendingReminders />
         <DashedLine />
+        {/* 一覧を横にはらうと、となりの種類（すべて・いいね・返信…）へ */}
+        <FeedSwipe enabled motionKey={filter} {...swipe}>
         <View className="flex-1">
           <ListGuard>
             <ArrivalSince.Provider value={arrivalSince}>
@@ -595,6 +609,7 @@ export default function AlertsScreen() {
           </ListGuard>
           <RefreshSmoke refreshing={pulled && !ready} />
         </View>
+        </FeedSwipe>
       </Window>
     </View>
   );

@@ -8,6 +8,7 @@ import { useAnyRelayConnected } from "@/hooks/useRelayCount";
 import { plainKey, useScreenWebKeys } from "@/hooks/useWebKeys";
 import { feedback } from "@/lib/feedback";
 import { usePrefs } from "@/lib/prefs";
+import { registerLayoutList } from "@/lib/layoutMotion";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { ENTRANCE, STAGGER, staggerDelay } from "./motionTokens";
 import { useAccount } from "@/nostr/account";
@@ -391,6 +392,8 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   }, [digging, loadingMore, loadMore, feed.key]);
 
   const listRef = useRef<FlashListRef<Item>>(null);
+  // 自分の操作で行が消えたとき（消した・ミュートした）、まわりの行がすっと詰まるように（lib/layoutMotion.ts）
+  useEffect(() => registerLayoutList(() => listRef.current), []);
   // フィードごとの読んでいた位置：いまの一覧の名前と、戻している途中の位置
   const posKeyRef = useRef<string | null>(null);
   const restoreRef = useRef<{ key: string; pos: FeedPosition; tries: number; started: number } | null>(null);

@@ -533,8 +533,9 @@ function payableInvoice(sats) {
 // 英語の画面を確かめるときは locale: "en-US"（または prefs: { language: "en" }）
 // reducedMotion: "reduce"：端末の「視差効果を減らす」がオンのブラウザにする
 // play：はじめからオンにしておく遊び機能（{ 機能の id: true }。noroshi.play.v1 に入れる）。playOpts：機能ごとの細かい設定（noroshi.play.opts.v1）
-async function open(u, { width = 390, height = 844, prefs, clock = false, locale = "ja-JP", reducedMotion, play, playOpts } = {}) {
-  const ctx = await browser.newContext({ viewport: { width, height }, locale, ...(reducedMotion ? { reducedMotion } : {}) });
+async function open(u, { width = 390, height = 844, prefs, clock = false, locale = "ja-JP", reducedMotion, play, playOpts, touch = false } = {}) {
+  // touch：触る画面のまね（navigator.maxTouchPoints が 1 になる。一覧を横にはらう動き FeedSwipe は、触る画面のときだけ）
+  const ctx = await browser.newContext({ viewport: { width, height }, locale, ...(reducedMotion ? { reducedMotion } : {}), ...(touch ? { hasTouch: true } : {}) });
   // clock：あとで時計を進められるようにする（予約送信の確認。時間はふつうに流れる）
   // clock に Date を渡すと、その時刻から始める（深夜の確認など。あとから時計を戻すと、ページのタイマーが止まって見えるため）
   if (clock) await ctx.clock.install(clock instanceof Date ? { time: clock } : undefined);
@@ -17171,6 +17172,74 @@ test("落書き：紙の外へはみ出してなぞっても、紙の端に沿�
   });
   if (px.left < 50 || px.right < 50) throw new Error(`紙の中の線が描かれていない（${JSON.stringify(px)}）`);
   if (px.edge > 0) throw new Error(`紙の外をなぞったぶん、下の端に沿って線が引かれた（${px.edge} 点）`);
+  return page;
+});
+
+/** マウスで、点 from から点 to まで少しずつ引く（はらう動き） */
+async function dragBy(page, from, to, steps = 16) {
+  await page.mouse.move(from[0], from[1]);
+  await page.mouse.down();
+  for (let i = 1; i <= steps; i++) await page.mouse.move(from[0] + ((to[0] - from[0]) * i) / steps, from[1] + ((to[1] - from[1]) * i) / steps);
+  await page.mouse.up();
+}
+
+test("なめらかな手ざわり：通知・プロフィールの一覧を横にはらうと、となりのタブへ移る", async () => {
+  const me = user("e2e-tabswipe-me");
+  await profile(me);
+  const page = await open(me, { touch: true });
+  await page.goto(`${BASE}/alerts`);
+  await until(() => visible(page, "通知はまだありません"), "通知の画面が出ない");
+  // 左へはらうと「すべて」→「返信・メンション」
+  await dragBy(page, [300, 520], [90, 526]);
+  await until(() => visible(page, "この種類の通知はまだありません"), "通知の一覧を左へはらっても、となりの種類へ移らない");
+  // 右へはらうと戻る
+  await dragBy(page, [90, 520], [300, 526]);
+  await until(() => visible(page, "通知はまだありません"), "右へはらっても「すべて」に戻らない");
+  // プロフィール：左へはらうと「投稿」→「返信」
+  await page.goto(`${BASE}/user/${me.pk}`);
+  await until(() => visible(page, "投稿はまだありません"), "プロフィールが出ない");
+  await dragBy(page, [300, 700], [90, 706]);
+  await until(() => visible(page, "返信はまだありません"), "プロフィールの一覧を左へはらっても、となりのタブへ移らない");
+  if ((await page.getByRole("tab", { name: "返信", selected: true }).count()) === 0) throw new Error("はらって移ったのに、タブの「返信」が選ばれていない");
+  return page;
+});
+
+test("なめらかな手ざわり：下から出るメニューは、項目の一覧を下へ引いても閉じ、引いた指で項目を押したことにならない", async () => {
+  const me = user("e2e-sheetdrag-me");
+  const other = user("e2e-sheetdrag-other");
+  await profile(other);
+  await note(other, "引いて閉じる投稿", 60);
+  const page = await open(me);
+  await page.goto(`${BASE}/user/${other.pk}`);
+  await until(() => visible(page, "引いて閉じる投稿"), "投稿が出ない");
+  await page.getByLabel(/^そのほかの操作（/).filter({ visible: true }).first().click();
+  await page.getByText("ミュート", { exact: true }).filter({ visible: true }).first().click();
+  // 「ずっと」はいちばん下で、そこから引くと画面の外に出るので、いちばん上の「24 時間」から引く
+  await page.getByText("ずっと", { exact: true }).filter({ visible: true }).first().waitFor();
+  const item = page.getByText("24 時間", { exact: true }).filter({ visible: true }).first();
+  const box = await item.boundingBox();
+  await dragBy(page, [box.x + 20, box.y + box.height / 2], [box.x + 24, box.y + box.height / 2 + 150]);
+  await until(async () => (await page.getByLabel("メニューを閉じる").filter({ visible: true }).count()) === 0, "項目の一覧を下へ引いても、メニューが閉じない");
+  await sleep(600);
+  if (await visible(page, "ミュートしました")) throw new Error("下へ引いて閉じた指で、「24 時間」を押したことになった");
+  if (!(await visible(page, "引いて閉じる投稿"))) throw new Error("下へ引いて閉じたのに、ミュートされて投稿が消えた");
+  return page;
+});
+
+test("なめらかな手ざわり：ボタンのある知らせは横にはらうと閉じ、はらった指でボタンを押したことにならない", async () => {
+  const me = user("e2e-toastswipe-me");
+  const page = await open(me, { prefs: { undoSend: true } });
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().fill("はらって閉じる知らせ");
+  await page.getByRole("button", { name: "のろしを上げる", exact: true }).last().click();
+  const undo = page.getByRole("button", { name: "取り消す" });
+  await until(() => undo.isVisible(), "「取り消す」の知らせが出ない");
+  const box = await undo.boundingBox();
+  // 知らせの文のところ（ボタンの左）から左へはらう
+  await dragBy(page, [box.x - 30, box.y + box.height / 2], [box.x - 260, box.y + box.height / 2 + 4]);
+  await until(async () => !(await undo.isVisible()), "横にはらっても、知らせが閉じない", 3000);
+  if (await visible(page, "取り消しました。下書きに残しています")) throw new Error("はらって閉じた指で「取り消す」を押したことになった");
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "はらって閉じる知らせ"), "知らせをはらって閉じたら、投稿が上がらなくなった", 15_000);
   return page;
 });
 

@@ -16,6 +16,7 @@ import { setTrusted, strangerState, useShieldPrefs } from "@/nostr/shield";
 import { isBookmarked, isPinned, setBookmark, setPin } from "@/nostr/lists";
 import { useAccount } from "@/nostr/account";
 import { hideReported } from "@/nostr/hidden";
+import { animateNextLayout } from "@/lib/layoutMotion";
 import { isMuted, mute, unmute } from "@/nostr/mute";
 import { SIGNING_LOGINS } from "@/nostr/signerHealth";
 import { ndk } from "@/nostr/ndk";
@@ -110,6 +111,7 @@ export function openMuteMenu(pubkey: string, name: string) {
       icon: span.seconds ? ("clock" as const) : ("mute" as const),
       tone: span.seconds ? undefined : ("hot" as const),
       onPress: () => {
+        animateNextLayout();
         mute(pubkey, span.seconds ? Math.floor(Date.now() / 1000) + span.seconds : undefined);
         toast(span.seconds ? t("{span} ミュートしました", { span: t(span.label) }) : t("ミュートしました"));
       },
@@ -386,6 +388,7 @@ function openReportMenu(event: NDKEvent) {
       onPress: () =>
         runAction(async () => {
           await report(event, r.id);
+          animateNextLayout();
           hideReported(event.id);
         }, t("通報しました。この投稿は表示しません")),
     })),
@@ -407,6 +410,7 @@ export function openUserReportMenu(pubkey: string, name: string) {
       onPress: () =>
         runAction(async () => {
           await reportUser(pubkey, r.id);
+          animateNextLayout();
           mute(pubkey);
         }, t("通報しました。この人の投稿は表示しません（設定 → ミュートから戻せます）")),
     })),

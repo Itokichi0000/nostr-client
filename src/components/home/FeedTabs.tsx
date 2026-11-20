@@ -6,6 +6,7 @@ import { Pressable, ScrollView, View } from "react-native";
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from "react-native-reanimated";
 
 import { FadeEdge } from "@/components/FadeEdge";
+import { useChipScroll } from "@/hooks/useChipScroll";
 import { SPRING } from "@/components/motionTokens";
 import { SquishView, useSquish } from "@/components/pressFx";
 import { Icon, type IconName } from "@/components/icons/Icon";
@@ -58,6 +59,8 @@ function FeedTabButton({
     <Pressable
       accessibilityRole="tab"
       accessibilityState={{ selected: active }}
+      // Web 版（react-native-web）は Pressable の accessibilityState を出さないので、aria-selected も付ける
+      aria-selected={active}
       accessibilityLabel={tab.label}
       onLayout={(e) => onMeasure({ x: e.nativeEvent.layout.x, width: e.nativeEvent.layout.width })}
       onPress={onSelect}
@@ -103,11 +106,21 @@ function FeedTabsView<T extends string>({
     width.value = go(Math.max(12, at.width - 20));
   }, [current, measured, reduced, left, width]);
   const line = useAnimatedStyle(() => ({ left: left.value, width: width.value }));
+  // はらってとなりへ移ったとき、選んだタブが画面の外に出たままにならないように
+  const { attach: attachChips, onLayout: onChipsLayout, place: placeChip } = useChipScroll(current);
 
   return (
     <View className="border-b border-line">
       <FadeEdge>
-        <ScrollView scrollsToTop={false} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 6, alignItems: "center" }} style={{ flexGrow: 0 }}>
+        <ScrollView
+          ref={attachChips}
+          onLayout={onChipsLayout}
+          scrollsToTop={false}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ paddingHorizontal: 6, alignItems: "center" }}
+          style={{ flexGrow: 0 }}
+        >
           {tabs.map((tab) => (
             <FeedTabButton
               key={tab.id}
@@ -116,6 +129,7 @@ function FeedTabsView<T extends string>({
               onMeasure={(layout) => {
                 layouts.current.set(tab.id, layout);
                 setMeasured((n) => n + 1);
+                placeChip(tab.id, layout.x, layout.width);
               }}
               onSelect={() => {
                 if (tab.id !== current) feedback.tap();

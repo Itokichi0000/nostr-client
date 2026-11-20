@@ -43,6 +43,17 @@
 - `ZapCharge`：Zap を払っているあいだだけ、Zap の画面で ⚡ が脈打つ（一覧の行には置かない）
 - `threadEnter.ts`：スレッドの行を動かすかを 1 回だけ決める（開いたときに見えていた行は動かさない・あとから届いた返信だけ順に）
 
+はらう・引く（2026-11-20 に広げた。CLAUDE.md 10-111 章）：
+
+- タブを横にはらう：`FeedSwipe`（`components/home/FeedSwipe.tsx`）と `tabNeighbors(ids, いま, 選ぶ)`。ホーム・通知の種類・プロフィール・バッジ・記事。
+  上に名刺などの見出しがある一覧（プロフィール）は `follow={false}`（中身は指についてこず、はらった向きだけ読む）。行が自分で横にはらう一覧（DM の一覧の `SwipeRow`）には付けない（行のほうが先に引き取る）
+- 選んだ札を見えるところへ：`useChipScroll(いま)`（`hooks/useChipScroll.ts`）。はらってとなりへ移ったとき、札の列が画面の外のタブを真ん中へすべらせる
+- 下から出るメニュー：つまみ・見出しに加えて、項目の一覧もいちばん上までもどしてあれば下へ引いて閉じる（`useSheetDrag` の `bodyHandlers`）
+- 知らせ（エラー・ボタンのあるもの）：横にはらって閉じる（`overlay/toastSwipe.ts`）
+- 引いて離した指で、行・ボタンを押したことにしない（Web 版はブラウザの click が届くので、`justDragged`・`justSwipedToast` で 400ms 捨てる）
+- 行がなくなる・並びが変わる（消した・ミュートした・通報した・ピン留め・一覧から外す・下書きを消す）：`lib/layoutMotion.ts` の `animateNextLayout()` を、
+  本人の操作で行が動く直前に呼ぶ（まわりの行がすっと詰まる。iPhone だけ）。FlashList は `registerLayoutList(() => ref.current)` で登録する
+
 動かし方：iPhone・Android は React Native の Animated（`useNativeDriver: true`。画面の側のスレッドで動く）、Web は CSS（keyframes・transition）。
 Reanimated はジェスチャーに合わせて動かすもの（はらう・引く）と、いつも 1 つしかないもの（下のメニューなど）だけ。
 

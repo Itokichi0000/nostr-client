@@ -1,0 +1,67 @@
+// 知らせ（Toast）を横にはらって閉じる。指についてきて、境目（AWAY_AT）を越えて離す（速くはじく）と、その向きへすべって消える。
+// 越えなければばねで戻る。押して閉じる知らせ（エラー・ボタンのある知らせ）だけ。ふつうの知らせは触っても下の画面に届くので、はらえない。
+// 動きは React Native の Animated（useNativeDriver）。Reanimated にしない（知らせは何度も出入りする）
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Animated, PanResponder, Platform } from "react-native";
+
+import { feedback } from "@/lib/feedback";
+import { SPRING } from "../motionTokens";
+
+const AWAY_AT = 70;
+const native = Platform.OS !== "web";
+
+/** はらい終えたばかりの時刻（Web 版では、離したときのブラウザの click がボタンにも届くので、そのあいだの押すを捨てる） */
+let swipedAt = 0;
+export const justSwipedToast = () => Date.now() - swipedAt < 400;
+const markSwiped = () => {
+  swipedAt = Date.now();
+};
+
+/** 離したときに閉じるか（境目を越えた、または同じ向きに速くはじいた） */
+export function swipesAway(dx: number, vx: number): boolean {
+  return Math.abs(dx) >= AWAY_AT || (Math.abs(dx) > 24 && Math.abs(vx) > 0.5 && Math.sign(vx) === Math.sign(dx));
+}
+
+export function useToastSwipe(enabled: boolean, reduced: boolean, onAway: () => void) {
+  const [x] = useState(() => new Animated.Value(0));
+  const away = useRef(onAway);
+  useEffect(() => {
+    away.current = onAway;
+  });
+  const responder = useMemo(
+    () =>
+      // 手の動きのときだけ away を読む（描くときには読まない）
+      // eslint-disable-next-line react-hooks/refs
+      PanResponder.create({
+        // 押すのは中のボタンに任せる。横にはっきり動いたときだけ引き取る
+        onMoveShouldSetPanResponderCapture: (_e, g) => Math.abs(g.dx) > 10 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderMove: (_e, g) => x.setValue(g.dx),
+        onPanResponderRelease: (_e, g) => {
+          markSwiped();
+          if (swipesAway(g.dx, g.vx)) {
+            feedback.snap();
+            if (reduced) {
+              away.current();
+              return;
+            }
+            Animated.timing(x, { toValue: Math.sign(g.dx || 1) * 420, duration: 180, useNativeDriver: native }).start(() => away.current());
+            return;
+          }
+          Animated.spring(x, { toValue: 0, ...SPRING.settle, useNativeDriver: native }).start();
+        },
+        onPanResponderTerminate: () => {
+          Animated.spring(x, { toValue: 0, ...SPRING.settle, useNativeDriver: native }).start();
+        },
+      }),
+    [x, reduced],
+  );
+  const style = useMemo(
+    () => ({
+      transform: [{ translateX: x }],
+      opacity: x.interpolate({ inputRange: [-220, 0, 220], outputRange: [0, 1, 0], extrapolate: "clamp" }),
+    }),
+    [x],
+  );
+  return { handlers: enabled ? responder.panHandlers : {}, style };
+}

@@ -42,6 +42,7 @@ import { Enter } from "./Enter";
 import { Loading } from "./Cursor";
 import { MOTION } from "./motionTokens";
 import { SquishView, useSquish } from "./pressFx";
+import { FeedSwipe, tabNeighbors } from "./home/FeedSwipe";
 import { FeedTabs } from "./home/FeedTabs";
 import { Ringed, ringKind } from "./home/StoriesBar";
 import { Icon, type IconName } from "./icons/Icon";
@@ -156,6 +157,7 @@ const TABS: { id: Tab; label: string; en: string; icon: IconName }[] = [
   // もらった Zap（components/profile/ReceivedZaps.tsx）
   { id: "zaps", label: "Zap", en: "Zaps", icon: "zap" },
 ];
+const TAB_IDS = TABS.map((x) => x.id);
 
 const isRepost = (e: NDKEvent) => e.kind === NDKKind.Repost || e.kind === NDKKind.GenericRepost;
 /** 「投稿」タブ：返信を除く（リポストは出す） */
@@ -712,6 +714,33 @@ export function ProfileView({
     />
   );
 
+  // 一覧を横にはらうと、となりのタブ（投稿・返信・画像・いいね・Zap）へ。上の名刺ごと動くと落ち着かないので、中身は指についてこない
+  return (
+    <FeedSwipe enabled follow={false} {...tabNeighbors(TAB_IDS, tab, onTab)}>
+      <ProfileTabBody tab={tab} feed={feed} liked={liked} header={header} pubkey={pubkey} muted={muted} reveal={reveal} onReveal={() => setReveal(true)} />
+    </FeedSwipe>
+  );
+}
+
+function ProfileTabBody({
+  tab,
+  feed,
+  liked,
+  header,
+  pubkey,
+  muted,
+  reveal,
+  onReveal,
+}: {
+  tab: Tab;
+  feed: NoteFeed;
+  liked: NoteFeed;
+  header: ReactElement;
+  pubkey: string;
+  muted: boolean;
+  reveal: boolean;
+  onReveal: () => void;
+}) {
   if (tab === "media") return <MediaGrid feed={feed} header={header} />;
   if (tab === "zaps") return <ReceivedZaps pubkey={pubkey} header={header} />;
   // 投稿・返信・いいねは同じ一覧（NoteList）のまま中身だけを替える（上の名刺を作り直さない）
@@ -724,7 +753,7 @@ export function ProfileView({
         header={header}
         only={hideAll}
         emptyText={t("ミュート中なので投稿を隠しています")}
-        emptyAction={{ label: t("表示する"), icon: "eye", onPress: () => setReveal(true) }}
+        emptyAction={{ label: t("表示する"), icon: "eye", onPress: onReveal }}
       />
     );
   }
