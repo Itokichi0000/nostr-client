@@ -595,14 +595,20 @@ if (!app.requestSingleInstanceLock()) {
     serveApp();
     // Touch ID が使える Mac なら、いま印を置く（鍵を保存したあとに Touch ID を使えるようになった Mac も）
     touchIdAvailable();
-    // 画面からの許可の求め：通知とクリップボードへの書き込みだけ許す（カメラ・マイク・位置などは使わない）。
-    // このアプリの画面（app://noroshi）からの求めだけ
-    const allowed = (permission, origin) =>
-      (permission === "notifications" || permission === "clipboard-sanitized-write") && typeof origin === "string" && origin.startsWith(ORIGIN);
+    // 画面からの許可の求め：通知・クリップボードへの書き込みと、マイクの音声だけ（音声ルームで話すとき。10-107 章）を許す
+    // （カメラ・画面の録画・位置などは使わない）。このアプリの画面（app://noroshi）からの求めだけ
+    const audioOnly = (types) => Array.isArray(types) && types.length > 0 && types.every((m) => m === "audio");
+    const allowed = (permission, origin, mediaTypes) => {
+      if (typeof origin !== "string" || !origin.startsWith(ORIGIN)) return false;
+      if (permission === "notifications" || permission === "clipboard-sanitized-write") return true;
+      return permission === "media" && audioOnly(mediaTypes);
+    };
     session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
-      callback(allowed(permission, details?.requestingUrl ?? wc.getURL()));
+      callback(allowed(permission, details?.requestingUrl ?? wc.getURL(), details?.mediaTypes));
     });
-    session.defaultSession.setPermissionCheckHandler((_wc, permission, requestingOrigin) => allowed(permission, requestingOrigin));
+    session.defaultSession.setPermissionCheckHandler((_wc, permission, requestingOrigin, details) =>
+      allowed(permission, requestingOrigin, details?.mediaType ? [details.mediaType] : undefined),
+    );
     buildMenu();
     createWindow();
     app.on("activate", showWindow);

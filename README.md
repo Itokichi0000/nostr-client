@@ -948,6 +948,7 @@ scripts/
 | [hpke-js](https://github.com/dajiaji/hpke-js)（@hpke/core・@hpke/common・@hpke/dhkem-x25519） | MLS が使う HPKE（RFC 9180）。iPhone・Android では、WebCrypto を使わない組み合わせ（noble）でつなぐ | MIT |
 | [react-native-url-polyfill](https://github.com/charpeni/react-native-url-polyfill) | iPhone・Android で、Marmot を使うときだけ WHATWG どおりの URL に替える（React Native の URL は wss:// のホスト名を読めない） | MIT |
 | [@ungap/structured-clone](https://github.com/ungap/structured-clone) | iPhone・Android で、Marmot を使うときだけ structuredClone を足す | ISC |
+| [moq](https://github.com/moq-dev/moq)（@moq/lite 0.1.7・@moq/publish 0.2.3・@moq/watch 0.2.3・@moq/hang 0.2.0。Nostr Nests と同じ版） | 音声ルームの声を MoQ（Media over QUIC）で運ぶ（Web 版・Mac アプリだけ。部屋に入るときに読み込む）。WebCodecs のないブラウザのための libav.js（wasm）の道は使わない | MIT または Apache-2.0 |
 | [M PLUS Rounded 1c](https://github.com/coz-m/MPLUS_FONTS) | 見出し・名前・数字の丸ゴシック。文字スタンプの絵も Black（900）で描いた | SIL OFL 1.1 |
 | [ws](https://github.com/websockets/ws)、[nostr-tools](https://github.com/nbd-wtf/nostr-tools)（開発用リレー・テストのみ） | 開発用リレー | MIT / Unlicense |
 | [Playwright](https://github.com/microsoft/playwright)（開発用のみ） | 自動の確認（`npm run e2e`）でブラウザを動かす | Apache-2.0 |

@@ -16733,6 +16733,13 @@ async function mockAudioTransport(page, speaking) {
     };
   }, speaking);
 }
+/** WebCodecs のないブラウザのまね（声を運ぶ部品が使えない形。読み込み直したあとのページに効く） */
+async function noWebCodecs(page) {
+  await page.context().addInitScript(() => {
+    delete window.AudioEncoder;
+    delete window.AudioDecoder;
+  });
+}
 /** moq-auth のまね。受け取った要求を reqs に残す */
 async function mockNestsAuth(page, reqs) {
   await page.context().route(NESTS_AUTH, async (route) => {
@@ -16826,12 +16833,13 @@ test("音声ルーム：Nests の形の部屋が一覧に並び、開いただ�
   return page;
 });
 
-test("音声ルーム：部屋を作るとホストになり、手を挙げた人を話す人にでき、部屋を終えられる。声を運ぶ部品のない版では、わけと「Nests で開く」を出して入らない", async () => {
+test("音声ルーム：部屋を作るとホストになり、手を挙げた人を話す人にでき、部屋を終えられる。声を扱えないブラウザ（WebCodecs なし）では、わけと「Nests で開く」を出して入らない", async () => {
   const me = user("e2e-audio-maker");
   const guest = user("e2e-audio-guest");
   await Promise.all([profile(me), profile(guest)]);
   const page = await open(me, { width: 375, height: 760 });
-  await goInApp(page, "/audio-rooms");
+  await noWebCodecs(page);
+  await page.goto(`${BASE}/audio-rooms`);
   await page.getByText("部屋を作る", { exact: true }).first().click();
   await until(() => page.url().includes("/audio-room-new"), "部屋を作る画面が開かない");
   await page.getByLabel("部屋の名前").fill("夜のノード雑談");
@@ -16846,7 +16854,7 @@ test("音声ルーム：部屋を作るとホストになり、手を挙げた�
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(tag("d"))) throw new Error(`部屋の d が UUID の形でない：${tag("d")}`);
   if (!room.tags.some((t) => t[0] === "p" && t[1] === me.pk && t[3] === "host")) throw new Error("作った人がホストの p タグにない");
   await until(() => page.url().includes("/audio-room/"), "作ったあと、部屋の画面が開かない");
-  // 声を運ぶ部品がない（この版）：わけと Nests で開く、入れない
+  // 声を扱えないブラウザ：わけと Nests で開く、入れない
   await until(async () => (await page.getByTestId("audio-no-voice").filter({ visible: true }).count()) > 0, "声を運ぶ部品がないときのわけが出ない", 15_000);
   await until(() => visible(page, "Nests で開く"), "「Nests で開く」が出ない");
 
@@ -16880,7 +16888,8 @@ test("音声ルーム：英語の画面・いつもの着せ替え（もちも�
   const d = "1f0e0d0c-0b0a-4908-8706-050403020100";
   await publish(host, nestsRoom(host, d, "Morning sats talk"));
   const page = await open(me, { locale: "en-US", width: 375, height: 760, prefs: { skin: "classic" } });
-  await goInApp(page, "/audio-rooms");
+  await noWebCodecs(page);
+  await page.goto(`${BASE}/audio-rooms`);
   await until(() => visible(page, "Audio rooms"), "英語の画面で、音声ルームの見出しが英語でない", 15_000);
   await until(() => visible(page, "Create a room"), "英語の画面で「部屋を作る」が英語でない");
   await until(() => visible(page, "Morning sats talk"), "もちもちの着せ替えで、部屋が一覧に出ない", 15_000);
@@ -16888,6 +16897,43 @@ test("音声ルーム：英語の画面・いつもの着せ替え（もちも�
   await page.getByLabel(/^Audio room: Morning sats talk/).filter({ visible: true }).first().click();
   await until(() => visible(page, "Open in Nests"), "英語の画面で、声が使えないわけが英語でない", 15_000);
   await shotIf(page, "audio-room-classic-en");
+  return page;
+});
+
+test("音声ルーム：Web 版は MoQ の部品（Nests と同じ）で声のサーバーにつなぐ。部品は入るときにはじめて読み込み、CSP に止められず、入っただけではマイクを使わない。つながらないときはわけを出して入らない", async () => {
+  const host = user("e2e-audio-moq-host");
+  const me = user("e2e-audio-moq");
+  await Promise.all([profile(host), profile(me)]);
+  const d = "2f0e0d0c-0b0a-4908-8706-050403020100";
+  await publish(host, nestsRoom(host, d, "MoQ の部屋"));
+  const page = await open(me, { width: 375, height: 760 });
+  const reqs = [];
+  await mockNestsAuth(page, reqs);
+  // 声のサーバーはまねない（作業環境からは moq.nostrnests.com に届かない）。マイクを求めたかを数える
+  await page.context().addInitScript(() => {
+    window.__micAsked = 0;
+    const md = navigator.mediaDevices;
+    if (md?.getUserMedia) {
+      const orig = md.getUserMedia.bind(md);
+      md.getUserMedia = (c) => (window.__micAsked++, orig(c));
+    }
+  });
+  const chunks = [];
+  page.on("request", (r) => /\/moqLib-[0-9a-f]+\.js/.test(r.url()) && chunks.push(r.url()));
+  const naddr = nip19.naddrEncode({ kind: 30312, pubkey: host.pk, identifier: d });
+  await page.goto(`${BASE}/audio-room/${naddr}`);
+  await until(() => visible(page, "入って聞く"), "Web 版（WebCodecs あり）で「入って聞く」が出ない", 15_000);
+  if ((await page.getByTestId("audio-no-voice").filter({ visible: true }).count()) > 0) throw new Error("Web 版なのに「声を聞けません」を出した");
+  await sleep(800);
+  if (chunks.length > 0) throw new Error("部屋を開いただけで MoQ の部品を読み込んだ");
+  await page.getByText("入って聞く", { exact: true }).click();
+  await until(() => reqs.length === 1, "入っても、札（moq-auth）をもらいにいかない", 15_000);
+  await until(() => chunks.length > 0, "入っても、MoQ の部品（moqLib）を読み込まない", 15_000);
+  await until(() => visible(page, "声のサーバーにつながりませんでした"), "声のサーバーにつながらないとき、わけを出さない", 30_000);
+  await until(() => visible(page, "入って聞く"), "つながらなかったのに、入ったことになった");
+  if ((await page.evaluate(() => window.__micAsked)) > 0) throw new Error("入っただけでマイクを求めた");
+  if ((await query({ kinds: [10312], authors: [me.pk] })).length > 0) throw new Error("つながらなかったのに、いる（10312）を出した");
+  if (page.errors.length > 0) throw new Error(`画面のエラー・CSP：${page.errors[0]}`);
   return page;
 });
 

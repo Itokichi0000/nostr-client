@@ -3131,7 +3131,7 @@ DM：
 - **共同投稿**：投稿画面の「そのほか」→「いっしょに書いた人」（1〜3 人）。kind 1 に `["p", 公開鍵]`・`["noroshi-collab", 公開鍵]`。相手の通知（種類 `collab`）に「承認する／断る」。承認は kind 6＋`["noroshi-collab","accept"]`。Noroshi では承認した人だけ「A と B」で出す。部品は `nostr/collabTags.ts`・`nostr/collab.ts`・`components/compose/Collab.tsx`・`components/alerts/CollabAlert.tsx`・`components/note/CollabNames.tsx`
 - **おすすめ**：ホームのフィード `foryou`（prefs の版 6 で前の版の人にも 1 回足す）。フォローのフォローの投稿と、日本語のリレー・`GLOBAL_RELAYS` の投稿を、端末の中だけで点数付け（`lib/forYouMath.ts`。何も送らない）。投稿の上に、なぜ出たかの札（`NoteList` の `aboveRow`）
 - **既読・入力中**：1 対 1 の DM。rumor の kind は既読 2781・入力中 2782（`customEvents.ts`）、外の封筒に k タグと expiration。対応の印は DM の rumor の `["noroshi-receipts","read","typing"]`。送るのは設定がオン・`signsWithoutAsking()`・印のある相手だけ。通知サーバーは `QUIET_WRAP_KINDS` で「新しい DM」にしない。部品は `nostr/dm/receipts.ts`・`receiptMath.ts`・`components/dm/TypingBubble.tsx`・`components/settings/DmReceiptSettings.tsx`
-- **音声ルーム**：メニュー「みんなで話す」→「音声ルーム」。NIP-53 の kind 30312（部屋）・10312（いる）・1311（チャット）で、Nests と同じ形。札は `https://moq-auth.nostrnests.com/auth`（NIP-98）。**いまの Nests は声を LiveKit でなく MoQ（Media over QUIC）で運ぶので、声を運ぶ部品はまだない**（`nostr/audioRooms/transport.ts` の `registerAudioTransport` の口だけ）。部屋の画面は「声はまだ聞けません」と「Nests で開く」を出す。部品は `nostr/audioRooms/`・`app/audio-rooms.tsx`・`app/audio-room-new.tsx`・`app/audio-room/[naddr].tsx`・`components/audioRooms/RoomParts.tsx`
+- **音声ルーム**：メニュー「みんなで話す」→「音声ルーム」。NIP-53 の kind 30312（部屋）・10312（いる）・1311（チャット）で、Nests と同じ形。札は `https://moq-auth.nostrnests.com/auth`（NIP-98）。いまの Nests は声を LiveKit でなく MoQ（Media over QUIC）で運ぶ。Web 版・Mac アプリの声は 10-107 章で足した（iPhone・Android は「Nests で開く」のまま）。部品は `nostr/audioRooms/`・`app/audio-rooms.tsx`・`app/audio-room-new.tsx`・`app/audio-room/[naddr].tsx`・`components/audioRooms/RoomParts.tsx`
 
 同じ不具合を作らないための決まり：
 
@@ -3174,11 +3174,41 @@ DM：
 
 【要確認】：
 
-- **音声ルームの声をどう運ぶか**（本人に聞いている）：Web・Mac だけ MoQ／iPhone・Android も MoQ（ネイティブの部品を作る）／自前の LiveKit のサーバー（Nests とは声がつながらない）
+- 音声ルームの声：本人が「Web・Mac だけ MoQ」を選び、10-107 章で足した
 - 共同投稿：ほかのクライアントでは承認がふつうのリポストに見える。承認を取り消すと、名前の行から外れるのは開き直したあと
 - おすすめ：公開リレーで十分な数が集まり、並びに納得できるか。iPhone ではじめて開いたときの重さ（フォロー一覧 50 件の署名の確かめ）。前の版の人のホームにもタブが 1 つ増える
 - 既読・入力中：iPhone・Android で点の動き、公開リレー（認証の要る DM 用リレー）で届くか、ntfy で鳴らないか。グループの「既読 N」はほしいか
 - 各組の「実機で確かめてほしいこと」は `docs/notes/` の 4 つにくわしく
+
+### 10-107. 音声ルームの声を Web 版・Mac アプリで通した（MoQ）（2026-11-20、ブランチ `claude/vibrant-hamilton-wm7mqh`）
+
+10-105 章の音声ルームは、声を運ぶ部品がなかった（いまの Nostr Nests は声を LiveKit でなく MoQ で運ぶ）。本人が「Web・Mac だけ MoQ で声を通す」を選んだ（iPhone・Android は「Nests で開く」のまま）。内容は HISTORY.md の「音声ルームの声を Web 版・Mac アプリで通した」。足したライブラリ：@moq/lite 0.1.7・@moq/publish 0.2.3・@moq/watch 0.2.3・@moq/hang 0.2.0（MIT または Apache-2.0。**Nests（NestsUI-v2）の package-lock と同じ版**。出てから 8 か月）。2 週間たっていない孫の版は overrides で 1 つ前に（@libav.js/variant-opus-af・@libav.js/types 6.10.9、@svta/cml-utils 1.6.2）。JavaScript だけなので型（fingerprint）は変わらず、EAS Update で届く。
+
+- 部品：`src/nostr/audioRooms/moqTransport.web.ts`（声を運ぶ本体。Nests の `NestsUI-v2/src/transport/moq-transport.ts` と同じ使い方）、`moqLib.web.ts`（@moq の読み込み口。部屋に入るときに `await import` する別のファイル、567KB）、`moqTransport.ts`（iPhone・Android：null）。`transport.ts` の `getAudioTransport` は、登録したもの → e2e のまね → これ、の順
+- つなぎ方：`<streaming>/<名前空間>?jwt=<札>`（`moqRelayUrl`）に `Moq.Connection.Reload`（WebTransport、なければ WebSocket）。つながるまで 15 秒待ち、だめなら「声のサーバーにつながりませんでした」。つながったあと 30 秒切れたままなら `onClosed`（札は 10 分なので、入り直してもらう）
+- 聞く：サーバーが知らせる名前（64 桁の公開鍵だけ。自分は除く）ごとに `Watch.Broadcast → Sync（150ms）→ Audio.Source → Decoder → Emitter`
+- 話す：`setMicOn(true)` を押したときだけ `Publish.Source.Microphone` と `Publish.Broadcast`（自分の公開鍵の名前）。切るときはマイクごと閉じる（マイクの印を消す）
+- 話している人：Nests にはない。届いた声と自分のマイクの大きさ（AnalyserNode の RMS、`SPEAKING_LEVEL` 0.02）を 0.25 秒ごとに見て、0.7 秒続けて光らせる（端末の中だけ）
+- 使えるのは WebCodecs の AudioEncoder・AudioDecoder と AudioWorklet のあるブラウザ（`moqSupported`。Chrome・Edge・Mac アプリ・新しい Safari）。ないブラウザは iPhone と同じ案内（文は Web と iPhone で分けた。`RoomParts.tsx` の `NoVoiceNotice`）
+- 権限：Web は `vercel.json` の Permissions-Policy を `microphone=(self)`。Mac アプリは `desktop/main.js` の許可の求めで、このアプリの画面からの `media` のうち音声だけを許す（カメラ・画面の録画は断る）、`desktop/package.json` の `extendInfo` に `NSMicrophoneUsageDescription`。iPhone・Android の許可は変えていない（使わない）
+- CSP：声を鳴らす AudioWorklet を @moq/watch が blob: の URL で読むので、`script-src 'self' blob:` にした（外すと鳴らない。`npm run check:moq -- --no-blob` で確かめられる）
+
+同じ不具合を作らないための決まり：
+
+- **@moq の版は Nests と合わせる**。上げるときは、Nests の NestsUI-v2 の package-lock の版と、`npm run check:moq`・`npm run e2e -- --only=音声ルーム`・`npm run e2e:desktop -- --only=マイク` を通す。声のサーバー（moq.nostrnests.com）とつながるかは、作業環境からは確かめられない（4443 番に届かない）ので実機で
+- @moq の値は `moqLib.web.ts` からだけ読み、ほかのファイルから import しない（型だけ）。部屋を開いただけで読み込まない（e2e が確かめる）
+- @moq/watch・@moq/publish は、WebCodecs のないブラウザのために libav.js（wasm、import.meta・Worker）を読む道を持つ。`metro.config.js` が `./libav-opus-af-*.js`・`./main-*.js` を `src/lib/shims/moq-no-libav.js` に差し替えている（束ねられず、CSP でも動かないため）。版を上げてファイルの名前の形が変わったら、ここも直す
+- 同梱の zod（@moq/watch・@moq/publish の中）は、はじめに `new Function("")` を試し、CSP の「script-src eval」の知らせがコンソールに出る。try で受けて JIT なしで動くので害はない。`unsafe-eval` を足さない
+- マイクは「マイクを入れる」を押したときだけ使う（入っただけで getUserMedia を呼ばない。e2e が確かめる）。マイクを切るときは止めるだけでなく閉じる
+- 名前空間・札は今までどおり `model.ts`・`fetchNestsToken` を通す。他人の部屋の streaming は `isAllowedAudioUrl` を通ったものだけ（moq.nostrnests.com）
+
+【要確認】：
+
+- Mac アプリ・Chrome で、本物の Nests の部屋に入って声が聞こえるか、話す人になってマイクを入れると Nests の人に聞こえるか（作業環境からは声のサーバーに届かない。`npm run check:moq` で、同じ部品で声を送って受けて鳴らせることだけを確かめた）
+- Mac アプリではじめてマイクを入れたとき、Mac の「マイクの使用を許可しますか」が出るか（`npm run mac` で作り直したあと。`bash desktop/update.sh`）
+- 話している人の光り方（大きさ 0.02・0.7 秒）がちょうどよいか。雑音で光りっぱなしにならないか
+- 声のサーバーの札は 10 分。30 秒より長く切れると部屋から出るので、入り直しが要る。長く入っていて切れたことがあれば知らせてほしい
+- Safari（Web 版）で声が使えるか（WebCodecs の Opus の対応による。使えなければ案内が出る）
 
 ---
 

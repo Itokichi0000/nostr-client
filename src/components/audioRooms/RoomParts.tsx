@@ -4,7 +4,7 @@ import type { NDKEvent } from "@nostr-dev-kit/ndk";
 import { useProfileValue } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
 import { memo } from "react";
-import { Pressable, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Icon } from "@/components/icons/Icon";
@@ -159,7 +159,9 @@ export function NoVoiceNotice({ naddr, reason }: { naddr: string; reason: "no-tr
         <Icon name="mic" size={15} tone="accent" />
         <Txt className="flex-1 text-[12.5px] leading-[19px]">
           {reason === "no-transport"
-            ? t("この版の Noroshi では、まだ声を聞けません（声を運ぶ部品が入っていません）。部屋のチャットと、だれがいるかは見られます。声は Nests で聞けます")
+            ? Platform.OS === "web"
+              ? t("このブラウザでは声を聞けません（WebCodecs がありません）。Chrome・Edge・Mac アプリで開くか、Nests で聞けます。部屋のチャットと、だれがいるかは見られます")
+              : t("iPhone・Android の Noroshi では、まだ声を聞けません。声は Web 版・Mac アプリか Nests で聞けます。部屋のチャットと、だれがいるかは見られます")
             : t("この部屋の声のサーバーは、Noroshi では使えません。チャットと、だれがいるかだけ見られます")}
         </Txt>
       </View>

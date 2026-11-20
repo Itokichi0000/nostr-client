@@ -47,7 +47,10 @@
       ],
       "identity": "-",
       "hardenedRuntime": false,
-      "darkModeSupport": true
+      "darkModeSupport": true,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "音声ルームで話すときに、マイクの声を部屋の人に届けます。話す人になってマイクを入れたときだけ使います"
+      }
     },
     "dmg": {
       "title": "Noroshi"
