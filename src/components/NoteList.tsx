@@ -1,7 +1,7 @@
 import { NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { router, useFocusEffect, useScrollToTop } from "expo-router";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactElement } from "react";
 import { AppState, Platform, Pressable, RefreshControl, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
 import { useAnyRelayConnected } from "@/hooks/useRelayCount";
@@ -278,6 +278,11 @@ type Props = {
   showRepostsOf?: string;
   /** フィードを切り替えても、それぞれの読んでいた位置を覚えて戻す（ホーム。覚える名前の頭） */
   rememberPosition?: string;
+  /**
+   * 行の上に出す小さな部品（ホームの「おすすめ」の、なぜ出たかの札）。行の id だけを渡すので、部品は自分の分だけを置き場から読む
+   * （いつも同じ部品を渡す。変えると見えている行を全部描き直す）
+   */
+  aboveRow?: ComponentType<{ id: string }>;
 };
 
 /**
@@ -305,7 +310,7 @@ function inFirstArrival(key: string): boolean {
   return now - at < ENTRANCE.initialWindowMs;
 }
 
-export function NoteList({ feed, header, emptyText, only, bottomInset = 0, emptyAction, emptySecondary, onScrolled, ignoreMute, readMarkId, showRepostsOf, rememberPosition }: Props) {
+export function NoteList({ feed, header, emptyText, only, bottomInset = 0, emptyAction, emptySecondary, onScrolled, ignoreMute, readMarkId, showRepostsOf, rememberPosition, aboveRow: AboveRow }: Props) {
   countRender("NoteList");
   const { colors } = useTheme();
   const frame = usePostLook().frame;
@@ -741,6 +746,8 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
           {windMail ? <WindMailAbove id={item.event.id} /> : null}
           {item.event.id === boundaryId ? <NewDivider /> : null}
           {item.event.id === markId ? <ReadMarkDivider /> : null}
+          {/* 区切りの下、投稿のすぐ上（その投稿の札とわかるように） */}
+          {AboveRow ? <AboveRow id={item.event.id} /> : null}
           {item.fold && !revealed.has(item.event.id) ? (
             <FoldedRow reasons={item.fold} onShow={() => setRevealed((r) => new Set(r).add(item.event.id))} />
           ) : ownRow(item, me) ? (
@@ -754,7 +761,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
         </>
       );
     },
-    [boundaryId, markId, revealed, frame, selected, feed.key, me, leaving, dropLeaving, blockLines, windMail],
+    [boundaryId, markId, revealed, frame, selected, feed.key, me, leaving, dropLeaving, blockLines, windMail, AboveRow],
   );
   const getItemType = useCallback(
     (i: Item) => (i.fold && !revealed.has(i.event.id) ? "folded" : isRepost(i.event) ? "repost" : ownRow(i, me) ? "mine" : "note"),

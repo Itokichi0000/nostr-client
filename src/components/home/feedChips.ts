@@ -11,6 +11,8 @@ export type FeedChip = { id: string; label: string; about?: string; native?: boo
 /** いつでも足せるフィード（タグ・コミュニティ・人物リストは、あるときだけ選べる）。名前と説明は出すところで t() を通す（feedLabel・aboutFeed） */
 export const BASE_FEEDS: FeedChip[] = [
   { id: "follow", label: "フォロー", about: "フォローしている人の投稿" }, // i18n-ignore
+  // あなたへのおすすめ（components/home/ForYouFeed.tsx）。点数は端末の中だけで付ける
+  { id: "foryou", label: "おすすめ", about: "フォローのフォローと世界のリレーの投稿を、あなたのいいね・タグ・言葉から、この端末の中だけで選んで並べる" }, // i18n-ignore
   { id: "highlights", label: "ハイライト", about: "フォローの人のこの 24 時間の投稿を、反応の多い順に 10 件" }, // i18n-ignore
   { id: "japanese", label: "日本語", native: true, about: "日本語のリレーに流れる、日本語の投稿" }, // i18n-ignore
   { id: "english", label: "English", native: true, about: "大きなリレーに流れる、英語の投稿" }, // i18n-ignore
@@ -82,6 +84,8 @@ export function feedLabel(chip: Pick<FeedChip, "id" | "label" | "native">): stri
   if (chip.native || isTagFeed(chip.id) || chip.id.startsWith("list:") || chip.id.startsWith("dvm:")) return chip.label;
   // 「フォロー」のタブは、英語では「Following」（ボタンの「フォロー」＝Follow と分ける）
   if (chip.id === "follow" && isEnglish()) return t("フォロー中");
+  // 「おすすめ」は、DVM のフィードの名前（feed|おすすめ）と英語を分ける（For you）
+  if (chip.id === "foryou") return tc("foryou", "おすすめ");
   return tc("feed", chip.label);
 }
 

@@ -16891,6 +16891,78 @@ test("音声ルーム：英語の画面・いつもの着せ替え（もちも�
   return page;
 });
 
+test("おすすめ：いいねした人の投稿が知らない人の新しい投稿より上に来て、フォローのフォローの投稿は札つきで出る。ミュートした人・自分の投稿は出ず、あとから見つけたものは「新しいのろし」で上に足す", async () => {
+  const me = user("e2e-fy-me");
+  const friend = user("e2e-fy-friend");
+  const fof = user("e2e-fy-fof");
+  const liked = user("e2e-fy-liked");
+  const stranger = user("e2e-fy-stranger");
+  const muted = user("e2e-fy-muted");
+  for (const u of [friend, fof, liked, stranger, muted]) await profile(u);
+  await contacts(me, [friend]);
+  // フォローしている人が、fof をフォローしている（自分も入っているが、自分は数えない）
+  await contacts(friend, [fof, me]);
+  // 前に liked の投稿にいいねした（フォローはしていない）
+  const old = await note(liked, "おすすめ：前にいいねした投稿", 7200);
+  await publish(me, { kind: 7, content: "+", created_at: now() - 7000, tags: [["e", old.id], ["p", liked.pk]] });
+  await publish(me, { kind: 10000, created_at: now() - 100, tags: [["p", muted.pk]] });
+  await note(liked, "おすすめ：いいねした人の新しい投稿", 600);
+  await note(stranger, "おすすめ：知らない人のもっと新しい投稿", 60);
+  await note(fof, "おすすめ：フォローのフォローの投稿", 300);
+  await note(muted, "おすすめ：ミュートした人の投稿", 30);
+  await note(me, "おすすめ：自分の投稿", 20);
+  const page = await open(me);
+  // 初めから「フォロー」のすぐあとにある
+  const tabs = await page.getByRole("tab").allInnerTexts();
+  const at = tabs.findIndex((x) => x.includes("おすすめ"));
+  if (at !== 1) throw new Error(`「おすすめ」のタブが「フォロー」のすぐあとにない（${tabs.join(" / ")}）`);
+  await page.getByRole("tab", { name: "おすすめ", exact: true }).click();
+  await until(() => visible(page, "おすすめ：フォローのフォローの投稿"), "フォローのフォローの投稿が出ない", 20_000);
+  await until(() => visible(page, "おすすめ：知らない人のもっと新しい投稿"), "世界のリレーの投稿が出ない", 15_000);
+  await until(async () => (await page.getByLabel("おすすめの理由：フォローの 1 人がフォロー").count()) > 0, "フォローのフォローの札が出ない", 15_000);
+  await until(async () => (await page.getByLabel("おすすめの理由：よくいいねする人").count()) > 0, "いいねした人の札が出ない", 15_000);
+  // 一覧の行は使い回すので、DOM の順でなく画面の上からの位置で比べる
+  const yOf = async (text) => (await page.getByText(text).filter({ visible: true }).first().boundingBox())?.y ?? Infinity;
+  const likedY = await yOf("おすすめ：いいねした人の新しい投稿");
+  const strangerY = await yOf("おすすめ：知らない人のもっと新しい投稿");
+  if (!(likedY < strangerY)) throw new Error(`いいねした人の投稿が、知らない人のもっと新しい投稿より上にない（${likedY} / ${strangerY}）`);
+  if (await visible(page, "おすすめ：ミュートした人の投稿")) throw new Error("ミュートした人の投稿が出ている");
+  if (await visible(page, "おすすめ：自分の投稿")) throw new Error("自分の投稿が出ている");
+  // 並びを決めたあとに届いたもの：勝手に入れず、「新しいのろし」で知らせ、押したら上に足す
+  await sleep(1500);
+  await note(liked, "おすすめ：あとから届いた投稿", 0);
+  await until(() => visible(page, /新しいのろし/), "あとから見つけたものが「新しいのろし」に溜まらない", 15_000);
+  if (await visible(page, "おすすめ：あとから届いた投稿")) throw new Error("あとから届いた投稿を、押す前に一覧へ入れている");
+  await page.getByText(/新しいのろし/).first().click();
+  await until(() => visible(page, "おすすめ：あとから届いた投稿"), "「新しいのろし」を押しても入らない");
+  await sleep(800);
+  if (!((await yOf("おすすめ：あとから届いた投稿")) < (await yOf("おすすめ：フォローのフォローの投稿")))) throw new Error("「新しいのろし」で入れたものが上に来ていない");
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "foryou.png") });
+  return page;
+});
+
+test("おすすめ（英語・小さな iPhone の幅）：タブは For you、札も英語で、375 の幅で崩れない。前の版の並びの人にも「フォロー」のすぐあとに 1 回だけ足す", async () => {
+  const me = user("e2e-fy-en");
+  const friend = user("e2e-fy-en-friend");
+  const fof = user("e2e-fy-en-fof");
+  for (const u of [friend, fof]) await profile(u);
+  await contacts(me, [friend]);
+  await contacts(friend, [fof]);
+  await note(fof, "For you: a post from someone your friend follows, about bitcoin and coffee", 120);
+  // 前の版（版 1）で、自分で並べていた人
+  const page = await open(me, { width: 375, height: 667, locale: "en-US", prefs: { homeFeeds: ["english", "relay"] } });
+  const tabs = await page.getByRole("tab").allInnerTexts();
+  if (tabs.findIndex((x) => x.includes("For you")) !== 1) throw new Error(`For you のタブが Following のすぐあとにない（${tabs.join(" / ")}）`);
+  await page.getByRole("tab", { name: "For you", exact: true }).click();
+  await until(() => visible(page, "For you: a post from someone"), "英語の画面で、おすすめの投稿が出ない", 20_000);
+  await until(async () => (await page.getByLabel("Why you see this: Followed by 1 person you follow").count()) > 0, "英語の札が出ない", 15_000);
+  // 横にはみ出さない
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+  if (wide > 375) throw new Error(`375 の幅で横にはみ出している（${wide}）`);
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "foryou-en-375.png") });
+  return page;
+});
+
 // ↑ ここより上に足す（遊び機能の確認）
 
 async function main() {

@@ -212,7 +212,7 @@ export const isTabOrder = (v: unknown): v is string[] =>
   Array.isArray(v) && v.length === DEFAULT_TAB_ORDER.length && DEFAULT_TAB_ORDER.every((t) => v.includes(t));
 
 /** ホームに初めから出すフィード（「フォロー」のほか）。ほかは「＋」から足す */
-export const DEFAULT_HOME_FEEDS = ["highlights", "japanese", "plaza"];
+export const DEFAULT_HOME_FEEDS = ["foryou", "highlights", "japanese", "plaza"];
 
 export const usePrefs = create<Prefs>()(
   persist(
@@ -361,12 +361,13 @@ export const usePrefs = create<Prefs>()(
       name: "sats-os-nostr.prefs",
       // 同期ストレージなので起動直後から値が読める（テーマのちらつき防止、NDK の初期化に使う）
       storage: createJSONStorage(() => kv),
-      version: 5,
+      version: 6,
       // 版 2：ホームの上の「今日のハイライト」のボタンを、フィードのタブ（ハイライト）に移した。前の版の人にも 1 回だけ足す
       // 版 3：投稿の見た目のおすすめを「もちもち」にした（2026-11-01）。前のおすすめ（ぽかぽか）のままの人だけ移す（自分で選んだ人はそのまま）
       // 版 4：広場を、見出しの切り替え（タイムライン／広場）からホームのタブ（日本語のとなり）に移した（2026-11-02）。
       // 前の版の人にも 1 回だけ足す。広場で見ていた人は、広場のタブを開いたまま（日本語の広場を見ていたら、日本語の広場）
       // 版 5：投稿の見た目の細かい選び方と色のテーマをやめ、着せ替え（skin）にした（2026-11-16）。みんな「ポップ」にして、メインの色は着せ替えの色に
+      // 版 6：ホームのフィードに「おすすめ」（foryou）を足した（2026-11-20）。前の版の人にも 1 回だけ、「フォロー」のすぐあと（並びの先頭）に足す
       migrate: (persisted, version) => {
         const p = (persisted ?? {}) as Partial<Prefs>;
         if (version < 2 && Array.isArray(p.homeFeeds) && !p.homeFeeds.includes("highlights")) {
@@ -384,6 +385,7 @@ export const usePrefs = create<Prefs>()(
           }
           delete old.homeView;
         }
+        if (version < 6 && Array.isArray(p.homeFeeds) && !p.homeFeeds.includes("foryou")) p.homeFeeds = ["foryou", ...p.homeFeeds];
         // 前の初期値（炎のオレンジ）のままの人は、着せ替えのもとの色にする（自分で選んだ色はそのまま）
         if (version < 5 && (p as Record<string, unknown>).accent === "flame") delete (p as Record<string, unknown>).accent;
         return p as Prefs;

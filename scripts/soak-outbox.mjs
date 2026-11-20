@@ -200,9 +200,10 @@ async function main() {
     return m === "nip44.encrypt" ? nip44.encrypt(a[1], ck) : nip44.decrypt(a[1], ck);
   });
   await ctx.addInitScript(
-    ([relays]) => {
+    ([relays, extra]) => {
       // アプリのリレーは索引リレーだけ（公開リレーの yabu.me などの代わり）
-      if (!localStorage.getItem("sats-os-nostr.prefs")) localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: { relays }, version: 1 }));
+      // SOAK_PREFS='{"lastFeed":"foryou"}'：ほかの設定も入れて始める（ホームの「おすすめ」を開いたまま確かめる、など）
+      if (!localStorage.getItem("sats-os-nostr.prefs")) localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: { relays, ...(extra ?? {}) }, version: 1 }));
       if (!localStorage.getItem("noroshi.terms")) localStorage.setItem("noroshi.terms", "1");
       const c = (m) => (...a) => window.__nip07(m, a);
       window.nostr = { getPublicKey: c("getPublicKey"), signEvent: c("signEvent"), nip04: { encrypt: c("nip04.encrypt"), decrypt: c("nip04.decrypt") }, nip44: { encrypt: c("nip44.encrypt"), decrypt: c("nip44.decrypt") } };
@@ -222,7 +223,7 @@ async function main() {
         }).observe({ type: "longtask", buffered: true });
       } catch {}
     },
-    [[INDEX]],
+    [[INDEX], process.env.SOAK_PREFS ? JSON.parse(process.env.SOAK_PREFS) : null],
   );
   const page = await ctx.newPage();
   const errors = [];

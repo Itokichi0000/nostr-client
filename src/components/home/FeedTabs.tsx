@@ -19,6 +19,7 @@ export type FeedTab = { id: string; label: string; icon?: IconName };
 /** フィードごとのアイコン */
 function iconOf(id: string): IconName {
   if (id === "follow") return "home";
+  if (id === "foryou") return "target";
   if (id === "japanese" || id === "english" || id.startsWith("lang:")) return "translate";
   if (id === "global") return "globe";
   if (id === "popular") return "trending";

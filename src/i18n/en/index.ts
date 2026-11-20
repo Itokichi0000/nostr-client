@@ -26,6 +26,7 @@ import playLive8 from "./playLive8";
 import dmReceipts from "./dmReceipts";
 import collab from "./collab";
 import audioRooms from "./audioRooms";
+import forYou from "./forYou";
 
 export const EN_PARTS: Record<string, Dict> = {
   common,
@@ -52,6 +53,7 @@ export const EN_PARTS: Record<string, Dict> = {
   dmReceipts,
   collab,
   audioRooms,
+  forYou,
 };
 
 export const EN: Dict = Object.assign({}, ...Object.values(EN_PARTS)) as Dict;
