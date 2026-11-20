@@ -128,6 +128,10 @@ export const CUSTOM_D = {
   bookmarkFolderPrefix: "noroshi-folder-",
   /** Kemuri のハイライトの並び（NIP-51 の写真のまとまり kind 30006。遊び機能 storyHighlights） */
   storyHighlights: "noroshi-highlights",
+  /** 今ひま（話しかけて OK）：NIP-38 のユーザーステータス kind 30315。本文はひとこと、expiration で消える（nostr/presenceMath.ts） */
+  chatStatus: "noroshi-chat",
+  /** オンライン：NIP-38 kind 30315。設定でオンにした人だけ、開いているあいだ 5 分ごとに出し直し 10 分で消える（nostr/presenceMath.ts） */
+  onlineStatus: "noroshi-online",
 } as const;
 
 /** プロフィール（kind 0）の中身に足す項目（知らないクライアントは読み飛ばす） */

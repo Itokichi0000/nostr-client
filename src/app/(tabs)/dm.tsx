@@ -12,6 +12,8 @@ import { EmptyState, SkeletonRows } from "@/components/Placeholders";
 import { Icon } from "@/components/icons/Icon";
 import { MarmotEntry } from "@/components/marmot/MarmotEntry";
 import { SelfMemoEntry } from "@/components/dm/SelfMemoEntry";
+import { OnlineDot, PresenceBar } from "@/components/dm/PresenceBar";
+import { useChat, useOnline } from "@/nostr/status";
 import { Tag } from "@/components/Tag";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
@@ -155,6 +157,9 @@ const ConversationRow = memo(function ConversationRow({
   const muted = useConvPrefs((s) => s.muted.includes(peer));
   const name = useConversationName(peer);
   const group = isGroupKey(peer);
+  // 相手の今ひま・オンライン（1 対 1 だけ。自分の分だけを読む）
+  const chat = useChat(group ? undefined : peer);
+  const online = useOnline(group ? undefined : peer);
   const sender = useProfileValue(group && last.sender !== owner ? last.sender : undefined);
   const mine = last.sender === owner;
   const prefix =
@@ -187,8 +192,12 @@ const ConversationRow = memo(function ConversationRow({
       accessibilityRole="button"
       accessibilityLabel={t("{name}{unread}{mention}。{text}。{time}", { name, unread: unread > 0 ? t("、未読 {n}件", { n: unread }) : "", mention: mentioned ? t("、あなたへのメンションあり") : "", text: draft ? t("下書き：{text}", { text: draft.slice(0, 60) }) : `${prefix}${lastText(last).slice(0, 60)}`, time: relativeTime(last.createdAt) })}
     >
-      {/* Messenger と同じく、大きなアイコン・名前・最後のひとことと時刻を 1 行に。未読は太字と右の印 */}
-      <ConversationAvatar conv={peer} size={56} border={unread > 0 ? "accent" : "line"} />
+      {/* Messenger と同じく、大きなアイコン・名前・最後のひとことと時刻を 1 行に。未読は太字と右の印。
+          1 対 1 の相手がオンラインなら緑の点 */}
+      <View>
+        <ConversationAvatar conv={peer} size={56} border={unread > 0 ? "accent" : "line"} />
+        {online ? <OnlineDot size={56} /> : null}
+      </View>
       <View className="min-w-0 flex-1 gap-[2px]">
         <View className="flex-row items-center gap-[5px]">
           {group ? <Icon name="users" size={13} tone="sub" /> : null}
@@ -197,6 +206,13 @@ const ConversationRow = memo(function ConversationRow({
           </Txt>
           {muted ? <Icon name="mute" size={12} tone="sub" /> : null}
           {pinned ? <Icon name="pin" size={12} tone="accent" /> : null}
+          {chat ? (
+            <View className="shrink-0 rounded-full bg-soft px-[7px] py-[1px]" testID="dm-row-chat">
+              <Txt tone="accent" className="text-[10.5px] font-bold">
+                {t("今ひま")}
+              </Txt>
+            </View>
+          ) : null}
         </View>
         <View className="flex-row items-center gap-[4px]">
           {last.proto === "nip04" ? <Tag kind="legacy" label={t("NIP-04 旧形式")} size={10} /> : null}
@@ -416,6 +432,8 @@ export default function DmListScreen() {
           ) : undefined
         }
       >
+        {/* 今ひま・オンラインの人の顔の列（Kemuri の列と同じ形。押すと DM が開く） */}
+        {canSign && owner && !composing ? <PresenceBar me={owner} /> : null}
         <View className="flex-row items-center gap-[6px] px-[16px] pb-[8px] pt-[10px]">
           <Icon name="lock" size={13} tone="sub" />
           <Txt tone="sub" className="flex-1 text-[12px] leading-[18px]">

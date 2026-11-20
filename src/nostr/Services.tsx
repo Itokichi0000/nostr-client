@@ -34,6 +34,7 @@ import { markResumed, onReconnect } from "./reconnect";
 import { loadWallet } from "./wallet";
 import { holdRelayOnce, onRelayQuarantined } from "./relayUse";
 import { keepLiveFresh } from "./live";
+import { useOnlineHeartbeat } from "./presence";
 import { stopStatuses, watchStatuses } from "./status";
 import { verified } from "./sigQueue";
 import { applyRelays } from "./userRelays";
@@ -157,6 +158,8 @@ export function Services() {
     if (!me) return stopStatuses();
     watchStatuses([me, ...follows]);
   }, [me, follows]);
+  // オンラインを出す（設定でオンにした人だけ。nostr/presence.ts）
+  useOnlineHeartbeat(me ?? undefined);
 
   // 安全の設定：知らない人の見分け・フォローしている人の通報・借りたミュート一覧・籠城モードの期限
   useEffect(() => setShieldSelf(me ?? null, follows), [me, follows]);

@@ -3239,6 +3239,31 @@ DM：
 - 声のサーバーの札は 10 分。30 秒より長く切れると部屋から出るので、入り直しが要る。長く入っていて切れたことがあれば知らせてほしい
 - Safari（Web 版）で声が使えるか（WebCodecs の Opus の対応による。使えなければ案内が出る）
 
+### 10-108. 今ひま・オンラインを DM の上に（2026-11-20、ブランチ `claude/magical-heisenberg-3w3gog`）
+
+本人の依頼「みんながオンライン上でつながっている感じを出したい。各ユーザーがより身近に感じられるように」→「オンライン・オフラインのステータスや『今ひま』の設定をすると、DM の上にストーリーのように『今ひま・話しかけて』のアイコンが出る」。案（今ひまは自分で出して時間で消える／オンラインは初期オフで、秘密鍵を端末に保存したログインのときだけ／顔を押すと DM が開く／並ぶのはフォローしている人）を出して承認をもらった。内容は HISTORY.md の「今ひま・オンラインを DM の上に」。ライブラリは足していない（EAS Update で届く）。
+
+- 形：NIP-38 のユーザーステータス（kind 30315）。今ひまは d = `noroshi-chat`（本文はひとこと 60 文字まで、expiration は 26 時間まで）、オンラインは d = `noroshi-online`（本文 `online`、expiration は 10 分後）。下ろすときは本文を空にする。名前は `customEvents.ts` の `CUSTOM_D.chatStatus`・`onlineStatus`、形は `docs/custom-events.md`
+- 読み書きの計算は `src/nostr/presenceMath.ts`（部品を持たない。ユニットテスト `tests/unit/presence.test.ts`）。置き場・フックは `src/nostr/status.ts`（`chatByPubkey`・`onlineByPubkey`、`useChat`・`useOnline`・`usePresenceFaces`、`setChat`・`clearChat`・`setOnline`）。合図を聞く購読（`watchStatuses`）に d タグを足しただけで、新しい購読は作っていない
+- オンラインの出し直しは `src/nostr/presence.ts` の `useOnlineHeartbeat`（Services）。設定は `prefs.showOnline`（はじめはオフ）。1 分ごとに「5 分たったか」を見て出し直し、AppState の background で下ろし、設定をオフにした・アカウントを替えたときも下ろす
+- 画面：`src/components/dm/PresenceBar.tsx`（DM のタブの上の列・`OnlineDot`）、`src/components/dm/chatSheet.tsx`（今ひまを出すメニュー。オンラインの切り替えもここから）、DM の一覧の行の緑の点と「今ひま」の札（`(tabs)/dm.tsx`）、設定 → DM の「オンライン・今ひま」（`DmReceiptSettings.tsx` の `PresenceSettings`）。英語は `src/i18n/en/presence.ts`
+
+同じ不具合を作らないための決まり：
+
+- 「いる」を出すのは、本人が出した合図（今ひま・オンライン）だけ。ほかの人の様子を推しはかって「オンライン」に見せる表示を足さない（10-47 章）
+- 今ひま・オンラインを読むのは `readPresence` だけ。expiration のないもの・遠い先のもの（今ひま 26 時間・オンライン 11 分を超える）・10 分より先の時刻のものは信じない。ひとことは `cleanName` を通す。新しいものだけを残す（`newerPresence`）。期限は分ごとの時計（`useMinuteNow`）で見て、切れたら出さない
+- オンラインを出すのは `signsWithoutAsking()` のときだけ（署名アプリ・ブラウザ拡張で 5 分ごとに確認を出さない）。inactive（Face ID の確認）では下ろさない、background だけ
+- DM の上の列に並べるのはフォローしている・ミュートしていない人だけ（`PresenceBar` の `allowed`）。列の行は自分の分だけを読む小さな部品にする（全員の置き場を一覧の行に読ませない）
+- 今ひま・オンラインを足した公開の d タグは、ほかのクライアントには知らない種類のステータスに見える（読み飛ばされる）
+- 自動の確認：`npm run e2e -- --only=今ひま`（列・順番・期限切れと期限なしとフォロー外とミュートを出さない・押すと DM・出す・下ろす・オンラインは設定でオンのときだけ・10 分の期限）
+
+【要確認】：
+
+- iPhone で、DM の上の列の大きさ（アイコン 54）・ひとことの吹き出しが見やすいか。列が DM の一覧を下に押しすぎないか
+- 今ひまの長さ（30 分・1 時間・3 時間・今日いっぱい）でよいか。「今ひま」の呼び方でよいか
+- オンライン：iPhone で、閉じてから 10 分ほどで緑の点が消えるか（裏に回るときに下ろすのが間に合わないときは 10 分の期限で消える）。Face ID で保存したログインは、鍵を開いてから 1 分以内に出はじめる
+- 今ひまの人に話しかけられたとき（DM が届いたとき）の通知は、ふつうの DM と同じ。今ひまの人のときだけ目立たせたいか
+
 ---
 
 ## 付録A 画面の見本（HTML）

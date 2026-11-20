@@ -63,7 +63,7 @@ import { THEME_MODES } from "@/theme/themes";
 import { goBack } from "@/lib/nav";
 // Amethyst・アカウントと安全：プライバシーロック・使わないリレー（NIP-51 kind 10006）
 import { PrivacySettings } from "@/components/privacy/PrivacySettings";
-import { DmReceiptSettings } from "@/components/settings/DmReceiptSettings";
+import { DmReceiptSettings, PresenceSettings } from "@/components/settings/DmReceiptSettings";
 import { BlockedRelaysSettings } from "@/components/settings/BlockedRelays";
 // Amethyst・リスト：ミュート一覧をそろえる・非公開のブックマーク・人のリスト・検索のリレー・Blossom サーバーの一覧
 import { BlossomListSettings, ListsSettings, MuteSyncSettings, SearchRelaySettings } from "@/components/settings/ListSyncSettings";
@@ -1034,6 +1034,7 @@ export default function SettingsScreen() {
             ) : null}
 
             {show("dm") ? <DmReceiptSettings /> : null}
+            {show("dm") ? <PresenceSettings /> : null}
             {show("keyword") ? (
               <Card
                 title={t("通知する言葉")}

@@ -15359,10 +15359,15 @@ test("投稿・狼煙ボタン（初期オン）：ホームの見出しのボ�
   await page.getByText("🔥 今ひま", { exact: true }).filter({ visible: true }).first().click();
   let ev;
   await until(async () => {
-    [ev] = await query({ kinds: [30315], authors: [me.pk] });
+    [ev] = await query({ kinds: [30315], authors: [me.pk], "#d": ["general"] });
     return !!ev;
   }, "合図がリレーに届かない", 15_000);
-  if (ev.content !== "🔥 今ひま" || ev.tags.find((t) => t[0] === "d")?.[1] !== "general") throw new Error(`合図の中身が違う（${JSON.stringify(ev)}）`);
+  if (ev.content !== "🔥 今ひま") throw new Error(`合図の中身が違う（${JSON.stringify(ev)}）`);
+  // 「今ひま」は DM の上の列の今ひま（d = noroshi-chat）も同じ 1 時間で出す
+  let chat;
+  await until(async () => !!(chat = (await query({ kinds: [30315], authors: [me.pk], "#d": ["noroshi-chat"] }))[0]), "狼煙の今ひまが、DM の上の列の今ひまにならない", 15_000);
+  const chatExp = Number(chat.tags.find((t) => t[0] === "expiration")?.[1]);
+  if (!(Math.abs(chatExp - (chat.created_at + 3600)) <= 5)) throw new Error(`今ひまの期限が 1 時間でない（${chatExp - chat.created_at} 秒）`);
   const exp = Number(ev.tags.find((t) => t[0] === "expiration")?.[1]);
   if (!(Math.abs(exp - (ev.created_at + 3600)) <= 5)) throw new Error(`合図の期限が 1 時間でない（${exp - ev.created_at} 秒）`);
   await until(async () => await page.evaluate(() => window.__noroshiFx.includes("smoke")), "合図を上げても、煙が上がらない", 8000);
@@ -16998,6 +17003,81 @@ test("おすすめ（英語・小さな iPhone の幅）：タブは For you、�
   const wide = await page.evaluate(() => document.documentElement.scrollWidth);
   if (wide > 375) throw new Error(`375 の幅で横にはみ出している（${wide}）`);
   if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "foryou-en-375.png") });
+  return page;
+});
+
+test("今ひま・オンライン：DM の上の列に、フォローの人の今ひま（ひとこと）とオンライン（緑の点）が並び、押すと DM が開く。自分の今ひまを出す・下ろす。オンラインは設定でオンにしたときだけ出す（期限切れ・期限なし・フォロー外・ミュートは出さない）", async () => {
+  const me = user("e2e-presence-me");
+  const chatty = user("e2e-presence-chatty");
+  const online = user("e2e-presence-online");
+  const stale = user("e2e-presence-stale");
+  const forever = user("e2e-presence-forever");
+  const stranger = user("e2e-presence-stranger");
+  const muted = user("e2e-presence-muted");
+  for (const u of [me, chatty, online, stale, forever, stranger, muted]) await profile(u);
+  await contacts(me, [chatty, online, stale, forever, muted]);
+  await publish(me, { kind: 10000, content: "", tags: [["p", muted.pk]] });
+  const chatTags = (exp) => [["d", "noroshi-chat"], ["expiration", String(exp)]];
+  await publish(chatty, { kind: 30315, content: "だれか雑談しよ", tags: chatTags(now() + 1800) });
+  await publish(online, { kind: 30315, content: "online", tags: [["d", "noroshi-online"], ["expiration", String(now() + 500)]] });
+  await publish(stale, { kind: 30315, content: "きのうのひま", created_at: now() - 7200, tags: chatTags(now() - 3600) });
+  // 期限のない今ひま（ずっと「いる」に見せかける）は読まない
+  await publish(forever, { kind: 30315, content: "ずっとひま", tags: [["d", "noroshi-chat"]] });
+  await publish(stranger, { kind: 30315, content: "知らない人のひま", tags: chatTags(now() + 1800) });
+  await publish(muted, { kind: 30315, content: "ミュートした人のひま", tags: chatTags(now() + 1800) });
+
+  const page = await openFresh();
+  await loginWithNsec(page, me);
+  await goInApp(page, "/dm");
+  const bar = page.getByTestId("presence-bar").filter({ visible: true }).first();
+  await until(async () => (await bar.count()) > 0, "DM の上に今ひま・オンラインの列が出ない", 15_000);
+  const chatFace = page.getByLabel(/^e2e-presence-chatty は今ひま：だれか雑談しよ/).first();
+  await until(async () => (await chatFace.count()) > 0, "今ひまの人が列に出ない", 15_000);
+  await until(async () => (await page.getByLabel(/^e2e-presence-online はオンライン/).count()) > 0, "オンラインの人が列に出ない", 15_000);
+  // 今ひまの人が先、オンラインだけの人があと
+  const order = await page.getByTestId(/^presence-(chat|online)$/).evaluateAll((els) => els.filter((e) => e.offsetParent).map((e) => e.getAttribute("data-testid")));
+  if (order[0] !== "presence-chat") throw new Error(`今ひまの人が先頭にいない（${order.join(",")}）`);
+  await sleep(1500);
+  for (const text of ["きのうのひま", "ずっとひま", "知らない人のひま", "ミュートした人のひま"]) {
+    if (await visible(page, text)) throw new Error(`出してはいけない今ひまが出ている：${text}`);
+  }
+  // 押すと DM が開く
+  await chatFace.click();
+  await until(() => page.url().includes(`/dm/${chatty.pk}`), "今ひまの人を押しても DM が開かない", 15_000);
+
+  // 自分の今ひまを出す（長さは 30 分）
+  await goInApp(page, "/dm");
+  await page.getByTestId("presence-me").filter({ visible: true }).first().click();
+  await page.getByRole("radio", { name: "今ひまの長さ：30 分" }).click();
+  await page.getByLabel("今ひまのひとこと").fill("通話できます");
+  await page.getByRole("button", { name: "この内容で今ひまを出す", exact: true }).click();
+  let ev;
+  await until(async () => (ev = (await query({ kinds: [30315], authors: [me.pk], "#d": ["noroshi-chat"] }))[0])?.content === "通話できます", "今ひまがリレーに届かない", 15_000);
+  const exp = Number(ev.tags.find((x) => x[0] === "expiration")?.[1]);
+  if (!(exp > now() + 1700 && exp <= now() + 1805)) throw new Error(`今ひまの期限が 30 分でない（あと ${exp - now()} 秒）`);
+  // ふつうの合図（general）は書き換えない
+  if ((await query({ kinds: [30315], authors: [me.pk], "#d": ["general"] })).length > 0) throw new Error("今ひまを出したら、ふつうの合図まで書いた");
+  await until(async () => (await page.getByLabel(/^今ひまを出しています：通話できます/).count()) > 0, "自分の顔が今ひまの形にならない", 15_000);
+  // 下ろす
+  await page.getByTestId("presence-me").filter({ visible: true }).first().click();
+  await page.getByText("今ひまを下ろす", { exact: true }).click();
+  await until(async () => (await query({ kinds: [30315], authors: [me.pk], "#d": ["noroshi-chat"] }))[0]?.content === "", "今ひまを下ろせない", 15_000);
+
+  // オンラインは、はじめは出さない
+  await sleep(1500);
+  if ((await query({ kinds: [30315], authors: [me.pk], "#d": ["noroshi-online"] })).length > 0) throw new Error("設定がオフなのにオンラインを出している");
+  // 設定でオンにすると、10 分で消えるオンラインを出す
+  await page.getByTestId("presence-me").filter({ visible: true }).first().click();
+  await page.getByText("オンラインを出す", { exact: true }).click();
+  let on;
+  await until(async () => (on = (await query({ kinds: [30315], authors: [me.pk], "#d": ["noroshi-online"] }))[0])?.content === "online", "オンラインにしてもリレーに届かない", 15_000);
+  const onExp = Number(on.tags.find((x) => x[0] === "expiration")?.[1]);
+  if (!(onExp > now() + 500 && onExp <= now() + 605)) throw new Error(`オンラインの期限が 10 分でない（あと ${onExp - now()} 秒）`);
+  // オフにすると下ろす
+  await page.getByTestId("presence-me").filter({ visible: true }).first().click();
+  await page.getByText("オンラインを出すのをやめる", { exact: true }).click();
+  await until(async () => (await query({ kinds: [30315], authors: [me.pk], "#d": ["noroshi-online"] }))[0]?.content === "", "オンラインを下ろせない", 15_000);
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "presence-dm.png") });
   return page;
 });
 
