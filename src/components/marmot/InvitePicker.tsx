@@ -1,7 +1,7 @@
 // Marmot のグループに招待する人を選ぶ。選んだ人ごとに、鍵パッケージ（Marmot に対応したアプリを使っている印）があるかを調べて出す
 import { useFollows, useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Handle } from "@/components/Handle";
@@ -13,7 +13,7 @@ import { displayName } from "@/lib/format";
 import { resolvePubkey } from "@/nostr/actions";
 import { useAccount } from "@/nostr/account";
 import { searchDirectory, usePreloadProfiles } from "@/nostr/directory";
-import { canInvite } from "@/nostr/marmot/engine";
+import { canInvite, marmotUsersAmong } from "@/nostr/marmot/engine";
 import { t } from "@/i18n";
 
 /** checking：調べている／yes：招待できる／no：鍵パッケージがない／unknown：調べられなかった */
@@ -48,6 +48,72 @@ function Picked({ pubkey, state, onRemove }: { pubkey: string; state: Invitable;
   );
 }
 
+/** フォローしている人のうち、Marmot を使っている人を調べた結果（null は調べている途中、"error" は調べられなかった） */
+type Found = string[] | null | "error";
+
+/** フォローの人のうち Marmot を使っている人（押すと足す）。だれを招待できるのかわからない、をなくす */
+function Suggestions({ found, hidden, picked, onAdd, onRetry }: { found: Found; hidden: Set<string>; picked: string[]; onAdd: (pubkey: string) => void; onRetry: () => void }) {
+  const list = Array.isArray(found) ? found.filter((p) => !hidden.has(p) && !picked.includes(p)).slice(0, MAX_SUGGESTIONS) : [];
+  return (
+    <View className="gap-[6px] rounded-[14px] bg-chip/60 px-[10px] py-[8px]" testID="marmot-suggestions">
+      <View className="flex-row items-center gap-[5px]">
+        <Icon name="users" size={12} tone="accent" />
+        <Txt tone="sub" className="text-[11.5px]">
+          {t("Marmot を使っているフォローの人")}
+        </Txt>
+      </View>
+      {found === null ? (
+        <Txt tone="sub" className="text-[12px]">
+          {t("探しています…")}
+        </Txt>
+      ) : found === "error" ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={t("もう一度探す")} onPress={onRetry} className="self-start">
+          <Txt tone="hot" className="text-[12px]">
+            {t("探せませんでした。押すともう一度探します")}
+          </Txt>
+        </Pressable>
+      ) : list.length === 0 ? (
+        <Txt tone="sub" className="text-[12px] leading-[18px]">
+          {found.length === 0
+            ? t("フォローしている人の中には見つかりませんでした。下の欄に npub・name@domain を入れると、ほかの人も招待できます")
+            : t("見つかった人は、もう選んであります")}
+        </Txt>
+      ) : (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} scrollsToTop={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 8 }}>
+          {list.map((p) => (
+            <SuggestChip key={p} pubkey={p} onPress={() => onAdd(p)} />
+          ))}
+        </ScrollView>
+      )}
+    </View>
+  );
+}
+
+function SuggestChip({ pubkey, onPress }: { pubkey: string; onPress: () => void }) {
+  const name = displayName(useProfileValue(pubkey), pubkey);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t("{name} を足す", { name })}
+      onPress={onPress}
+      className="w-[72px] items-center gap-[4px] py-[4px]"
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+    >
+      <View>
+        <Avatar pubkey={pubkey} size={46} />
+        <View className="absolute -bottom-[2px] -right-[2px] h-[20px] w-[20px] items-center justify-center rounded-full border-2 border-panel bg-accent">
+          <Icon name="plus" size={11} tone="panel" weight={3} />
+        </View>
+      </View>
+      <Txt className="text-center text-[11.5px]" numberOfLines={1} style={{ width: 68 }}>
+        {name}
+      </Txt>
+    </Pressable>
+  );
+}
+
+const MAX_SUGGESTIONS = 20;
+
 /**
  * 人を選ぶ欄。picked と、その人たちを招待できるか（states）を親が持つ。
  * exclude：候補に出さない人（自分・もう参加している人）
@@ -72,6 +138,21 @@ export function InvitePicker({
   usePreloadProfiles(follows);
   const profiles = useUserProfilesStore((s) => s.profiles);
   const [query, setQuery] = useState("");
+  // フォローの人のうち Marmot を使っている人（開いたときに 1 回。フォローの数が大きく変わったら探し直す）
+  const [found, setFound] = useState<Found>(null);
+  const [tries, setTries] = useState(0);
+  const followBucket = Math.ceil(follows.size / 50);
+  useEffect(() => {
+    let alive = true;
+    marmotUsersAmong([...follows])
+      .then((list) => alive && setFound(list))
+      .catch(() => alive && setFound("error"));
+    return () => {
+      alive = false;
+    };
+    // フォローの中身が 1 人変わるたびには探し直さない
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [followBucket, tries]);
   const hidden = useMemo(() => new Set([...exclude, ...(me ? [me] : [])]), [exclude, me]);
   const candidates = useMemo(
     () => (query.trim() ? searchDirectory(query, follows, 8) : []).filter((c) => !hidden.has(c.pubkey) && !picked.includes(c.pubkey)),
@@ -114,6 +195,10 @@ export function InvitePicker({
 
   return (
     <View className="gap-[8px]">
+      <Suggestions found={found} hidden={hidden} picked={picked} onAdd={add} onRetry={() => {
+          setFound(null);
+          setTries((n) => n + 1);
+        }} />
       {picked.map((p) => (
         <View key={p} className="gap-[4px]">
           <Picked pubkey={p} state={states[p] ?? "checking"} onRemove={() => onChange(picked.filter((x) => x !== p))} />

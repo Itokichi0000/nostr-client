@@ -17081,6 +17081,59 @@ test("今ひま・オンライン：DM の上の列に、フォローの人の�
   return page;
 });
 
+test("グループチャット（Marmot）を作る：フォローの人のうち Marmot を使っている人が並び、押して足せる。ひとりでも作れる。いちばん新しい鍵パッケージが壊れていても、使える鍵パッケージで招待して作れる。はじめていないときは、作る画面ではじめられる", async () => {
+  const me = user("e2e-mnew-me");
+  const friend = user("e2e-mnew-friend");
+  const other = user("e2e-mnew-other");
+  await publish(me, { kind: 0, content: JSON.stringify({ name: me.name }) });
+  await publish(friend, { kind: 0, content: JSON.stringify({ name: "まーもさん" }) });
+  await publish(other, { kind: 0, content: JSON.stringify({ name: "未対応さん" }) });
+  await publish(me, { kind: 3, tags: [["p", friend.pk], ["p", other.pk]] });
+  const peer = await marmotPeer(friend);
+  try {
+    await peer.publishKeyPackage();
+    // 壊れた鍵パッケージを、いちばん新しいものとして出す（全員を 1 度に入れて作るのは失敗し、1 人ずつの招待に切り替わる）
+    await publish(friend, {
+      kind: 30443,
+      created_at: now() + 5,
+      content: "dGhpcyBpcyBub3QgYSBrZXkgcGFja2FnZQ==",
+      tags: [["d", "f".repeat(64)], ["mls_protocol_version", "1.0"], ["encoding", "base64"]],
+    });
+    const page = await open(me);
+    // はじめていないときに作る画面を開くと、読み込み中のまま止まらず、その場ではじめられる
+    await goInApp(page, "/marmot/new");
+    await page.getByRole("button", { name: "グループチャットをはじめる" }).waitFor({ timeout: 15_000 });
+    await page.getByRole("button", { name: "グループチャットをはじめる" }).click();
+    await page.getByLabel("グループの名前").waitFor({ timeout: 30_000 });
+
+    // ひとりでも作れる
+    await page.getByLabel("グループの名前").fill("ひとりの部屋");
+    await page.getByRole("button", { name: "ひとりではじめる（あとで招待できます）" }).click();
+    await page.getByLabel("グループに書く").waitFor({ timeout: 30_000 });
+
+    // フォローの人のうち Marmot を使っている人だけが並ぶ。押すと足せる
+    await goInApp(page, "/marmot/new");
+    const chip = page.getByTestId("marmot-suggestions").getByRole("button", { name: "まーもさん を足す" });
+    await chip.waitFor({ timeout: 20_000 });
+    if ((await page.getByTestId("marmot-suggestions").getByRole("button", { name: "未対応さん を足す" }).count()) > 0) throw new Error("Marmot を使っていない人を、使っている人として並べた");
+    if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "marmot-new-suggest.png") });
+    await chip.click();
+    await until(() => visible(page, "招待できます"), "並んだ人を足しても、招待できると出ない", 20_000);
+    await page.getByLabel("グループの名前").fill("ふたりの部屋");
+    await page.getByRole("button", { name: "2 人ではじめる" }).click();
+    await page.getByLabel("グループに書く").waitFor({ timeout: 40_000 });
+    if (await visible(page, "人を招待できませんでした")) throw new Error("使える鍵パッケージがあるのに、招待できなかったと出た");
+    // 相手に招待が届いて参加でき、話せる
+    const theirs = await peer.join();
+    if (theirs.snapshot.groupData?.name !== "ふたりの部屋") throw new Error(`相手に見えるグループの名前が違う：${theirs.snapshot.groupData?.name}`);
+    await peer.say(theirs.idStr, "とどいたよ");
+    await until(() => visible(page, "とどいたよ"), "相手のひとことが、アプリに出ない", 20_000);
+    return page;
+  } finally {
+    peer.close();
+  }
+});
+
 // ↑ ここより上に足す（遊び機能の確認）
 
 async function main() {
