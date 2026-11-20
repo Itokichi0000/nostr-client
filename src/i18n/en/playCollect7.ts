@@ -1,6 +1,6 @@
-// 英語の辞書：遊び機能「集める・育てる・続ける」（collect7：実績バッジ・育つ焚き火・gm ストリーク・今日のお題・絵文字図鑑・
+// 英語の辞書：遊び機能「集める・育てる・続ける」（collect7：実績バッジ・今日のお題・絵文字図鑑・
 // 年間まとめ・フォローおみくじ・はじめましてボタン・穴に叫ぶ・下書き供養・相性チェック）。
-// 機能の名前と説明（lib/play/features.ts）・メニュー（lib/play/screens.ts）・実績と焚き火の段の名前（lib/play/collectMath.ts）・
+// 機能の名前と説明（lib/play/features.ts）・メニュー（lib/play/screens.ts）・実績の名前（lib/play/collectMath.ts）・
 // あいさつの文（components/note/play/hello.tsx）は t(変数) で引くので、ここに手で足している
 import type { Dict } from "../index";
 import { plural } from "../plural";
@@ -9,10 +9,6 @@ const en: Dict = {
   // ── 機能の名前と説明（features.ts）
   "実績バッジ": "Achievements",
   "この端末の記録から、はじめての投稿・10 日連続などの実績を解きます（端末の中だけ。公開しません）": "Unlock achievements like your first post or a 10-day streak from this device's records (on this device only; never published)",
-  "育つ焚き火": "Growing campfire",
-  "投稿・交流で大きくなり、放っておくと小さくなる焚き火を、マイページに出します（自分にだけ見えます）": "A campfire on your profile that grows when you post and interact, and shrinks when left alone (only you can see it)",
-  "gm ストリーク": "gm streak",
-  "連続投稿日数をマイページに出し、7・30・100 日の節目で祝います": "Shows your posting streak on your profile and celebrates 7, 30 and 100 days",
   "今日のお題": "Daily topic",
   "日付で決まるお題を 1 つ出します（だれが見ても同じ）。メニューの遊び場から開きます": "Shows one topic picked by the date (the same for everyone). Open it from the menu's Playground",
   "絵文字図鑑": "Emoji dex",
@@ -74,40 +70,18 @@ const en: Dict = {
   "Zap で合わせて 21,000 sats を受け取った": "Received 21,000 sats in zaps in total",
   "はじめて Zap を送った": "First zap sent",
 
-  // ── 焚き火の段（collectMath.ts の FIRE_LEVELS）
-  "消えかけ": "Almost out",
-  "しばらく火の番をしていません": "Nobody has tended the fire for a while",
   "くすぶり": "Smoldering",
-  "小さな火がついています": "A small flame is burning",
-  "ぱちぱち": "Crackling",
-  "火が育ってきました": "The fire is growing",
-  "めらめら": "Blazing",
-  "よく燃えています": "It's burning well",
-  "大焚き火": "Bonfire",
-  "丘の上まで煙がのぼっています": "Smoke is rising over the hill",
 
   // ── 画面・カード
   "「{name}」はオフになっています": (v) => `“${v.name}” is turned off`,
   "実績を解きました：{name}": (v) => `Achievement unlocked: ${v.name}`,
   "実績を {n} つ解きました": (v) => `Unlocked ${v.n} achievements`,
-  "{n} 日連続でのろしを上げました！": (v) => `${v.n} days in a row of signals!`,
   "{name}：解いた": (v) => `${v.name}: unlocked`,
   "{name}：まだ（{have} / {goal}）": (v) => `${v.name}: locked (${v.have} / ${v.goal})`,
   "解いた日：{when}": (v) => `Unlocked: ${v.when}`,
   "{done} / {all} 解いた": (v) => `${v.done} / ${v.all} unlocked`,
   "この端末の Noroshi で数えた記録から決まります。実績は端末の中だけにあり、ほかの人には見えません": "Based on the records counted by Noroshi on this device. Achievements stay on this device; nobody else can see them",
   "自分にだけ見えます": "Only you can see this",
-  "焚き火は「{name}」（{score} 点）": (v) => `Campfire: ${v.name} (${v.score} points)`,
-  "いちばん大きな焚き火です": "It's the biggest fire",
-  "あと {n} 点で次の段": (v) => `${v.n} more points to the next stage`,
-  "この 7 日の投稿・もらった反応・Zap で育ちます。放っておくと小さくなります": "Grows with your posts, reactions and zaps from the last 7 days. Left alone, it shrinks",
-  "いちばん長く：{n} 日": (v) => `Longest: ${plural(v.n, "day", "days")}`,
-  "連続投稿 {n} 日": (v) => `Posting streak: ${plural(v.n, "day", "days")}`,
-  "日連続": "day streak",
-  "今日はまだ投稿していません。今日のうちに投稿すると続きます": "You haven't posted today yet. Post today to keep it going",
-  "あと {n} 日で {m} 日の節目": (v) => `${plural(v.n, "more day", "more days")} to ${v.m} days`,
-  "100 日をこえました。すごい！": "Over 100 days. Amazing!",
-  "実績を見る": "See achievements",
   "焚き火を囲む仲間": "Campfire companions",
   "話が合いそう": "Likely to hit it off",
   "ご近所さん": "Neighbors",
