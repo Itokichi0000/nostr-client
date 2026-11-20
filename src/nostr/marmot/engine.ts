@@ -45,6 +45,8 @@ const MAX_GROUP_RELAYS = 4;
 const MAX_KEY_PACKAGE_RELAYS = 5;
 /** 相手の鍵パッケージを探しにいくリレーの数 */
 const MAX_LOOKUP_RELAYS = 8;
+/** Marmot を使っているかを一度に調べる、フォローの人の数 */
+const MAX_SUGGEST_AUTHORS = 500;
 /** 「いま届いた」とみなす新しさ（秒） */
 const FRESH_SEC = 90;
 /** 1 つのグループの人数の上限（招待するときに見る） */
@@ -469,23 +471,85 @@ function newGroupRelays(): string[] {
   return relaysFor("general").slice(0, MAX_GROUP_RELAYS);
 }
 
-/** グループを作り、選んだ人を招待する。招待（Welcome）が届かなかった人は、グループの undelivered に残る */
-export async function createMarmotGroup(name: string, description: string, members: string[]): Promise<string> {
+/**
+ * フォローしている人のうち、Marmot を使っている人（鍵パッケージを出している人）。新しく出した人から。
+ * 見つけた鍵パッケージは覚えておく（そのあと選んだときに、聞き直さずに「招待できます」と出せる）。
+ * 署名・中身の確かめは、招待するときに marmot-ts が行う（ここで見つけただけの人は、招待できないこともある）
+ */
+export async function marmotUsersAmong(pubkeys: string[]): Promise<string[]> {
+  const r = need();
+  const authors = [...new Set(pubkeys)].filter((p) => p !== r.owner && /^[0-9a-f]{64}$/.test(p)).slice(0, MAX_SUGGEST_AUTHORS);
+  if (authors.length === 0) return [];
+  const wanted = new Set(authors);
+  const relays = relaysFor("general").slice(0, MAX_LOOKUP_RELAYS);
+  // いくつもの人を一度に聞くので、見つかってすぐ返さず、全部のリレーの返事（か時間切れ）を待つ
+  const settled = await Promise.allSettled(relays.map((url) => r.client.network.request([url], { kinds: [KEY_PACKAGE_KIND], authors, limit: 500 } as never)));
+  if (!settled.some((x) => x.status === "fulfilled")) throw new Error(t("リレーに聞けませんでした。通信を確かめて、もう一度お試しください"));
+  const byAuthor = new Map<string, Map<string, NostrEvent>>();
+  for (const x of settled) {
+    if (x.status !== "fulfilled") continue;
+    for (const e of x.value) {
+      if (e.kind !== KEY_PACKAGE_KIND || !wanted.has(e.pubkey)) continue;
+      const list = byAuthor.get(e.pubkey) ?? new Map<string, NostrEvent>();
+      list.set(`${e.id}:${e.sig}`, e);
+      byAuthor.set(e.pubkey, list);
+    }
+  }
+  const newest: [string, number][] = [];
+  for (const [pubkey, list] of byAuthor) {
+    const events = [...list.values()].sort((a, b) => b.created_at - a.created_at).slice(0, 10);
+    if (keyPackageCache.size > 200) keyPackageCache.clear();
+    keyPackageCache.set(pubkey, { at: Date.now(), events });
+    newest.push([pubkey, events[0].created_at]);
+  }
+  return newest.sort((a, b) => b[1] - a[1]).map(([p]) => p);
+}
+
+/** グループを作るときの段階（画面に出す） */
+export type CreateStep = { kind: "checking" } | { kind: "creating" } | { kind: "inviting"; done: number; total: number };
+
+/** 作ったグループと、招待できなかった人（とわけ） */
+export type CreatedGroup = { id: string; notInvited: { pubkey: string; reason: string }[] };
+
+/**
+ * グループを作り、選んだ人を招待する。招待（Welcome）が届かなかった人は、グループの undelivered に残る。
+ * まず全員を 1 度に入れて作る（marmot-ts の founding。commit を出さずに済む）。だれかの鍵パッケージがこのグループに
+ * 合わない（古い・暗号の方式が違う・期限切れなど）と全体が失敗するので、そのときは自分だけで作ってから、
+ * 1 人ずつグループに合う鍵パッケージで招待する。招待できなかった人は notInvited で返す（グループは作れている）
+ */
+export async function createMarmotGroup(name: string, description: string, members: string[], onStep?: (step: CreateStep) => void): Promise<CreatedGroup> {
   const r = need();
   const relays = newGroupRelays();
   if (relays.length === 0) throw new Error(t("グループに使うリレーがありません。設定でリレーを確かめてください"));
   const invitees = [...new Set(members)].filter((p) => p !== r.owner);
   if (invitees.length + 1 > MAX_MARMOT_MEMBERS) throw new Error(t("1 つのグループは {n} 人までです", { n: MAX_MARMOT_MEMBERS }));
+  onStep?.({ kind: "checking" });
   const packages = await Promise.all(invitees.map(async (p) => (await keyPackagesOf(r, p))[0]));
   const missing = invitees.filter((_, i) => !packages[i]);
   if (missing.length > 0) throw new NoKeyPackageError(missing);
-  for (const p of invitees) keyPackageCache.delete(p);
-  const group = await r.client.groups.create(name.trim(), {
-    description: description.trim(),
-    relays,
-    ...(packages.length > 0 ? { invitees: packages as NostrEvent[] } : {}),
-  });
-  return group.idStr;
+  onStep?.({ kind: "creating" });
+  if (invitees.length > 0) {
+    try {
+      const group = await r.client.groups.create(name.trim(), { description: description.trim(), relays, invitees: packages as NostrEvent[] });
+      for (const p of invitees) keyPackageCache.delete(p);
+      return { id: group.idStr, notInvited: [] };
+    } catch (e) {
+      // 合わない鍵パッケージがあった。下で 1 人ずつ招待し直す
+      console.warn("[marmot] 全員を入れて作れませんでした。1 人ずつ招待します", e instanceof Error ? e.message : e);
+    }
+  }
+  const group = await r.client.groups.create(name.trim(), { description: description.trim(), relays });
+  const id = group.idStr;
+  const notInvited: CreatedGroup["notInvited"] = [];
+  for (let i = 0; i < invitees.length; i++) {
+    onStep?.({ kind: "inviting", done: i, total: invitees.length });
+    try {
+      await inviteToMarmotGroup(id, invitees[i]);
+    } catch (e) {
+      notInvited.push({ pubkey: invitees[i], reason: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  return { id, notInvited };
 }
 
 /** いまのグループに人を招待する */
@@ -497,7 +561,14 @@ export async function inviteToMarmotGroup(groupId: string, pubkey: string): Prom
   const packages = await keyPackagesOf(r, pubkey);
   if (packages.length === 0) throw new NoKeyPackageError([pubkey]);
   // このグループに足せるもの（暗号スイート・対応している機能が合うもの）のうち、いちばん新しいもの
-  const usable = packages.find((e) => group.evaluateKeyPackage(e).eligible);
+  // 読めない形のもの（壊れた・ほかのアプリの古い形）は、確かめる途中で投げることがあるので、合わないものとして飛ばす
+  const usable = packages.find((e) => {
+    try {
+      return group.evaluateKeyPackage(e).eligible;
+    } catch {
+      return false;
+    }
+  });
   if (!usable) throw new Error(t("この人のアプリは、このグループの決まりに対応していません"));
   // 招待に使った鍵パッケージは、次に使い回さない（相手が取り替える）
   keyPackageCache.delete(pubkey);

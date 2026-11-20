@@ -4,9 +4,11 @@
 import { NDKEvent, NDKKind, NDKSubscriptionCacheUsage, type NDKSubscription } from "@nostr-dev-kit/ndk";
 import { create } from "zustand";
 
+import { useMinuteNow } from "@/lib/clock";
 import { cleanName } from "@/lib/format";
 import { isHttpUrl } from "@/lib/openUrl";
 import { ndk } from "./ndk";
+import { CHAT_D, chatUntil, MAX_CHAT_TEXT, newerPresence, ONLINE_D, ONLINE_TTL_SEC, presenceAlive, presenceFaces, readPresence, type ChatDuration, type Presence, type PresenceFace } from "./presenceMath";
 import { signAndPublishReplaceable } from "./signers";
 
 export const STATUS_KIND = 30315 as NDKKind;
@@ -31,8 +33,19 @@ export const STATUS_PRESETS: { text: string; hours: number }[] = [
   { text: "😴 おやすみ", hours: 8 }, // i18n-ignore（出すところ・上げるところで t() で訳す）
 ];
 
-type StatusState = { byPubkey: Record<string, Status>; musicByPubkey: Record<string, Music> };
-export const useStatusStore = create<StatusState>()(() => ({ byPubkey: {}, musicByPubkey: {} }));
+type StatusState = {
+  byPubkey: Record<string, Status>;
+  musicByPubkey: Record<string, Music>;
+  /** 今ひま（d = noroshi-chat。presenceMath.ts） */
+  chatByPubkey: Record<string, Presence>;
+  /** オンライン（d = noroshi-online。presenceMath.ts） */
+  onlineByPubkey: Record<string, Presence>;
+};
+const EMPTY: StatusState = { byPubkey: {}, musicByPubkey: {}, chatByPubkey: {}, onlineByPubkey: {} };
+export const useStatusStore = create<StatusState>()(() => ({ ...EMPTY }));
+
+/** 聞く d タグ（合図・曲・今ひま・オンライン） */
+const STATUS_DS = ["general", "music", CHAT_D, ONLINE_D];
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
@@ -51,7 +64,21 @@ function toMusic(e: NDKEvent): Music | null {
   return { pubkey: e.pubkey, text: cleanName(e.content).trim().slice(0, MAX_MUSIC_TEXT), at: e.created_at ?? 0, expires, url };
 }
 
+/** 今ひま・オンラインを置き場に入れる（新しいものだけ）。入れたら true */
+function putPresence(e: NDKEvent): boolean {
+  const d = e.tagValue("d");
+  if (d !== CHAT_D && d !== ONLINE_D) return false;
+  const raw = readPresence({ pubkey: e.pubkey, content: e.content, created_at: e.created_at, tags: e.tags }, d, nowSec());
+  if (!raw) return true;
+  // 他人が書いたひとことなので、見えない文字・向きを変える記号を取る
+  const p: Presence = { ...raw, text: d === CHAT_D ? cleanName(raw.text).trim().slice(0, MAX_CHAT_TEXT) : raw.text };
+  const field = d === CHAT_D ? "chatByPubkey" : "onlineByPubkey";
+  useStatusStore.setState((st) => (newerPresence(st[field][p.pubkey], p) ? { [field]: { ...st[field], [p.pubkey]: p } } : st));
+  return true;
+}
+
 function put(e: NDKEvent) {
+  if (putPresence(e)) return;
   const m = toMusic(e);
   if (m) {
     useStatusStore.setState((st) => {
@@ -107,7 +134,7 @@ export function watchStatuses(pubkeys: string[]) {
   if (pubkeys.length === 0) return;
   sub = ndk.subscribe(
     // 合図は数時間で消えるものなので、2 日より前のものは聞かない
-    { kinds: [STATUS_KIND], authors: pubkeys, "#d": ["general", "music"], since: nowSec() - 2 * 86400 },
+    { kinds: [STATUS_KIND], authors: pubkeys, "#d": STATUS_DS, since: nowSec() - 2 * 86400 },
     // 人の名前の下に出す言葉なので、署名を確かめる（数は少ない）
     { closeOnEose: false, cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, onEvent: put },
   );
@@ -117,13 +144,13 @@ export function stopStatuses() {
   sub?.stop();
   sub = null;
   watching = "";
-  useStatusStore.setState({ byPubkey: {}, musicByPubkey: {} });
+  useStatusStore.setState({ ...EMPTY });
 }
 
 /** 一人分だけ取りに行く（フォローしていない人のプロフィールを開いたとき） */
 export function fetchStatus(pubkey: string) {
   ndk
-    .fetchEvents({ kinds: [STATUS_KIND], authors: [pubkey], "#d": ["general", "music"] }, { cacheUsage: NDKSubscriptionCacheUsage.PARALLEL })
+    .fetchEvents({ kinds: [STATUS_KIND], authors: [pubkey], "#d": STATUS_DS }, { cacheUsage: NDKSubscriptionCacheUsage.PARALLEL })
     .then((events) => {
       for (const e of events) put(e);
     })
@@ -157,3 +184,62 @@ export async function setMusic(me: string, text: string, url?: string) {
   put(event);
 }
 
+
+// ── 今ひま・オンライン（presenceMath.ts。DM の上の列 components/dm/PresenceBar.tsx）
+
+/** その人のいまの今ひま（なければ null） */
+export function useChat(pubkey: string | undefined): Presence | null {
+  const p = useStatusStore((st) => (pubkey ? st.chatByPubkey[pubkey] : undefined));
+  // 分ごとの時計（期限が来たら、遅くとも 1 分で出さなくなる）
+  const now = useMinuteNow();
+  return presenceAlive(p, now) ? p : null;
+}
+
+/** その人がいまオンラインか */
+export function useOnline(pubkey: string | undefined): boolean {
+  const p = useStatusStore((st) => (pubkey ? st.onlineByPubkey[pubkey] : undefined));
+  // 分ごとの時計（期限が来たら、遅くとも 1 分で出さなくなる）
+  const now = useMinuteNow();
+  return presenceAlive(p, now);
+}
+
+/** DM の上に並べる人（今ひま → オンライン）。allowed：並べてよい人（フォロー・ミュートでない・自分でない） */
+export function usePresenceFaces(allowed: (pubkey: string) => boolean): PresenceFace[] {
+  const chat = useStatusStore((st) => st.chatByPubkey);
+  const online = useStatusStore((st) => st.onlineByPubkey);
+  const minute = useMinuteNow();
+  return presenceFaces(chat, online, allowed, minute);
+}
+
+/** 今ひまを出す。text：ひとこと（空なら「話しかけて OK」）。choice の長さで消える */
+export async function setChat(me: string, text: string, choice: ChatDuration) {
+  const body = text.trim().slice(0, MAX_CHAT_TEXT);
+  const tags = [
+    ["d", CHAT_D],
+    ["expiration", String(chatUntil(choice, new Date()))],
+  ];
+  await publishPresence(me, "chatByPubkey", body, tags);
+}
+
+/** 今ひまを下ろす */
+export async function clearChat(me: string) {
+  await publishPresence(me, "chatByPubkey", "", [["d", CHAT_D]]);
+}
+
+/** オンラインを出す（on）・下ろす。出すのは presence 見張り（Services）だけ */
+export async function setOnline(me: string, on: boolean) {
+  const tags = on
+    ? [
+        ["d", ONLINE_D],
+        ["expiration", String(nowSec() + ONLINE_TTL_SEC)],
+      ]
+    : [["d", ONLINE_D]];
+  await publishPresence(me, "onlineByPubkey", on ? "online" : "", tags);
+}
+
+async function publishPresence(me: string, field: "chatByPubkey" | "onlineByPubkey", content: string, tags: string[][]) {
+  const event = new NDKEvent(ndk, { kind: STATUS_KIND, content, tags, pubkey: me });
+  const prev = useStatusStore.getState()[field][me];
+  await signAndPublishReplaceable(event, (prev?.at ?? 0) + 1);
+  put(event);
+}

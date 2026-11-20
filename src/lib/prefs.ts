@@ -146,6 +146,9 @@ type Prefs = {
   /** DM の入力中…：送る・見る（1 対 1。nostr/dm/receipts.ts） */
   typingIndicator: boolean;
   setTypingIndicator: (on: boolean) => void;
+  /** オンラインを出す（開いているあいだ 5 分ごとに NIP-38 の noroshi-online を出し直す。はじめはオフ。nostr/presence.ts） */
+  showOnline: boolean;
+  setShowOnline: (on: boolean) => void;
   /** けむりが消えるまでの時間（前回選んだもの） */
   storyHours: number;
   setStoryHours: (h: number) => void;
@@ -306,6 +309,9 @@ export const usePrefs = create<Prefs>()(
       setReadReceipts: (readReceipts) => set({ readReceipts }),
       typingIndicator: true,
       setTypingIndicator: (typingIndicator) => set({ typingIndicator }),
+      // オンラインを出すのは、オンにした人だけ（だれでも読める公開のイベントなので。10-108 章）
+      showOnline: false,
+      setShowOnline: (showOnline) => set({ showOnline }),
       storyHours: 24,
       setStoryHours: (storyHours) => set({ storyHours }),
       profileLayout: "owner",
@@ -431,6 +437,7 @@ export const usePrefs = create<Prefs>()(
         if (p.mascot !== undefined && typeof p.mascot !== "boolean") delete p.mascot;
         if (p.readReceipts !== undefined && typeof p.readReceipts !== "boolean") delete p.readReceipts;
         if (p.typingIndicator !== undefined && typeof p.typingIndicator !== "boolean") delete p.typingIndicator;
+        if (p.showOnline !== undefined && typeof p.showOnline !== "boolean") delete p.showOnline;
         // 2026-11-16 にやめた設定（広場の服・ちゃぶ台・季節の行事・お賽銭）は読み捨てる
         for (const k of ["plazaOutfit", "chabudai", "seasonalShows", "saisenZap"]) delete (p as Record<string, unknown>)[k];
         if (p.muteUntil !== undefined) {

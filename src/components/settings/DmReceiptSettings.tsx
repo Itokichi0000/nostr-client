@@ -21,3 +21,19 @@ export function DmReceiptSettings() {
     </Card>
   );
 }
+
+/** 設定 →「DM」：オンラインを出す（nostr/presence.ts）。はじめはオフ。秘密鍵をこの端末に保存したログインのときだけ */
+export function PresenceSettings() {
+  const on = usePrefs((s) => s.showOnline);
+  const setOn = usePrefs((s) => s.setShowOnline);
+  return (
+    <Card
+      title={t("オンライン・今ひま")}
+      footer={t(
+        "オンにすると、アプリを開いているあいだ、あなたをフォローしている人の DM の上にあなたの顔が緑の点つきで並びます。閉じると 10 分ほどで消えます。だれでも読める公開の合図です。出すのは秘密鍵をこの端末に保存したログインのときだけです（署名アプリ・ブラウザ拡張では 5 分ごとに確認が出るため）。「今ひま」は DM の上の列の自分の顔から出せます。",
+      )}
+    >
+      <SwitchRow label={t("オンラインを出す")} hint={t("アプリを開いているあいだ、緑の点で知らせます")} value={on} onChange={setOn} />
+    </Card>
+  );
+}

@@ -11,6 +11,8 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { LogBox, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
+import { WindowInsetsProvider } from "@/hooks/useWindowInsets";
+
 import { DesktopIntegration } from "@/components/DesktopIntegration";
 import { FxLayer } from "@/components/fx/FxLayer";
 import { BootSound } from "@/components/scene2/BootSound";
@@ -212,13 +214,15 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
-      <ThemeProvider>
-        <NostrSession />
-        <Services />
-        {desktop() ? <DesktopIntegration /> : null}
-        <AppUpdates />
-        <Shell key={lang} />
-      </ThemeProvider>
+      <WindowInsetsProvider>
+        <ThemeProvider>
+          <NostrSession />
+          <Services />
+          {desktop() ? <DesktopIntegration /> : null}
+          <AppUpdates />
+          <Shell key={lang} />
+        </ThemeProvider>
+      </WindowInsetsProvider>
     </SafeAreaProvider>
   );
 }

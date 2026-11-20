@@ -111,7 +111,7 @@ export function Ringed({
 }
 
 /** アイコンの上の小さな吹き出し（空の合図）。text がなければ薄い「合図」 */
-function Bubble({ text, placeholder }: { text: string; placeholder?: boolean }) {
+export function Bubble({ text, placeholder }: { text: string; placeholder?: boolean }) {
   return (
     <View
       pointerEvents="none"

@@ -4,8 +4,8 @@ import type { NDKUserProfile } from "@nostr-dev-kit/ndk";
 import { useFollows, useUserProfilesStore } from "@nostr-dev-kit/react";
 import { useMemo, useState } from "react";
 import { FlatList, Modal, Pressable, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useWindowInsets } from "@/hooks/useWindowInsets";
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
@@ -66,7 +66,7 @@ export function PeoplePicker({
   doneLabel?: (n: number) => string;
 }) {
   useOverlayOpen(visible);
-  const insets = useSafeAreaInsets();
+  const insets = useWindowInsets();
   const keyboard = useKeyboardInset();
   const follows = useFollows();
   const [picked, setPicked] = useState<string[]>(initial);

@@ -683,6 +683,25 @@ const dm: Dict = {
   "使っているアカウントが切り替わりました": "The account in use changed",
   "署名の返事がありませんでした。署名アプリ（Clave など）が開いているか確かめてください（{reason}）": "No reply from your signer. Check that your signer app (Clave, etc.) is open ({reason})",
   "署名を断られました。署名アプリで、この種類（kind 450・30443）の署名を許してください（{reason}）": "Your signer refused. Allow signing these kinds (450 and 30443) in your signer app ({reason})",
+  // ── グループチャット（Marmot）を作る画面（2026-11-20）
+  "招待する人を確かめています…": "Checking who you're inviting…",
+  "グループを作っています…": "Creating the group…",
+  "招待を送っています（{done}/{total}）…": "Sending invites ({done}/{total})…",
+  "招待できるか確かめています…": "Checking whether they can be invited…",
+  "ひとりではじめる（あとで招待できます）": "Start on your own (invite people later)",
+  "グループは作れましたが、{n} 人を招待できませんでした（グループの設定から招待し直せます）": (v) =>
+    `The group was created, but ${plural(v.n, "person", "people")} couldn't be invited (you can invite them again from the group settings)`,
+  "グループチャットをはじめると作れます": "Start group chats to create one",
+  "はじめると、ほかの人から招待を受け取れるようになり、グループも作れます": "Once you start, others can invite you and you can create groups",
+  "はじめています…": "Starting…",
+  "署名アプリ・ブラウザ拡張の確認が出たら許してください（招待を送るのに要ります）": "If your signer app or browser extension asks, allow it (it's needed to send the invites)",
+  "Marmot を使っているフォローの人": "People you follow who use Marmot",
+  "探しています…": "Looking…",
+  "もう一度探す": "Look again",
+  "探せませんでした。押すともう一度探します": "Couldn't look them up. Tap to try again",
+  "フォローしている人の中には見つかりませんでした。下の欄に npub・name@domain を入れると、ほかの人も招待できます":
+    "None of the people you follow use it yet. Enter an npub or name@domain below to invite someone else",
+  "見つかった人は、もう選んであります": "Everyone found is already selected",
 };
 
 export default dm;

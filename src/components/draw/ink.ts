@@ -128,3 +128,16 @@ export function inkLayers(strokes: readonly Stroke[]): InkNode[] {
 export function pngMedia(uri: string, size: { width: number; height: number }, extra: Partial<PickedMedia> = {}): PickedMedia {
   return { uri, mime: "image/png", width: size.width, height: size.height, ...extra };
 }
+
+/** 紙の中の点 (px, py) から紙の外の点 (x, y) へ向かう線が、紙の縁を横切るところ */
+export function edgePoint(px: number, py: number, x: number, y: number, w: number, h: number): [number, number] {
+  let k = 1;
+  const dx = x - px;
+  const dy = y - py;
+  if (x < 0 && dx !== 0) k = Math.min(k, -px / dx);
+  if (x > w && dx !== 0) k = Math.min(k, (w - px) / dx);
+  if (y < 0 && dy !== 0) k = Math.min(k, -py / dy);
+  if (y > h && dy !== 0) k = Math.min(k, (h - py) / dy);
+  k = Math.max(0, k);
+  return [Math.min(w, Math.max(0, px + dx * k)), Math.min(h, Math.max(0, py + dy * k))];
+}

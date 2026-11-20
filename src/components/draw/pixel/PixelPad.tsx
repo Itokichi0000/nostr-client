@@ -5,9 +5,9 @@
 // 描きかけは端末に残し、誤って閉じても次に開くと続きから描ける（pixelDraft.ts）
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Modal, PanResponder, Platform, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path, Rect } from "react-native-svg";
 
+import { useWindowInsets } from "@/hooks/useWindowInsets";
 import { Button } from "@/components/Button";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { Txt } from "@/components/Txt";
@@ -175,7 +175,7 @@ export function PixelPad({ visible, onClose, onDone, owner = null }: Props) {
 
 function Pad({ onClose, onDone, owner }: Required<Omit<Props, "visible">>) {
   const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = useWindowInsets();
   const { width, height } = useWindowDimensions();
   // 開いているあいだ、Esc で下の画面まで戻らないように
   useOverlayOpen(true);

@@ -14,15 +14,19 @@ import { t } from "@/i18n";
 import { feedback } from "@/lib/feedback";
 import { usePlay } from "@/lib/play/flags";
 import { useAccount, useCanSign } from "@/nostr/account";
-import { setStatus, useStatus } from "@/nostr/status";
+import type { ChatDuration } from "@/nostr/presenceMath";
+import { setChat, setStatus, useStatus } from "@/nostr/status";
 import { useTheme } from "@/theme/ThemeProvider";
 
-/** 狼煙のプリセット（言葉は上げるときに t() で、選んだ人の言葉にする） */
-export const BEACON_PRESETS: { text: string; hours: number }[] = [
-  { text: "🔥 今ひま", hours: 1 }, // i18n-ignore
+/**
+ * 狼煙のプリセット（言葉は上げるときに t() で、選んだ人の言葉にする）。
+ * chat：話しかけてほしい合図は、DM の上の列の「今ひま」（d = noroshi-chat。10-108 章）も同じ長さで出す
+ */
+export const BEACON_PRESETS: { text: string; hours: number; chat?: ChatDuration }[] = [
+  { text: "🔥 今ひま", hours: 1, chat: "1h" }, // i18n-ignore
   { text: "👋 いるよ", hours: 2 }, // i18n-ignore
-  { text: "💬 話そう", hours: 1 }, // i18n-ignore
-  { text: "🎲 だれか遊ぼう", hours: 3 }, // i18n-ignore
+  { text: "💬 話そう", hours: 1, chat: "1h" }, // i18n-ignore
+  { text: "🎲 だれか遊ぼう", hours: 3, chat: "3h" }, // i18n-ignore
 ];
 
 const hoursLabel = (h: number) => t("{n} 時間で消えます", { n: h });
@@ -44,9 +48,16 @@ function Button({ me }: { me: string }) {
       playFx({ kind: "smoke", at: Number.isFinite(x) ? { x: x + w / 2, y: y + h / 2 } : undefined, strength: 2, sound: "puff" });
     });
 
-  const raise = (text: string, hours: number) => {
+  const raise = (text: string, hours: number, chat?: ChatDuration) => {
     feedback.pop();
-    runAction(() => setStatus(me, text, hours), t("狼煙を上げました：{text}", { text }), smoke);
+    runAction(
+      async () => {
+        await setStatus(me, text, hours);
+        if (chat) await setChat(me, text, chat);
+      },
+      t("狼煙を上げました：{text}", { text }),
+      smoke,
+    );
   };
 
   const open = () => {
@@ -58,7 +69,7 @@ function Button({ me }: { me: string }) {
     openSheet({
       title: mine ? t("いまの合図：{text}", { text: mine.text }) : t("狼煙を上げる"),
       items: [
-        ...BEACON_PRESETS.map((p) => ({ label: t(p.text), icon: "flame" as const, hint: hoursLabel(p.hours), onPress: () => raise(t(p.text), p.hours) })),
+        ...BEACON_PRESETS.map((p) => ({ label: t(p.text), icon: "flame" as const, hint: hoursLabel(p.hours), onPress: () => raise(t(p.text), p.hours, p.chat) })),
         ...(mine ? [{ label: t("合図を下ろす"), icon: "close" as const, tone: "hot" as const, onPress: () => runAction(() => setStatus(me, ""), t("合図を下ろしました")) }] : []),
       ],
     });

@@ -15359,10 +15359,15 @@ test("投稿・狼煙ボタン（初期オン）：ホームの見出しのボ�
   await page.getByText("🔥 今ひま", { exact: true }).filter({ visible: true }).first().click();
   let ev;
   await until(async () => {
-    [ev] = await query({ kinds: [30315], authors: [me.pk] });
+    [ev] = await query({ kinds: [30315], authors: [me.pk], "#d": ["general"] });
     return !!ev;
   }, "合図がリレーに届かない", 15_000);
-  if (ev.content !== "🔥 今ひま" || ev.tags.find((t) => t[0] === "d")?.[1] !== "general") throw new Error(`合図の中身が違う（${JSON.stringify(ev)}）`);
+  if (ev.content !== "🔥 今ひま") throw new Error(`合図の中身が違う（${JSON.stringify(ev)}）`);
+  // 「今ひま」は DM の上の列の今ひま（d = noroshi-chat）も同じ 1 時間で出す
+  let chat;
+  await until(async () => !!(chat = (await query({ kinds: [30315], authors: [me.pk], "#d": ["noroshi-chat"] }))[0]), "狼煙の今ひまが、DM の上の列の今ひまにならない", 15_000);
+  const chatExp = Number(chat.tags.find((t) => t[0] === "expiration")?.[1]);
+  if (!(Math.abs(chatExp - (chat.created_at + 3600)) <= 5)) throw new Error(`今ひまの期限が 1 時間でない（${chatExp - chat.created_at} 秒）`);
   const exp = Number(ev.tags.find((t) => t[0] === "expiration")?.[1]);
   if (!(Math.abs(exp - (ev.created_at + 3600)) <= 5)) throw new Error(`合図の期限が 1 時間でない（${exp - ev.created_at} 秒）`);
   await until(async () => await page.evaluate(() => window.__noroshiFx.includes("smoke")), "合図を上げても、煙が上がらない", 8000);
@@ -16998,6 +17003,174 @@ test("おすすめ（英語・小さな iPhone の幅）：タブは For you、�
   const wide = await page.evaluate(() => document.documentElement.scrollWidth);
   if (wide > 375) throw new Error(`375 の幅で横にはみ出している（${wide}）`);
   if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "foryou-en-375.png") });
+  return page;
+});
+
+test("今ひま・オンライン：DM の上の列に、フォローの人の今ひま（ひとこと）とオンライン（緑の点）が並び、押すと DM が開く。自分の今ひまを出す・下ろす。オンラインは設定でオンにしたときだけ出す（期限切れ・期限なし・フォロー外・ミュートは出さない）", async () => {
+  const me = user("e2e-presence-me");
+  const chatty = user("e2e-presence-chatty");
+  const online = user("e2e-presence-online");
+  const stale = user("e2e-presence-stale");
+  const forever = user("e2e-presence-forever");
+  const stranger = user("e2e-presence-stranger");
+  const muted = user("e2e-presence-muted");
+  for (const u of [me, chatty, online, stale, forever, stranger, muted]) await profile(u);
+  await contacts(me, [chatty, online, stale, forever, muted]);
+  await publish(me, { kind: 10000, content: "", tags: [["p", muted.pk]] });
+  const chatTags = (exp) => [["d", "noroshi-chat"], ["expiration", String(exp)]];
+  await publish(chatty, { kind: 30315, content: "だれか雑談しよ", tags: chatTags(now() + 1800) });
+  await publish(online, { kind: 30315, content: "online", tags: [["d", "noroshi-online"], ["expiration", String(now() + 500)]] });
+  await publish(stale, { kind: 30315, content: "きのうのひま", created_at: now() - 7200, tags: chatTags(now() - 3600) });
+  // 期限のない今ひま（ずっと「いる」に見せかける）は読まない
+  await publish(forever, { kind: 30315, content: "ずっとひま", tags: [["d", "noroshi-chat"]] });
+  await publish(stranger, { kind: 30315, content: "知らない人のひま", tags: chatTags(now() + 1800) });
+  await publish(muted, { kind: 30315, content: "ミュートした人のひま", tags: chatTags(now() + 1800) });
+
+  const page = await openFresh();
+  await loginWithNsec(page, me);
+  await goInApp(page, "/dm");
+  const bar = page.getByTestId("presence-bar").filter({ visible: true }).first();
+  await until(async () => (await bar.count()) > 0, "DM の上に今ひま・オンラインの列が出ない", 15_000);
+  const chatFace = page.getByLabel(/^e2e-presence-chatty は今ひま：だれか雑談しよ/).first();
+  await until(async () => (await chatFace.count()) > 0, "今ひまの人が列に出ない", 15_000);
+  await until(async () => (await page.getByLabel(/^e2e-presence-online はオンライン/).count()) > 0, "オンラインの人が列に出ない", 15_000);
+  // 今ひまの人が先、オンラインだけの人があと
+  const order = await page.getByTestId(/^presence-(chat|online)$/).evaluateAll((els) => els.filter((e) => e.offsetParent).map((e) => e.getAttribute("data-testid")));
+  if (order[0] !== "presence-chat") throw new Error(`今ひまの人が先頭にいない（${order.join(",")}）`);
+  await sleep(1500);
+  for (const text of ["きのうのひま", "ずっとひま", "知らない人のひま", "ミュートした人のひま"]) {
+    if (await visible(page, text)) throw new Error(`出してはいけない今ひまが出ている：${text}`);
+  }
+  // 押すと DM が開く
+  await chatFace.click();
+  await until(() => page.url().includes(`/dm/${chatty.pk}`), "今ひまの人を押しても DM が開かない", 15_000);
+
+  // 自分の今ひまを出す（長さは 30 分）
+  await goInApp(page, "/dm");
+  await page.getByTestId("presence-me").filter({ visible: true }).first().click();
+  await page.getByRole("radio", { name: "今ひまの長さ：30 分" }).click();
+  await page.getByLabel("今ひまのひとこと").fill("通話できます");
+  await page.getByRole("button", { name: "この内容で今ひまを出す", exact: true }).click();
+  let ev;
+  await until(async () => (ev = (await query({ kinds: [30315], authors: [me.pk], "#d": ["noroshi-chat"] }))[0])?.content === "通話できます", "今ひまがリレーに届かない", 15_000);
+  const exp = Number(ev.tags.find((x) => x[0] === "expiration")?.[1]);
+  if (!(exp > now() + 1700 && exp <= now() + 1805)) throw new Error(`今ひまの期限が 30 分でない（あと ${exp - now()} 秒）`);
+  // ふつうの合図（general）は書き換えない
+  if ((await query({ kinds: [30315], authors: [me.pk], "#d": ["general"] })).length > 0) throw new Error("今ひまを出したら、ふつうの合図まで書いた");
+  await until(async () => (await page.getByLabel(/^今ひまを出しています：通話できます/).count()) > 0, "自分の顔が今ひまの形にならない", 15_000);
+  // 下ろす
+  await page.getByTestId("presence-me").filter({ visible: true }).first().click();
+  await page.getByText("今ひまを下ろす", { exact: true }).click();
+  await until(async () => (await query({ kinds: [30315], authors: [me.pk], "#d": ["noroshi-chat"] }))[0]?.content === "", "今ひまを下ろせない", 15_000);
+
+  // オンラインは、はじめは出さない
+  await sleep(1500);
+  if ((await query({ kinds: [30315], authors: [me.pk], "#d": ["noroshi-online"] })).length > 0) throw new Error("設定がオフなのにオンラインを出している");
+  // 設定でオンにすると、10 分で消えるオンラインを出す
+  await page.getByTestId("presence-me").filter({ visible: true }).first().click();
+  await page.getByText("オンラインを出す", { exact: true }).click();
+  let on;
+  await until(async () => (on = (await query({ kinds: [30315], authors: [me.pk], "#d": ["noroshi-online"] }))[0])?.content === "online", "オンラインにしてもリレーに届かない", 15_000);
+  const onExp = Number(on.tags.find((x) => x[0] === "expiration")?.[1]);
+  if (!(onExp > now() + 500 && onExp <= now() + 605)) throw new Error(`オンラインの期限が 10 分でない（あと ${onExp - now()} 秒）`);
+  // オフにすると下ろす
+  await page.getByTestId("presence-me").filter({ visible: true }).first().click();
+  await page.getByText("オンラインを出すのをやめる", { exact: true }).click();
+  await until(async () => (await query({ kinds: [30315], authors: [me.pk], "#d": ["noroshi-online"] }))[0]?.content === "", "オンラインを下ろせない", 15_000);
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "presence-dm.png") });
+  return page;
+});
+
+test("グループチャット（Marmot）を作る：フォローの人のうち Marmot を使っている人が並び、押して足せる。ひとりでも作れる。いちばん新しい鍵パッケージが壊れていても、使える鍵パッケージで招待して作れる。はじめていないときは、作る画面ではじめられる", async () => {
+  const me = user("e2e-mnew-me");
+  const friend = user("e2e-mnew-friend");
+  const other = user("e2e-mnew-other");
+  await publish(me, { kind: 0, content: JSON.stringify({ name: me.name }) });
+  await publish(friend, { kind: 0, content: JSON.stringify({ name: "まーもさん" }) });
+  await publish(other, { kind: 0, content: JSON.stringify({ name: "未対応さん" }) });
+  await publish(me, { kind: 3, tags: [["p", friend.pk], ["p", other.pk]] });
+  const peer = await marmotPeer(friend);
+  try {
+    await peer.publishKeyPackage();
+    // 壊れた鍵パッケージを、いちばん新しいものとして出す（全員を 1 度に入れて作るのは失敗し、1 人ずつの招待に切り替わる）
+    await publish(friend, {
+      kind: 30443,
+      created_at: now() + 5,
+      content: "dGhpcyBpcyBub3QgYSBrZXkgcGFja2FnZQ==",
+      tags: [["d", "f".repeat(64)], ["mls_protocol_version", "1.0"], ["encoding", "base64"]],
+    });
+    const page = await open(me);
+    // はじめていないときに作る画面を開くと、読み込み中のまま止まらず、その場ではじめられる
+    await goInApp(page, "/marmot/new");
+    await page.getByRole("button", { name: "グループチャットをはじめる" }).waitFor({ timeout: 15_000 });
+    await page.getByRole("button", { name: "グループチャットをはじめる" }).click();
+    await page.getByLabel("グループの名前").waitFor({ timeout: 30_000 });
+
+    // ひとりでも作れる
+    await page.getByLabel("グループの名前").fill("ひとりの部屋");
+    await page.getByRole("button", { name: "ひとりではじめる（あとで招待できます）" }).click();
+    await page.getByLabel("グループに書く").waitFor({ timeout: 30_000 });
+
+    // フォローの人のうち Marmot を使っている人だけが並ぶ。押すと足せる
+    await goInApp(page, "/marmot/new");
+    const chip = page.getByTestId("marmot-suggestions").getByRole("button", { name: "まーもさん を足す" });
+    await chip.waitFor({ timeout: 20_000 });
+    if ((await page.getByTestId("marmot-suggestions").getByRole("button", { name: "未対応さん を足す" }).count()) > 0) throw new Error("Marmot を使っていない人を、使っている人として並べた");
+    if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "marmot-new-suggest.png") });
+    await chip.click();
+    await until(() => visible(page, "招待できます"), "並んだ人を足しても、招待できると出ない", 20_000);
+    await page.getByLabel("グループの名前").fill("ふたりの部屋");
+    await page.getByRole("button", { name: "2 人ではじめる" }).click();
+    await page.getByLabel("グループに書く").waitFor({ timeout: 40_000 });
+    if (await visible(page, "人を招待できませんでした")) throw new Error("使える鍵パッケージがあるのに、招待できなかったと出た");
+    // 相手に招待が届いて参加でき、話せる
+    const theirs = await peer.join();
+    if (theirs.snapshot.groupData?.name !== "ふたりの部屋") throw new Error(`相手に見えるグループの名前が違う：${theirs.snapshot.groupData?.name}`);
+    await peer.say(theirs.idStr, "とどいたよ");
+    await until(() => visible(page, "とどいたよ"), "相手のひとことが、アプリに出ない", 20_000);
+    return page;
+  } finally {
+    peer.close();
+  }
+});
+
+test("落書き：紙の外へはみ出してなぞっても、紙の端に沿って線が引かれない（外へ出たら線を終え、戻ったら新しい線）", async () => {
+  const me = user("e2e-draw-edge");
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().fill("はみ出し");
+  await composeTool(page, "落書き");
+  const box = await doodlePaper(page);
+  const P = (fx, fy) => [box.x + box.width * fx, box.y + box.height * fy];
+  // 紙の中 → 下へはみ出す → 紙の外を右へ → 紙の中へ戻る
+  const path = [];
+  for (let i = 0; i <= 10; i++) path.push(P(0.3, 0.5 + 0.9 * (i / 10)));
+  for (let i = 1; i <= 10; i++) path.push(P(0.3 + 0.45 * (i / 10), 1.4));
+  for (let i = 1; i <= 10; i++) path.push(P(0.75, 1.4 - 0.9 * (i / 10)));
+  await page.mouse.move(...path[0]);
+  await page.mouse.down();
+  for (const pt of path.slice(1)) await page.mouse.move(...pt);
+  await page.mouse.up();
+  await page.getByRole("button", { name: "この絵を添付する" }).click();
+  await until(async () => (await page.getByLabel(/^添付 1（置いています）/).count()) === 0 && (await page.getByLabel("添付 1 に説明を付ける").count()) > 0, "描いた絵が添付に並ばない");
+  await page.getByRole("button", { name: "のろしを上げる", exact: true }).last().click();
+  let ev;
+  await until(
+    async () => {
+      ev = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content.startsWith("はみ出し"));
+      return !!ev;
+    },
+    "落書きの投稿が上がらない",
+    15_000,
+  );
+  const dark = { min: [0, 0, 0, 200], max: [90, 90, 90, 255] };
+  const px = await countPixels(page, imetaOf(ev).url, {
+    left: { ...dark, box: [0.26, 0.55, 0.34, 0.95] },
+    right: { ...dark, box: [0.71, 0.55, 0.79, 0.95] },
+    edge: { ...dark, box: [0.4, 0.95, 0.65, 1] },
+  });
+  if (px.left < 50 || px.right < 50) throw new Error(`紙の中の線が描かれていない（${JSON.stringify(px)}）`);
+  if (px.edge > 0) throw new Error(`紙の外をなぞったぶん、下の端に沿って線が引かれた（${px.edge} 点）`);
   return page;
 });
 

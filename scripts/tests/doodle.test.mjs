@@ -31,7 +31,7 @@ import {
   strokesIdsOf,
 } from "../../src/nostr/doodleSpec.ts";
 import { replyTags } from "../../src/nostr/replyTags.ts";
-import { exportSize, inkLayers, inkPath, sheetFor } from "../../src/components/draw/ink.ts";
+import { edgePoint, exportSize, inkLayers, inkPath, sheetFor } from "../../src/components/draw/ink.ts";
 import { cardBase, cardSheet, layoutCard, wrapText } from "../../src/components/draw/noteCard.ts";
 
 const hex = (c) => c.repeat(64);
@@ -372,4 +372,15 @@ test("手書き DM（kind 15）：暗号化の種類・鍵・nonce・ハッシ�
   ]);
   assert.deepEqual(dmFileTags({ mime: "image/png", key: "k", nonce: "n" }).map((t) => t[0]), ["file-type", "encryption-algorithm", "decryption-key", "decryption-nonce"]);
   assert.ok(!dmFileTags(f).flat().includes(f.url));
+});
+
+test("紙の外へ出た線は、紙の縁を横切るところで終わる（端に沿って引かない）", () => {
+  // 下へ出た：まっすぐ下なら、同じ x の下の縁
+  assert.deepEqual(edgePoint(300, 900, 300, 1400, 1000, 1000), [300, 1000]);
+  // 斜めに右下へ出た：先に横切る縁（右の縁）
+  assert.deepEqual(edgePoint(900, 500, 1100, 600, 1000, 1000), [1000, 550]);
+  // 左上へ出た
+  assert.deepEqual(edgePoint(100, 100, -100, 50, 1000, 1000), [0, 75]);
+  // 縁の上の点からなら、その点のまま
+  assert.deepEqual(edgePoint(0, 500, -50, 500, 1000, 1000), [0, 500]);
 });
