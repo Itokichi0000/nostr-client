@@ -3124,6 +3124,62 @@ DM：
 - 「みんな」で、縦の短い動画（kind 22・34236）が十分に見つかるか（作業環境からは公開リレーにつながらず、確かめていない）。足りなければ、読むリレーを足す
 - 「みんな」には知らない人の動画が並ぶ。閲覧注意の印のない、見たくない動画が出たときに困らないか（ミュート・通報は投稿と同じく効く）
 
+### 10-105. 共同投稿・あなたへのおすすめ・DM の既読と入力中・音声ルーム（2026-11-20、ブランチ `claude/vibrant-hamilton-wm7mqh`）
+
+本人の依頼「（ほかの SNS にあって Nostr にない機能のうち）2・3・5・9 を全て実装して」。本人が決めたこと：共同投稿は承認を**相手のリポスト**で出す／おすすめは**フォローのフォロー＋世界**から集める／既読・入力中は**はじめからオン**／音声ルームの声は **Nostr Nests** のサーバーを使う。作業者を 4 人に分けて同時に作り（git worktree）、まとめ役が取り込んだ。各組の報告は `docs/notes/collab.md`・`foryou.md`・`receipts.md`・`audio-rooms.md`。内容は HISTORY.md の「共同投稿・あなたへのおすすめ・DM の既読と入力中・音声ルーム」。ライブラリ・ネイティブの部品は足していない（EAS Update で届く）。
+
+- **共同投稿**：投稿画面の「そのほか」→「いっしょに書いた人」（1〜3 人）。kind 1 に `["p", 公開鍵]`・`["noroshi-collab", 公開鍵]`。相手の通知（種類 `collab`）に「承認する／断る」。承認は kind 6＋`["noroshi-collab","accept"]`。Noroshi では承認した人だけ「A と B」で出す。部品は `nostr/collabTags.ts`・`nostr/collab.ts`・`components/compose/Collab.tsx`・`components/alerts/CollabAlert.tsx`・`components/note/CollabNames.tsx`
+- **おすすめ**：ホームのフィード `foryou`（prefs の版 6 で前の版の人にも 1 回足す）。フォローのフォローの投稿と、日本語のリレー・`GLOBAL_RELAYS` の投稿を、端末の中だけで点数付け（`lib/forYouMath.ts`。何も送らない）。投稿の上に、なぜ出たかの札（`NoteList` の `aboveRow`）
+- **既読・入力中**：1 対 1 の DM。rumor の kind は既読 2781・入力中 2782（`customEvents.ts`）、外の封筒に k タグと expiration。対応の印は DM の rumor の `["noroshi-receipts","read","typing"]`。送るのは設定がオン・`signsWithoutAsking()`・印のある相手だけ。通知サーバーは `QUIET_WRAP_KINDS` で「新しい DM」にしない。部品は `nostr/dm/receipts.ts`・`receiptMath.ts`・`components/dm/TypingBubble.tsx`・`components/settings/DmReceiptSettings.tsx`
+- **音声ルーム**：メニュー「みんなで話す」→「音声ルーム」。NIP-53 の kind 30312（部屋）・10312（いる）・1311（チャット）で、Nests と同じ形。札は `https://moq-auth.nostrnests.com/auth`（NIP-98）。**いまの Nests は声を LiveKit でなく MoQ（Media over QUIC）で運ぶので、声を運ぶ部品はまだない**（`nostr/audioRooms/transport.ts` の `registerAudioTransport` の口だけ）。部屋の画面は「声はまだ聞けません」と「Nests で開く」を出す。部品は `nostr/audioRooms/`・`app/audio-rooms.tsx`・`app/audio-room-new.tsx`・`app/audio-room/[naddr].tsx`・`components/audioRooms/RoomParts.tsx`
+
+同じ不具合を作らないための決まり：
+
+共同投稿：
+- 共同投稿のタグの読み書き・承認の判定は `collabTags.ts` だけ。名前の行に人を並べるのは `useCollab` の `accepted`（確かめた承認）だけ。投稿に書かれた人（invitees）を、承認の前に名前として出さない
+- 反応の数の問い合わせに届いたイベントを別の用途で見るときは `peekStatsQuery`（`rideStatsQuery` は、その kind を数えずに受け手に渡すので、数える kind（6・7 など）には使わない）
+- `repost(target, extraTags)` は作ったイベントを返す（`runAction` に渡すときは `async () => { await repost(e); }`）
+- 通知の種類を足したので、10-55 の決まりどおり `BADGE`・動詞・`DesktopIntegration` の `LABEL`・`PREF`・`constellation.ts` の重みに `collab` がある
+- 自動の確認：`npm run e2e -- --only=共同投稿`（2 件）
+
+おすすめ：
+- 点数・並べ方は `forYouMath.ts` に足し、ユニットテストを足す（画面・NDK を import しない）
+- おすすめで読む購読を増やさない（2 本の `useNoteFeed` と、手がかりの短い問い合わせだけ）。行ごとに購読しない。反応の数は `statsByView`（NoteList が見えている行だけ聞く）。使っていないタブでは読まない（`useNoteFeed` の key を変えて止める。filter だけを null にしても購読は止まらない）
+- 並びは、決めたあとに勝手に入れ替えない（新しいものは pending、古いものは下へ）。並べ直すのは、引っぱって更新・長く離れて戻ったときだけ
+- 人の名前と一緒に出す投稿は NoteList を通す（見えている行を確かめる `verifyShown`、ミュート・安全の設定・消した投稿・期限切れも NoteList が除く）。確かめずに受け取ったもの（いいねした投稿・フォロー一覧の写し）は数えるだけ。読む人・札の人数を決めるフォロー一覧は確かめてから
+- 「おすすめ」の名前の英語は `tc("foryou", …)`（`feed|おすすめ` は DVM のフィードの名前で、"Custom feed"）
+- `NoteList` の `aboveRow` には、いつも同じ部品を渡す（変えると見えている行を全部描き直す）
+- 端末に覚えるものを足したら `forgetForYou` で消す
+
+既読・入力中：
+- 既読・入力中は DM の置き場に入れない（`decryptOne` で渡して null を返す。足あとと同じ）。なので吹き出し・未読の数・新着の音・一覧の最後の行に数えない。`isQuiet` には届かない形にしてある（`DmMessage` にならない）。DM の置き場に入れる形に変えるときは、`isQuiet` に足す
+- 差出人は、封（seal）の署名で確かめた `rumor.pubkey` だけを信じる。p タグに自分がいないもの・ミュートした人のもの・自分のものは捨てる
+- 読むのは `receiptMath.ts` の `readCaps`・`readTarget`・`typingIsFresh` だけ（形と長さを確かめる）。計算を変えるときは `tests/unit/dmReceipts.test.ts` から
+- 入力中の置き場（`useReceipts` の `typing`）を読むのは `TypingBubble` だけ、既読（`readBy`）を読むのは `DeliveryMark`（いちばん新しい自分のメッセージと、送っている途中のものにしか置かれない）だけ。会話の画面全体・吹き出しの一覧に読ませない（10-79 章）
+- 点の動きは、iPhone・Android は React Native の Animated（useNativeDriver、easing なしの区切り）、Web は CSS。Reanimated にしない。出ているあいだだけ動き、視差効果を減らすがオンなら止める
+- 端末に覚えるもの（`noroshi.dm.receipts.<公開鍵>`：既読の位置・対応しているか・送った既読、300 人まで）は `forgetAccount.ts` の `forgetReceipts` で消す。DM を読みはじめるとき（`startDmSync`）に `loadReceipts` で読む
+- 通知サーバーの `QUIET_WRAP_KINDS` と、アプリの kind をそろえる（`tests/unit/dmReceipts.test.ts` が確かめる）
+- 自動の確認で送ったことを見るときは、秘密鍵でログインする（`loginWithNsec`）。ページを開き直すと鍵が消えるので、`goInApp` で画面を移る。ブラウザ拡張のログイン（`open`）では送らない
+
+音声ルーム：
+- 音声ルームの形（タグ・kind）は `model.ts` だけ。他人の部屋は `parseAudioRoom` を通す（題・説明は画面で `cleanName`、image は https、streaming・auth は `isAllowedAudioUrl`）
+- 札をもらうのは `fetchNestsToken` だけ。押したとき（入る・マイクを入れる）だけ呼ぶ。部屋の auth が受け付けるホストでなければ送らない
+- 声の運び方は `transport.ts` の口を通す。部品を足したら `registerAudioTransport` で登録する。画面から部品を直に呼ばない
+- ネイティブの声の部品を足すときは、使うときに require し、入っていない前のビルドでは `getAudioTransport()` が null を返す形にする（10-2 章）
+- 自動の確認は `window.__noroshiAudioTransport` にまねを置き、`page.goto` で読み込み直してから使う（init script は読み込んだあとのページに入る）。moq-auth は `page.context().route` でまねる
+
+まとめ方：
+- 作業者を worktree で同時に動かすと、`scripts/e2e/run.mjs` の末尾（「↑ ここより上に足す」の前）で毎回ぶつかる。両方の test を残し、間に `  return page;\n});\n` を入れて、`node --check` で確かめる（今回 3 回）
+- 「おすすめ：いいねした人の…」の確認は、ほかの確認とまとめて 90 件ほど流すと落ちることがある（いいねした人の札が 15 秒で出ない）。単独では通る
+
+【要確認】：
+
+- **音声ルームの声をどう運ぶか**（本人に聞いている）：Web・Mac だけ MoQ／iPhone・Android も MoQ（ネイティブの部品を作る）／自前の LiveKit のサーバー（Nests とは声がつながらない）
+- 共同投稿：ほかのクライアントでは承認がふつうのリポストに見える。承認を取り消すと、名前の行から外れるのは開き直したあと
+- おすすめ：公開リレーで十分な数が集まり、並びに納得できるか。iPhone ではじめて開いたときの重さ（フォロー一覧 50 件の署名の確かめ）。前の版の人のホームにもタブが 1 つ増える
+- 既読・入力中：iPhone・Android で点の動き、公開リレー（認証の要る DM 用リレー）で届くか、ntfy で鳴らないか。グループの「既読 N」はほしいか
+- 各組の「実機で確かめてほしいこと」は `docs/notes/` の 4 つにくわしく
+
 ---
 
 ## 付録A 画面の見本（HTML）

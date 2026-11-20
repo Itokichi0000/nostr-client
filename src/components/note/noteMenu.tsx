@@ -150,7 +150,7 @@ export function openRepostMenu(event: NDKEvent) {
             hint: t("そのまま自分のタイムラインに流します"),
             onPress: () => {
               feedback.pop();
-              runAction(() => repost(event), t("リポストしました"), undefined, { onFail: () => markFailed(event.id, "repost") });
+              runAction(async () => { await repost(event); }, t("リポストしました"), undefined, { onFail: () => markFailed(event.id, "repost") });
             },
           },
       {

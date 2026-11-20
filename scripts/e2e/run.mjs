@@ -3313,6 +3313,174 @@ test("DM：開いているあいだに届いた吹き出しだけが下からふ
   return page;
 });
 
+// ─── DM の既読と入力中（nostr/dm/receipts.ts・receiptMath.ts。kind 2781・2782、印は noroshi-receipts） ───
+
+/** 時刻と kind を決めた rumor（相手の Noroshi のまね）。id は nostr-tools が中身から計算する */
+const receiptRumor = (from, kind, tags, content = "", at = now()) => nip59.createRumor({ kind, created_at: at, content, tags }, from.sk);
+/** rumor を封をして、宛先にだけ届く封筒にする（NIP-59） */
+const wrapRumorFor = (rumor, from, toPk) => nip59.createWrap(nip59.createSeal(rumor, from.sk, toPk), toPk);
+/** 既読・入力中に対応している印（Noroshi の DM の rumor に付くもの） */
+const RECEIPT_CAPS = ["noroshi-receipts", "read", "typing"];
+/** その人宛ての、k タグが kind の封筒 */
+const signalsTo = async (who, kind) => (await query({ kinds: [1059], "#p": [who.pk] })).filter((w) => w.tags.some((t) => t[0] === "k" && t[1] === String(kind)));
+/** その人宛ての封筒を開いて、kind 14 の中身を探す */
+const dmRumorsTo = async (who) =>
+  (await query({ kinds: [1059], "#p": [who.pk] }))
+    .map((w) => {
+      try {
+        return nip59.unwrapEvent(w, who.sk);
+      } catch {
+        return null;
+      }
+    })
+    .filter((r) => r && r.kind === 14);
+/** 秘密鍵でログインする（既読・入力中を送るのは、署名の確認が出ないときだけ。ページを開き直すと鍵が消える） */
+async function loginWithNsec(page, u) {
+  await page.getByText("秘密鍵を入れる").first().click();
+  await page.getByLabel("nsec", { exact: true }).fill(nip19.nsecEncode(u.sk));
+  await page.getByText("保存せずにログイン").first().click();
+  await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
+}
+
+test("DM の既読と入力中：開くと相手にだけ既読が届き、打つと入力中が届く。相手の既読・入力中も出る（印のない相手には送らない）", async () => {
+  const me = user("e2e-receipt-me");
+  const friend = user("e2e-receipt-friend");
+  const plain = user("e2e-receipt-plain");
+  for (const u of [me, friend, plain]) {
+    await profile(u);
+    await dmRelays(u, [RELAY]);
+  }
+  await contacts(me, [friend, plain]);
+  // 相手（Noroshi）からの、対応の印つきの DM。印のない相手（ほかのアプリ）からも 1 通
+  const hello = receiptRumor(friend, 14, [["p", me.pk], RECEIPT_CAPS], "既読を確かめる DM", now() - 5);
+  await sendRaw(wrapRumorFor(hello, friend, me.pk));
+  await sendRaw(nip17.wrapEvent(plain.sk, { publicKey: me.pk }, "印のない DM"));
+
+  const page = await openFresh();
+  await loginWithNsec(page, me);
+  await goInApp(page, `/dm/${friend.pk}`);
+  await until(() => visible(page, "既読を確かめる DM"), "届いた DM が出ない", 15_000);
+  // 開くと、相手にだけ既読が届く（最後に読んだ相手のメッセージの id）
+  await until(async () => (await signalsTo(friend, 2781)).length > 0, "既読の封筒が相手に届かない", 15_000);
+  const reads = await signalsTo(friend, 2781);
+  if (reads.some((w) => w.pubkey === me.pk)) throw new Error("封筒に自分の公開鍵が出ている");
+  if (!reads.every((w) => w.tags.some((t) => t[0] === "expiration"))) throw new Error("既読の封筒に expiration がない");
+  const read = nip59.unwrapEvent(reads[0], friend.sk);
+  if (read.kind !== 2781 || read.pubkey !== me.pk) throw new Error("既読の中身の kind・差出人が違う");
+  if (!read.tags.some((t) => t[0] === "e" && t[1] === hello.id)) throw new Error("既読が、読んだ相手のメッセージを指していない");
+  if ((await signalsTo(me, 2781)).length > 0) throw new Error("既読の、自分宛ての控えを送った");
+  // 同じメッセージの既読は 2 度送らない
+  await sleep(3500);
+  if ((await signalsTo(friend, 2781)).length !== 1) throw new Error("同じメッセージの既読を 2 度送った");
+
+  // 打つと「入力中」が届く（1 分で消える印つき）
+  await page.getByLabel("メッセージ", { exact: true }).fill("返事を打っています");
+  await until(async () => (await signalsTo(friend, 2782)).length > 0, "入力中の封筒が相手に届かない", 10_000);
+  const typing = (await signalsTo(friend, 2782))[0];
+  const exp = Number(typing.tags.find((t) => t[0] === "expiration")?.[1]);
+  if (!(exp > now() && exp <= now() + 61)) throw new Error(`入力中の封筒の expiration が 1 分でない（${exp - now()} 秒）`);
+  if (nip59.unwrapEvent(typing, friend.sk).kind !== 2782) throw new Error("入力中の中身の kind が違う");
+  // 送った DM には、対応している印が付く
+  await page.getByLabel("送信", { exact: true }).click();
+  await until(() => visible(page, "送信済み"), "「送信済み」にならない", 10_000);
+  let mine;
+  await until(async () => (mine = (await dmRumorsTo(friend)).find((r) => r.content === "返事を打っています")), "送った DM が相手に届かない", 10_000);
+  if (!mine.tags.some((t) => t[0] === "noroshi-receipts" && t.includes("read") && t.includes("typing"))) throw new Error("送った DM に、既読・入力中の印がない");
+
+  // 相手の既読が届くと、自分の最後のメッセージの下が「既読」になる
+  await sendRaw(wrapRumorFor(receiptRumor(friend, 2781, [["p", me.pk], ["e", mine.id]]), friend, me.pk));
+  await until(async () => (await page.getByTestId("dm-read").filter({ visible: true }).count()) > 0, "相手の既読が出ない", 15_000);
+  if (await visible(page, "送信済み")) throw new Error("既読になっても「送信済み」が残っている");
+  // 相手が打っていると「入力中…」が出て、しばらくして消える
+  await sendRaw(wrapRumorFor(receiptRumor(friend, 2782, [["p", me.pk]]), friend, me.pk));
+  await until(async () => (await page.getByTestId("dm-typing").filter({ visible: true }).count()) > 0, "相手の入力中が出ない", 15_000);
+  await shotIf(page, "dm-receipts-simple");
+  await until(async () => (await page.getByTestId("dm-typing").count()) === 0, "相手の入力中が消えない", 15_000);
+  // 古い入力中（20 秒より前）は出さない
+  await sendRaw(wrapRumorFor(receiptRumor(friend, 2782, [["p", me.pk]], "", now() - 120), friend, me.pk));
+  await sleep(2500);
+  if ((await page.getByTestId("dm-typing").count()) > 0) throw new Error("古い入力中を出した");
+  // 既読・入力中は吹き出しにならない（会話の吹き出しは、届いた DM と送った DM の 2 つだけ）
+  const bubbles = await page.getByLabel(/^(相手|あなた)、/).filter({ visible: true }).count();
+  if (bubbles !== 2) throw new Error(`既読・入力中が吹き出しになった（吹き出し ${bubbles} 個）`);
+
+  // 印のない相手（ほかのアプリ）には、読んでも打っても送らない
+  await goInApp(page, `/dm/${plain.pk}`);
+  await until(() => visible(page, "印のない DM"), "印のない相手の DM が出ない", 15_000);
+  await page.getByLabel("メッセージ", { exact: true }).fill("ほかのアプリの人へ");
+  await sleep(4000);
+  if ((await signalsTo(plain, 2781)).length > 0) throw new Error("印のない相手に既読を送った");
+  if ((await signalsTo(plain, 2782)).length > 0) throw new Error("印のない相手に入力中を送った");
+  return page;
+});
+
+test("DM の既読と入力中：設定でオフにすると送らず、印も付けず、相手の既読・入力中も見えない。ポップの着せ替えでも出る", async () => {
+  const me = user("e2e-receipt-off-me");
+  const friend = user("e2e-receipt-off-friend");
+  for (const u of [me, friend]) {
+    await profile(u);
+    await dmRelays(u, [RELAY]);
+  }
+  await contacts(me, [friend]);
+  const hello = receiptRumor(friend, 14, [["p", me.pk], RECEIPT_CAPS], "オフで読む DM", now() - 5);
+  await sendRaw(wrapRumorFor(hello, friend, me.pk));
+  const page = await openFresh();
+  await loginWithNsec(page, me);
+  // 設定 →「DM の既読と入力中」で 2 つともオフにする
+  await goInApp(page, "/settings?section=dm");
+  await page.getByRole("switch", { name: "既読を送る・見る" }).filter({ visible: true }).first().waitFor({ timeout: 10_000 });
+  await shotIf(page, "dm-receipts-settings");
+  for (const name of ["既読を送る・見る", "入力中を送る・見る"]) {
+    const sw = page.getByRole("switch", { name }).filter({ visible: true }).first();
+    await sw.waitFor({ timeout: 10_000 });
+    if ((await sw.getAttribute("aria-checked")) !== "true") throw new Error(`${name} がはじめからオンでない`);
+    await sw.click();
+    await until(async () => (await sw.getAttribute("aria-checked")) === "false", `${name} がオフにならない`);
+  }
+  await goInApp(page, `/dm/${friend.pk}`);
+  await until(() => visible(page, "オフで読む DM"), "届いた DM が出ない", 15_000);
+  await page.getByLabel("メッセージ", { exact: true }).fill("オフのまま返事");
+  await sleep(4000);
+  if ((await signalsTo(friend, 2781)).length > 0) throw new Error("オフなのに既読を送った");
+  if ((await signalsTo(friend, 2782)).length > 0) throw new Error("オフなのに入力中を送った");
+  await page.getByLabel("送信", { exact: true }).click();
+  await until(() => visible(page, "送信済み"), "「送信済み」にならない", 10_000);
+  let mine;
+  await until(async () => (mine = (await dmRumorsTo(friend)).find((r) => r.content === "オフのまま返事")), "送った DM が相手に届かない", 10_000);
+  if (mine.tags.some((t) => t[0] === "noroshi-receipts")) throw new Error("オフなのに、送った DM に対応の印を付けた");
+  await sendRaw(wrapRumorFor(receiptRumor(friend, 2781, [["p", me.pk], ["e", mine.id]]), friend, me.pk));
+  await sendRaw(wrapRumorFor(receiptRumor(friend, 2782, [["p", me.pk]]), friend, me.pk));
+  await sleep(3000);
+  if ((await page.getByTestId("dm-read").count()) > 0) throw new Error("オフなのに相手の既読が見えた");
+  if ((await page.getByTestId("dm-typing").count()) > 0) throw new Error("オフなのに相手の入力中が見えた");
+
+  // ポップの着せ替え（ブラウザ拡張のログイン）：送らないが、受け取ったものは見せる
+  const pop = user("e2e-receipt-pop");
+  await profile(pop);
+  await dmRelays(pop, [RELAY]);
+  await contacts(pop, [friend]);
+  const popPage = await open(pop, { prefs: { skin: "pop" } });
+  await sendRaw(wrapRumorFor(receiptRumor(friend, 14, [["p", pop.pk], RECEIPT_CAPS], "ポップの会話"), friend, pop.pk));
+  await goInApp(popPage, `/dm/${friend.pk}`);
+  await until(() => visible(popPage, "ポップの会話"), "届いた DM が出ない", 15_000);
+  await popPage.getByLabel("メッセージ", { exact: true }).fill("ポップから返事");
+  await popPage.getByLabel("送信", { exact: true }).click();
+  await until(() => visible(popPage, "送信済み"), "「送信済み」にならない", 10_000);
+  let popMine;
+  await until(async () => (popMine = (await dmRumorsTo(friend)).find((r) => r.content === "ポップから返事")), "送った DM が相手に届かない", 10_000);
+  await sleep(1500);
+  // ブラウザ拡張は、読むたびに確認が出るので送らない
+  if ((await signalsTo(friend, 2781)).length > 0) throw new Error("ブラウザ拡張のログインで既読を送った");
+  if ((await signalsTo(friend, 2782)).length > 0) throw new Error("ブラウザ拡張のログインで入力中を送った");
+  await sendRaw(wrapRumorFor(receiptRumor(friend, 2781, [["p", pop.pk], ["e", popMine.id]]), friend, pop.pk));
+  await sendRaw(wrapRumorFor(receiptRumor(friend, 2782, [["p", pop.pk]]), friend, pop.pk));
+  await until(async () => (await popPage.getByTestId("dm-read").filter({ visible: true }).count()) > 0, "ポップで相手の既読が出ない", 15_000);
+  await until(async () => (await popPage.getByTestId("dm-typing").filter({ visible: true }).count()) > 0, "ポップで相手の入力中が出ない", 15_000);
+  await shotIf(popPage, "dm-receipts-pop");
+  await popPage.close();
+  return page;
+});
+
 test("DM：吹き出しを左へはらうと返信（少しだけでは返信にならない・境目を越えると「コトッ」・右へは動かない）", async () => {
   const me = user("e2e-dmswipe-me");
   const friend = user("e2e-dmswipe-friend");
@@ -16430,6 +16598,368 @@ test("会場チェックイン：参加者は会場の QR のリンクを開き�
   );
   await until(() => visible(page, "贈りました"), "贈ったあと、一覧が「贈りました」にならない", 15_000);
   if (page.errors.length > 0) throw new Error(`エラー：${page.errors[0]}`);
+  return page;
+});
+
+test("共同投稿：いっしょに書いた人を選ぶと p と noroshi-collab が付き、相手が承認する（リポスト＋accept）まで名前は並ばず、承認すると「A と B」になる", async () => {
+  const me = user("e2e-collab-author");
+  const friend = user("e2e-collab-friend");
+  const stranger = user("e2e-collab-stranger");
+  await Promise.all([profile(me), profile(friend), profile(stranger)]);
+  await contacts(me, [friend, stranger]);
+  const page = await open(me);
+  await page.getByLabel("投稿する（のろしを上げる）").filter({ visible: true }).first().click();
+  await page.getByLabel("投稿の本文").fill("ふたりで書いた投稿");
+  await composeTool(page, "いっしょに書いた人");
+  await until(() => visible(page, "いっしょに書いた人を選ぶ"), "いっしょに書いた人を選ぶ画面が出ない");
+  await page.getByRole("checkbox", { name: friend.name }).click();
+  await page.getByText("1 人と共同投稿にする").click();
+  await page.getByTestId("collab-panel").filter({ visible: true }).first().waitFor({ timeout: 5000 });
+  await until(() => visible(page, `${friend.name} と共同投稿`), "決めた札に、いっしょに書いた人の名前が出ない");
+  await shotIf(page, "collab-compose");
+  await page.getByRole("button", { name: "のろしを上げる", exact: true }).filter({ visible: true }).last().click();
+  await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "ふたりで書いた投稿"), "投稿がリレーに届かない", 20_000);
+  const post = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content === "ふたりで書いた投稿");
+  const has = (name, value) => post.tags.some((t) => t[0] === name && t[1] === value);
+  if (!has("p", friend.pk) || !has("noroshi-collab", friend.pk) || post.tags.filter((t) => t[0] === "noroshi-collab").length !== 1)
+    throw new Error(`共同投稿のタグがおかしい：${JSON.stringify(post.tags)}`);
+
+  // 承認するまでは名前を並べず、自分の画面にだけ「承認待ち」
+  await goInApp(page, "/");
+  await until(() => visible(page, `${friend.name} の承認待ち`), "自分の共同投稿に「承認待ち」が出ない", 15_000);
+  if ((await page.getByTestId("collab-names").filter({ visible: true }).count()) > 0) throw new Error("承認する前に名前を並べた");
+  // 署名の壊れた「承認」と、書かれていない人の「承認」では並べない
+  const acceptTags = [["e", post.id, RELAY], ["p", me.pk], ["noroshi-collab", "accept"]];
+  await sendRaw(forge(friend, { kind: 6, created_at: now(), content: JSON.stringify(post), tags: acceptTags }));
+  await publish(stranger, { kind: 6, created_at: now(), content: JSON.stringify(post), tags: acceptTags });
+  await sleep(4000);
+  if ((await page.getByTestId("collab-names").filter({ visible: true }).count()) > 0) throw new Error("偽の承認・書かれていない人の承認で名前を並べた");
+  // 本物の承認（いっしょに書いた人のリポスト＋accept）
+  await publish(friend, { kind: 6, created_at: now() + 1, content: JSON.stringify(post), tags: acceptTags });
+  await until(async () => (await page.getByTestId("collab-names").filter({ visible: true }).count()) > 0, "承認が届いても「A と B」にならない", 20_000);
+  const names = await page.getByTestId("collab-names").filter({ visible: true }).first().getAttribute("aria-label");
+  if (!names?.includes(me.name) || !names.includes(friend.name)) throw new Error(`名前の行に 2 人が並ばない：${names}`);
+  if (names.includes(stranger.name)) throw new Error("書かれていない人の名前まで並べた");
+  await until(async () => !(await visible(page, `${friend.name} の承認待ち`)), "承認したのに「承認待ち」が残る");
+  // 承認のリポストは「〜がリポスト」の見出しでなく、共同投稿として 1 行だけ（同じ投稿を 2 回並べない）
+  if ((await page.getByText("ふたりで書いた投稿").filter({ visible: true }).count()) !== 1) throw new Error("共同投稿が 2 回並んだ");
+  await shotIf(page, "collab-home");
+  // スレッドの主役にも、いっしょに書いた人
+  await goInApp(page, `/thread/${post.id}`);
+  await page.getByTestId("collab-focus").filter({ visible: true }).first().waitFor({ timeout: 10_000 });
+  await shotIf(page, "collab-thread");
+  if (page.errors.length > 0) throw new Error(`エラー：${page.errors[0]}`);
+  return page;
+});
+
+test("共同投稿：お願いは通知に出て、「承認する」でリポスト（kind 6・accept）を出し、「断る」は端末の中だけで通知から消える", async () => {
+  const me = user("e2e-collab-invitee");
+  const author = user("e2e-collab-inviter");
+  await Promise.all([profile(me), profile(author)]);
+  await contacts(me, [author]);
+  const collabT = [["p", me.pk], ["noroshi-collab", me.pk]];
+  const first = await publish(author, { kind: 1, created_at: now() - 120, content: "いっしょに書いた投稿その一", tags: collabT });
+  await publish(author, { kind: 1, created_at: now() - 60, content: "いっしょに書いた投稿その二", tags: collabT });
+  const page = await open(me);
+  await goInApp(page, "/alerts");
+  await until(async () => (await visible(page, "いっしょに書いた投稿その一")) && (await visible(page, "いっしょに書いた投稿その二")), "共同投稿のお願いが通知に出ない", 15_000);
+  if (!(await visible(page, /あなたを共同投稿に誘っています/))) throw new Error("通知が「共同投稿のお願い」の形になっていない");
+  await shotIf(page, "collab-alerts");
+  const row = (text) => page.getByRole("button", { name: new RegExp(text) }).filter({ visible: true }).first();
+  await row("いっしょに書いた投稿その一").getByRole("button", { name: "承認する" }).click();
+  await until(
+    async () => (await query({ kinds: [6], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "e" && t[1] === first.id) && e.tags.some((t) => t[0] === "noroshi-collab" && t[1] === "accept")),
+    "「承認する」を押しても、承認のリポストが出ない",
+    20_000,
+  );
+  const accepted = (await query({ kinds: [6], authors: [me.pk] })).find((e) => e.tags.some((t) => t[0] === "e" && t[1] === first.id));
+  if (!accepted.tags.some((t) => t[0] === "p" && t[1] === author.pk)) throw new Error("承認のリポストに投稿の作者の p タグがない");
+  await until(() => visible(page, "承認しました。あなたのリポストとして出ています"), "承認したあとの表示にならない");
+  // 断る：確かめ（ダイアログ）のあと、通知から消える。リレーには何も出さない
+  const before = (await query({ authors: [me.pk] })).length;
+  await row("いっしょに書いた投稿その二").getByRole("button", { name: "断る" }).click();
+  await until(async () => !(await visible(page, "いっしょに書いた投稿その二")), "断っても通知から消えない");
+  if (!page.dialogs.some((d) => d.includes("共同投稿を断りますか"))) throw new Error("断る前に確かめない");
+  await sleep(1500);
+  if ((await query({ authors: [me.pk] })).length !== before) throw new Error("断ったのに、リレーに何か出した");
+  // 開き直しても断ったまま
+  await page.reload();
+  await until(() => visible(page, "いっしょに書いた投稿その一"), "開き直すと承認した通知が出ない", 15_000);
+  if (await visible(page, "いっしょに書いた投稿その二")) throw new Error("開き直すと、断った共同投稿の通知が戻った");
+  if (page.errors.length > 0) throw new Error(`エラー：${page.errors[0]}`);
+  return page;
+});
+
+// ─── 音声ルーム（Nostr Nests と同じ形の kind 30312。声はまね） ───
+const NESTS_AUTH = "https://moq-auth.nostrnests.com/auth";
+const nestsRoom = (host, d, title, extra = []) => ({
+  kind: 30312,
+  content: "",
+  tags: [
+    ["d", d],
+    ["title", title],
+    ["status", "live"],
+    ["starts", String(now())],
+    ["color", "gradient-1"],
+    ["streaming", "https://moq.nostrnests.com:4443"],
+    ["auth", "https://moq-auth.nostrnests.com"],
+    ["relays", "wss://nos.lol"],
+    ...extra,
+  ],
+});
+/** 声を運ぶ部品のまね（window.__noroshiAudioTransport）。つないで 0.3 秒で、speaking の人が話しはじめる */
+async function mockAudioTransport(page, speaking) {
+  await page.context().addInitScript((pk) => {
+    window.__audioLog = [];
+    window.__noroshiAudioTransport = {
+      name: "e2e",
+      async connect(o) {
+        window.__audioLog.push(["connect", o.server, o.namespace, o.token, o.publish, o.identity]);
+        let cbs = [];
+        setTimeout(() => cbs.forEach((cb) => cb([pk])), 300);
+        return {
+          async setMicOn(on) {
+            window.__audioLog.push(["mic", on]);
+          },
+          onSpeaking(cb) {
+            cbs.push(cb);
+            return () => (cbs = cbs.filter((x) => x !== cb));
+          },
+          close() {
+            window.__audioLog.push(["close"]);
+          },
+        };
+      },
+    };
+  }, speaking);
+}
+/** moq-auth のまね。受け取った要求を reqs に残す */
+async function mockNestsAuth(page, reqs) {
+  await page.context().route(NESTS_AUTH, async (route) => {
+    const req = route.request();
+    const auth = req.headers()["authorization"] ?? "";
+    const event = auth.startsWith("Nostr ") ? JSON.parse(Buffer.from(auth.slice(6), "base64").toString("utf8")) : null;
+    reqs.push({ method: req.method(), event, body: JSON.parse(req.postData() ?? "null") });
+    await route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ token: "e2e.token.abc" }) });
+  });
+}
+
+test("音声ルーム：Nests の形の部屋が一覧に並び、開いただけでは入らず、入ると札（NIP-98）をもらって聞き、手を挙げ・話す人になってマイク・チャット・出るができる", async () => {
+  const host = user("e2e-audio-host");
+  const me = user("e2e-audio-me");
+  await Promise.all([profile(host), profile(me)]);
+  const d = "0f0e0d0c-0b0a-4908-8706-050403020100";
+  const coord = `30312:${host.pk}:${d}`;
+  const room = await publish(host, nestsRoom(host, d, "朝のビットコイン談話室"));
+  // LiveKit の部屋（Nests も捨てている）・終わった部屋は並べない
+  await publish(host, { kind: 30312, tags: [["d", "lk"], ["title", "古い LiveKit の部屋"], ["status", "live"], ["streaming", "wss+livekit://nostrnests.com"]] });
+  const endedRoom = nestsRoom(host, "ended-room", "終わった部屋");
+  await publish(host, { ...endedRoom, tags: endedRoom.tags.map((t) => (t[0] === "status" ? ["status", "ended"] : t)) });
+  // ホストはいる（10312）
+  await publish(host, { kind: 10312, tags: [["a", coord], ["hand", "0"], ["publishing", "1"], ["muted", "0"], ["onstage", "1"]] });
+
+  const page = await open(me, { width: 375, height: 760 });
+  const reqs = [];
+  await mockNestsAuth(page, reqs);
+  await mockAudioTransport(page, host.pk);
+  // まねは読み込み直したあとのページに入る
+  await page.goto(`${BASE}/audio-rooms`);
+  await until(() => visible(page, "朝のビットコイン談話室"), "音声ルームの一覧に部屋が出ない", 15_000);
+  await sleep(800);
+  if (await visible(page, "古い LiveKit の部屋")) throw new Error("LiveKit の部屋を並べた");
+  if (await visible(page, "終わった部屋")) throw new Error("終わった部屋を並べた");
+  await shotIf(page, "audio-rooms-list");
+  await page.getByLabel(/^音声ルーム：朝のビットコイン談話室/).filter({ visible: true }).first().click();
+  const naddr = nip19.naddrEncode({ kind: 30312, pubkey: host.pk, identifier: d });
+  await until(() => page.url().includes(`/audio-room/${naddr}`), "部屋の画面が開かない");
+  await until(() => visible(page, "入って聞く"), "「入って聞く」が出ない", 15_000);
+  // 開いただけでは入らない：札をもらわない・声のサーバーにつながない・いるを出さない
+  await sleep(1500);
+  if (reqs.length > 0) throw new Error("開いただけで、声のサーバーに札をもらいにいった");
+  if ((await page.evaluate(() => window.__audioLog.length)) > 0) throw new Error("開いただけで、声のサーバーにつないだ");
+  if ((await query({ kinds: [10312], authors: [me.pk] })).length > 0) throw new Error("開いただけで、いる（10312）を出した");
+  await shotIf(page, "audio-room-before");
+
+  await page.getByText("入って聞く", { exact: true }).click();
+  await until(() => reqs.length === 1, "入っても、札（moq-auth）をもらいにいかない", 15_000);
+  const req = reqs[0];
+  if (req.method !== "POST" || req.event?.kind !== 27235) throw new Error(`札の求めが NIP-98 でない：${JSON.stringify(req)}`);
+  if (req.event.pubkey !== me.pk || !req.event.tags.some((t) => t[0] === "u" && t[1] === NESTS_AUTH) || !req.event.tags.some((t) => t[0] === "method" && t[1] === "POST"))
+    throw new Error(`NIP-98 の u・method が違う：${JSON.stringify(req.event.tags)}`);
+  if (req.body?.namespace !== `nests/${coord}` || req.body?.publish !== false) throw new Error(`札の本文が違う：${JSON.stringify(req.body)}`);
+  await until(async () => (await page.evaluate(() => window.__audioLog))[0]?.[0] === "connect", "声のサーバーにつながない");
+  const conn = (await page.evaluate(() => window.__audioLog))[0];
+  if (conn[1] !== "https://moq.nostrnests.com:4443" || conn[2] !== `nests/${coord}` || conn[3] !== "e2e.token.abc" || conn[4] !== false) throw new Error(`つなぎ方が違う：${JSON.stringify(conn)}`);
+  // 話している人の輪が光る
+  await until(async () => (await page.getByTestId("audio-speaking").filter({ visible: true }).count()) > 0, "話している人が光らない");
+  // いる（10312）を出す
+  await until(async () => (await query({ kinds: [10312], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "a" && t[1] === coord)), "入っても、いる（10312）を出さない", 15_000);
+  await shotIf(page, "audio-room-joined");
+
+  // 手を挙げる
+  await page.getByText("手を挙げる", { exact: true }).click();
+  await until(
+    async () => (await query({ kinds: [10312], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "hand" && t[1] === "1")),
+    "手を挙げても、いるの hand が 1 にならない",
+    15_000,
+  );
+
+  // ホストが話す人にする → マイクのボタンが出て、押すと話す人の札（publish）でつなぎ直す
+  await publish(host, { ...nestsRoom(host, d, "朝のビットコイン談話室", [["p", me.pk, "", "speaker"]]), created_at: (room.created_at ?? now()) + 1 });
+  await until(() => visible(page, "マイクを入れる"), "話す人にされても、マイクのボタンが出ない", 15_000);
+  await page.getByText("マイクを入れる", { exact: true }).click();
+  await until(() => reqs.length === 2, "マイクを入れても、話す人の札をもらいにいかない", 15_000);
+  if (reqs[1].body?.publish !== true) throw new Error(`話す人の札に publish がない：${JSON.stringify(reqs[1].body)}`);
+  await until(async () => (await page.evaluate(() => window.__audioLog)).some((l) => l[0] === "mic" && l[1] === true), "マイクを入れていない");
+  await until(() => visible(page, "マイクを切る"), "マイクのボタンが「切る」にならない");
+
+  // 部屋のチャット（kind 1311）
+  await page.getByLabel("部屋のチャットに書く").fill("おはようございます");
+  await page.getByLabel("チャットに送る").click();
+  await until(async () => (await query({ kinds: [1311], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "a" && t[1] === coord)), "チャット（1311）が部屋を指して上がらない", 15_000);
+  await until(() => visible(page, "おはようございます"), "書いたチャットが出ない");
+
+  // 出る
+  await page.getByText("出る", { exact: true }).click();
+  await until(async () => (await page.evaluate(() => window.__audioLog)).some((l) => l[0] === "close"), "出ても、声のサーバーから切らない");
+  await until(() => visible(page, "入って聞く"), "出たあと「入って聞く」に戻らない");
+  return page;
+});
+
+test("音声ルーム：部屋を作るとホストになり、手を挙げた人を話す人にでき、部屋を終えられる。声を運ぶ部品のない版では、わけと「Nests で開く」を出して入らない", async () => {
+  const me = user("e2e-audio-maker");
+  const guest = user("e2e-audio-guest");
+  await Promise.all([profile(me), profile(guest)]);
+  const page = await open(me, { width: 375, height: 760 });
+  await goInApp(page, "/audio-rooms");
+  await page.getByText("部屋を作る", { exact: true }).first().click();
+  await until(() => page.url().includes("/audio-room-new"), "部屋を作る画面が開かない");
+  await page.getByLabel("部屋の名前").fill("夜のノード雑談");
+  await page.getByLabel("部屋の説明").fill("のんびり");
+  await shotIf(page, "audio-room-new");
+  await page.getByText("部屋を作る", { exact: true }).last().click();
+  let room;
+  await until(async () => !!(room = (await query({ kinds: [30312], authors: [me.pk] }))[0]), "部屋（30312）が上がらない", 15_000);
+  const tag = (k) => room.tags.find((t) => t[0] === k)?.[1];
+  if (tag("title") !== "夜のノード雑談" || tag("summary") !== "のんびり" || tag("status") !== "live" || tag("streaming") !== "https://moq.nostrnests.com:4443" || tag("auth") !== "https://moq-auth.nostrnests.com")
+    throw new Error(`部屋のタグが違う：${JSON.stringify(room.tags)}`);
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(tag("d"))) throw new Error(`部屋の d が UUID の形でない：${tag("d")}`);
+  if (!room.tags.some((t) => t[0] === "p" && t[1] === me.pk && t[3] === "host")) throw new Error("作った人がホストの p タグにない");
+  await until(() => page.url().includes("/audio-room/"), "作ったあと、部屋の画面が開かない");
+  // 声を運ぶ部品がない（この版）：わけと Nests で開く、入れない
+  await until(async () => (await page.getByTestId("audio-no-voice").filter({ visible: true }).count()) > 0, "声を運ぶ部品がないときのわけが出ない", 15_000);
+  await until(() => visible(page, "Nests で開く"), "「Nests で開く」が出ない");
+
+  // 手を挙げた人がいる
+  const coord = `30312:${me.pk}:${tag("d")}`;
+  await publish(guest, { kind: 10312, tags: [["a", coord], ["hand", "1"], ["publishing", "0"], ["muted", "1"], ["onstage", "0"]] });
+  const tile = page.getByLabel(/^e2e-audio-guest（聞いている人・手を挙げています）/).filter({ visible: true });
+  await until(async () => (await tile.count()) > 0, "手を挙げた人が出ない", 15_000);
+  await shotIf(page, "audio-room-host");
+  await tile.first().click();
+  await page.getByText("話す人にする", { exact: true }).click();
+  await until(
+    async () => (await query({ kinds: [30312], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "p" && t[1] === guest.pk && t[3] === "speaker")),
+    "話す人にしても、部屋の p タグに speaker が足されない",
+    15_000,
+  );
+  // 部屋を終える（確かめのダイアログは e2e が受ける）
+  await page.getByLabel("部屋を終える").click();
+  await until(
+    async () => (await query({ kinds: [30312], authors: [me.pk] })).some((e) => e.tags.some((t) => t[0] === "status" && t[1] === "ended")),
+    "部屋を終えても、status が ended にならない",
+    15_000,
+  );
+  return page;
+});
+
+test("音声ルーム：英語の画面・いつもの着せ替え（もちもち）でも、一覧と部屋の画面が崩れずに英語で出る", async () => {
+  const host = user("e2e-audio-en-host");
+  const me = user("e2e-audio-en");
+  await Promise.all([profile(host), profile(me)]);
+  const d = "1f0e0d0c-0b0a-4908-8706-050403020100";
+  await publish(host, nestsRoom(host, d, "Morning sats talk"));
+  const page = await open(me, { locale: "en-US", width: 375, height: 760, prefs: { skin: "classic" } });
+  await goInApp(page, "/audio-rooms");
+  await until(() => visible(page, "Audio rooms"), "英語の画面で、音声ルームの見出しが英語でない", 15_000);
+  await until(() => visible(page, "Create a room"), "英語の画面で「部屋を作る」が英語でない");
+  await until(() => visible(page, "Morning sats talk"), "もちもちの着せ替えで、部屋が一覧に出ない", 15_000);
+  await shotIf(page, "audio-rooms-classic-en");
+  await page.getByLabel(/^Audio room: Morning sats talk/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "Open in Nests"), "英語の画面で、声が使えないわけが英語でない", 15_000);
+  await shotIf(page, "audio-room-classic-en");
+  return page;
+});
+
+test("おすすめ：いいねした人の投稿が知らない人の新しい投稿より上に来て、フォローのフォローの投稿は札つきで出る。ミュートした人・自分の投稿は出ず、あとから見つけたものは「新しいのろし」で上に足す", async () => {
+  const me = user("e2e-fy-me");
+  const friend = user("e2e-fy-friend");
+  const fof = user("e2e-fy-fof");
+  const liked = user("e2e-fy-liked");
+  const stranger = user("e2e-fy-stranger");
+  const muted = user("e2e-fy-muted");
+  for (const u of [friend, fof, liked, stranger, muted]) await profile(u);
+  await contacts(me, [friend]);
+  // フォローしている人が、fof をフォローしている（自分も入っているが、自分は数えない）
+  await contacts(friend, [fof, me]);
+  // 前に liked の投稿にいいねした（フォローはしていない）
+  const old = await note(liked, "おすすめ：前にいいねした投稿", 7200);
+  await publish(me, { kind: 7, content: "+", created_at: now() - 7000, tags: [["e", old.id], ["p", liked.pk]] });
+  await publish(me, { kind: 10000, created_at: now() - 100, tags: [["p", muted.pk]] });
+  await note(liked, "おすすめ：いいねした人の新しい投稿", 600);
+  await note(stranger, "おすすめ：知らない人のもっと新しい投稿", 60);
+  await note(fof, "おすすめ：フォローのフォローの投稿", 300);
+  await note(muted, "おすすめ：ミュートした人の投稿", 30);
+  await note(me, "おすすめ：自分の投稿", 20);
+  const page = await open(me);
+  // 初めから「フォロー」のすぐあとにある
+  const tabs = await page.getByRole("tab").allInnerTexts();
+  const at = tabs.findIndex((x) => x.includes("おすすめ"));
+  if (at !== 1) throw new Error(`「おすすめ」のタブが「フォロー」のすぐあとにない（${tabs.join(" / ")}）`);
+  await page.getByRole("tab", { name: "おすすめ", exact: true }).click();
+  await until(() => visible(page, "おすすめ：フォローのフォローの投稿"), "フォローのフォローの投稿が出ない", 20_000);
+  await until(() => visible(page, "おすすめ：知らない人のもっと新しい投稿"), "世界のリレーの投稿が出ない", 15_000);
+  await until(async () => (await page.getByLabel("おすすめの理由：フォローの 1 人がフォロー").count()) > 0, "フォローのフォローの札が出ない", 15_000);
+  await until(async () => (await page.getByLabel("おすすめの理由：よくいいねする人").count()) > 0, "いいねした人の札が出ない", 15_000);
+  // 一覧の行は使い回すので、DOM の順でなく画面の上からの位置で比べる
+  const yOf = async (text) => (await page.getByText(text).filter({ visible: true }).first().boundingBox())?.y ?? Infinity;
+  const likedY = await yOf("おすすめ：いいねした人の新しい投稿");
+  const strangerY = await yOf("おすすめ：知らない人のもっと新しい投稿");
+  if (!(likedY < strangerY)) throw new Error(`いいねした人の投稿が、知らない人のもっと新しい投稿より上にない（${likedY} / ${strangerY}）`);
+  if (await visible(page, "おすすめ：ミュートした人の投稿")) throw new Error("ミュートした人の投稿が出ている");
+  if (await visible(page, "おすすめ：自分の投稿")) throw new Error("自分の投稿が出ている");
+  // 並びを決めたあとに届いたもの：勝手に入れず、「新しいのろし」で知らせ、押したら上に足す
+  await sleep(1500);
+  await note(liked, "おすすめ：あとから届いた投稿", 0);
+  await until(() => visible(page, /新しいのろし/), "あとから見つけたものが「新しいのろし」に溜まらない", 15_000);
+  if (await visible(page, "おすすめ：あとから届いた投稿")) throw new Error("あとから届いた投稿を、押す前に一覧へ入れている");
+  await page.getByText(/新しいのろし/).first().click();
+  await until(() => visible(page, "おすすめ：あとから届いた投稿"), "「新しいのろし」を押しても入らない");
+  await sleep(800);
+  if (!((await yOf("おすすめ：あとから届いた投稿")) < (await yOf("おすすめ：フォローのフォローの投稿")))) throw new Error("「新しいのろし」で入れたものが上に来ていない");
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "foryou.png") });
+  return page;
+});
+
+test("おすすめ（英語・小さな iPhone の幅）：タブは For you、札も英語で、375 の幅で崩れない。前の版の並びの人にも「フォロー」のすぐあとに 1 回だけ足す", async () => {
+  const me = user("e2e-fy-en");
+  const friend = user("e2e-fy-en-friend");
+  const fof = user("e2e-fy-en-fof");
+  for (const u of [friend, fof]) await profile(u);
+  await contacts(me, [friend]);
+  await contacts(friend, [fof]);
+  await note(fof, "For you: a post from someone your friend follows, about bitcoin and coffee", 120);
+  // 前の版（版 1）で、自分で並べていた人
+  const page = await open(me, { width: 375, height: 667, locale: "en-US", prefs: { homeFeeds: ["english", "relay"] } });
+  const tabs = await page.getByRole("tab").allInnerTexts();
+  if (tabs.findIndex((x) => x.includes("For you")) !== 1) throw new Error(`For you のタブが Following のすぐあとにない（${tabs.join(" / ")}）`);
+  await page.getByRole("tab", { name: "For you", exact: true }).click();
+  await until(() => visible(page, "For you: a post from someone"), "英語の画面で、おすすめの投稿が出ない", 20_000);
+  await until(async () => (await page.getByLabel("Why you see this: Followed by 1 person you follow").count()) > 0, "英語の札が出ない", 15_000);
+  // 横にはみ出さない
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+  if (wide > 375) throw new Error(`375 の幅で横にはみ出している（${wide}）`);
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "foryou-en-375.png") });
   return page;
 });
 

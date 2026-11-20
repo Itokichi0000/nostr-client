@@ -146,6 +146,12 @@ type Prefs = {
   /** ほかの人のけむりを見たら、上げた人にだけ「見ました」を知らせる（stories.ts の sendStoryView） */
   storyViews: boolean;
   setStoryViews: (on: boolean) => void;
+  /** DM の既読：送る・見る（1 対 1。相手も Noroshi でオンのときだけ伝わる。オフにすると相手の既読も見えない。nostr/dm/receipts.ts） */
+  readReceipts: boolean;
+  setReadReceipts: (on: boolean) => void;
+  /** DM の入力中…：送る・見る（1 対 1。nostr/dm/receipts.ts） */
+  typingIndicator: boolean;
+  setTypingIndicator: (on: boolean) => void;
   /** けむりが消えるまでの時間（前回選んだもの） */
   storyHours: number;
   setStoryHours: (h: number) => void;
@@ -206,7 +212,7 @@ export const isTabOrder = (v: unknown): v is string[] =>
   Array.isArray(v) && v.length === DEFAULT_TAB_ORDER.length && DEFAULT_TAB_ORDER.every((t) => v.includes(t));
 
 /** ホームに初めから出すフィード（「フォロー」のほか）。ほかは「＋」から足す */
-export const DEFAULT_HOME_FEEDS = ["highlights", "japanese", "plaza"];
+export const DEFAULT_HOME_FEEDS = ["foryou", "highlights", "japanese", "plaza"];
 
 export const usePrefs = create<Prefs>()(
   persist(
@@ -305,6 +311,11 @@ export const usePrefs = create<Prefs>()(
       setLeaveFootprints: (leaveFootprints) => set({ leaveFootprints }),
       storyViews: false,
       setStoryViews: (storyViews) => set({ storyViews }),
+      // DM の既読・入力中は、はじめからオン（2026-11-20 本人の選択。相手も Noroshi でオンのときだけ伝わる）
+      readReceipts: true,
+      setReadReceipts: (readReceipts) => set({ readReceipts }),
+      typingIndicator: true,
+      setTypingIndicator: (typingIndicator) => set({ typingIndicator }),
       storyHours: 24,
       setStoryHours: (storyHours) => set({ storyHours }),
       profileLayout: "owner",
@@ -350,12 +361,13 @@ export const usePrefs = create<Prefs>()(
       name: "sats-os-nostr.prefs",
       // 同期ストレージなので起動直後から値が読める（テーマのちらつき防止、NDK の初期化に使う）
       storage: createJSONStorage(() => kv),
-      version: 5,
+      version: 6,
       // 版 2：ホームの上の「今日のハイライト」のボタンを、フィードのタブ（ハイライト）に移した。前の版の人にも 1 回だけ足す
       // 版 3：投稿の見た目のおすすめを「もちもち」にした（2026-11-01）。前のおすすめ（ぽかぽか）のままの人だけ移す（自分で選んだ人はそのまま）
       // 版 4：広場を、見出しの切り替え（タイムライン／広場）からホームのタブ（日本語のとなり）に移した（2026-11-02）。
       // 前の版の人にも 1 回だけ足す。広場で見ていた人は、広場のタブを開いたまま（日本語の広場を見ていたら、日本語の広場）
       // 版 5：投稿の見た目の細かい選び方と色のテーマをやめ、着せ替え（skin）にした（2026-11-16）。みんな「ポップ」にして、メインの色は着せ替えの色に
+      // 版 6：ホームのフィードに「おすすめ」（foryou）を足した（2026-11-20）。前の版の人にも 1 回だけ、「フォロー」のすぐあと（並びの先頭）に足す
       migrate: (persisted, version) => {
         const p = (persisted ?? {}) as Partial<Prefs>;
         if (version < 2 && Array.isArray(p.homeFeeds) && !p.homeFeeds.includes("highlights")) {
@@ -373,6 +385,7 @@ export const usePrefs = create<Prefs>()(
           }
           delete old.homeView;
         }
+        if (version < 6 && Array.isArray(p.homeFeeds) && !p.homeFeeds.includes("foryou")) p.homeFeeds = ["foryou", ...p.homeFeeds];
         // 前の初期値（炎のオレンジ）のままの人は、着せ替えのもとの色にする（自分で選んだ色はそのまま）
         if (version < 5 && (p as Record<string, unknown>).accent === "flame") delete (p as Record<string, unknown>).accent;
         return p as Prefs;
@@ -426,6 +439,8 @@ export const usePrefs = create<Prefs>()(
         if (p.appTone !== undefined && !["normal", "kansai", "bushi", "gyaru"].includes(p.appTone)) delete p.appTone;
         if (p.language !== undefined && !["auto", "ja", "en"].includes(p.language)) delete p.language;
         if (p.mascot !== undefined && typeof p.mascot !== "boolean") delete p.mascot;
+        if (p.readReceipts !== undefined && typeof p.readReceipts !== "boolean") delete p.readReceipts;
+        if (p.typingIndicator !== undefined && typeof p.typingIndicator !== "boolean") delete p.typingIndicator;
         // 2026-11-16 にやめた設定（広場の服・ちゃぶ台・季節の行事・お賽銭）は読み捨てる
         for (const k of ["plazaOutfit", "chabudai", "seasonalShows", "saisenZap"]) delete (p as Record<string, unknown>)[k];
         if (p.muteUntil !== undefined) {

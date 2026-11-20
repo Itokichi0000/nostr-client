@@ -23,6 +23,7 @@ import {
 import { FeedSwipe } from "@/components/home/FeedSwipe";
 import { FeedTabs } from "@/components/home/FeedTabs";
 import { HighlightsList, useHighlightsFeed, usePopularFeed } from "@/components/home/HighlightsList";
+import { ForYouList, useForYouFeed } from "@/components/home/ForYouFeed";
 import { ArticleFeed } from "@/components/article/ArticleFeed";
 import { PhotoGrid } from "@/components/home/PhotoGrid";
 import { HomeHeader } from "@/components/home/HomeHeader";
@@ -58,6 +59,7 @@ import { joinFilters, MEDIA_KINDS, mediaFeedFilter, needsMediaFilter, VIDEO_KIND
 
 type FeedId =
   | "follow"
+  | "foryou"
   | "highlights"
   | "topic"
   | "japanese"
@@ -263,6 +265,8 @@ export default function FeedScreen() {
   const highlights = useHighlightsFeed(highlightsList);
   // 人気のタブ：大きなリレーの最近の投稿を、反応の多い順に（ハイライトと同じ並べ方）
   const popular = usePopularFeed(feed === "popular", devMode ? [DEV_RELAY_URL] : GLOBAL_RELAYS);
+  // あなたへのおすすめ：フォローのフォローと世界のリレーから集め、端末の中だけで点数を付けて並べる（ほかのタブにいるあいだは読まない）
+  const forYou = useForYouFeed(feed === "foryou");
   // 記事のフィードは自分の一覧（ArticleFeed）が読む
   const articlesList = (feed as FeedId | ArticleFeedId) === "articles";
   // 言葉ごとのフィード（English・中文など）
@@ -278,6 +282,8 @@ export default function FeedScreen() {
         ? { filter: { kinds: [NDKKind.Text], authors: followAuthors, since: midnightSince }, key: `midnight:${midnightSince}`, revision: hashList(followAuthors) }
         : { filter: null, key: "midnight:closed" };
     if (highlightsList) return { filter: null, key: "highlights" };
+    // おすすめは自分の一覧（useForYouFeed）が読む
+    if (feed === "foryou") return { filter: null, key: "foryou" };
     // おすすめのフィード（DVM）は自分の一覧（DvmFeedView）が読む
     if (feed.startsWith("dvm:")) return { filter: null, key: feed };
     if (articlesList) return { filter: null, key: "articles" };
@@ -530,6 +536,8 @@ export default function FeedScreen() {
         />
       ) : feed === MIDNIGHT_FEED && !midnight.open ? (
         <MidnightClosed opensIn={midnight.opensIn} off={!midnight.on} />
+      ) : feed === "foryou" ? (
+        <ForYouList feed={forYou} onScrolled={onScrolled} rememberPosition={me ? `home:${me}` : undefined} />
       ) : feed === "highlights" ? (
         <HighlightsList feed={highlights} />
       ) : feed === "popular" ? (

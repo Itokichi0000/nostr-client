@@ -18,9 +18,12 @@ import { articleDraftKey } from "./articles";
 import { forgetBlockedRelays } from "./blockedRelays";
 import { forgetEventReminders } from "./calendarEdit";
 import { forgetChannels } from "./channels28";
+import { forgetCollab } from "./collab";
 import { forgetDms } from "./dm/store";
+import { forgetReceipts } from "./dm/receipts";
 import { forgetDraftSync } from "./draftSync";
 import { forgetFootprints } from "./footprints";
+import { forgetForYou } from "./forYouSignals";
 import { forgetMarmot } from "./marmot/engine";
 import { forgetMuteSync } from "./muteSync";
 import { forgetRemoteSigner } from "./nip46";
@@ -63,7 +66,10 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   forgetStories(pubkey);
   forgetBadges(pubkey);
   forgetFootprints(pubkey);
+  forgetReceipts(pubkey);
   forgetPersonNotes(pubkey);
+  // 共同投稿の返事（断った・承認したもの。nostr/collab.ts）
+  forgetCollab(pubkey);
   forgetMeetings(pubkey);
   forgetReminders(pubkey);
   forgetPlazaRead(pubkey);
@@ -83,6 +89,8 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   // 集める・育てる：解いた実績・あいさつした人（lib/play/collectStore.ts）
   forgetCollect(pubkey);
   forgetOnThisDay(pubkey);
+  // ホームの「おすすめ」の手がかり（フォローのフォローの数を端末に置いている）
+  forgetForYou(pubkey);
   forgetBlockedRelays(pubkey);
   forgetMuteSync(pubkey);
   forgetPrivateTags(pubkey);

@@ -1,0 +1,70 @@
+// 英語の辞書：音声ルーム（声で話す部屋。Nostr Nests と同じ形の kind 30312）
+import type { Dict } from "../index";
+
+const audioRooms: Dict = {
+  // ── 一覧・メニュー
+  "音声ルーム": "Audio rooms",
+  "声で話す部屋": "Talk by voice",
+  "声で話す部屋（Nostr Nests の部屋も並ぶ）": "Rooms where people talk by voice (Nostr Nests rooms too)",
+  "声で話す部屋です。開いただけでは入りません。「入って聞く」を押すと入り、マイクは自分で入れるまで使いません。Nostr Nests の部屋も並びます":
+    "Rooms where people talk by voice. Opening a room doesn't join it. Tap “Join and listen” to enter; your mic stays off until you turn it on. Nostr Nests rooms are listed too",
+  "声で話す部屋です（Nostr Nests と同じ形）。この版では、部屋のチャットと、だれがいるかを見られます。声は Nests で聞けます":
+    "Rooms where people talk by voice (the same format as Nostr Nests). In this version you can see the room chat and who's there. Listen to the voices on Nests",
+  "いまライブの部屋はありません": "No rooms are live right now",
+  "部屋を作ると、ここに出ます": "Rooms you create show up here",
+  "音声ルーム：{title}（{n} 人）": (v) => `Audio room: ${v.title} (${v.n})`,
+  // ── 作る
+  "部屋を作る": "Create a room",
+  "部屋を作りました": "Room created",
+  "声で話す部屋を作ります。部屋の名前と説明は公開され、だれでも見られます。声は Nostr Nests のサーバーが運びます（Nests のアプリ・サイトからも入れます）":
+    "Create a room to talk by voice. The room name and description are public. Voices are carried by the Nostr Nests server (people can join from the Nests app and site too)",
+  "例：夜のビットコイン雑談": "e.g. Late-night Bitcoin chat",
+  "どんな話をするか": "What you'll talk about",
+  "部屋の名前は {n} 文字までです": (v) => `Room names can be up to ${v.n} characters`,
+  "説明は {n} 文字までです": (v) => `Descriptions can be up to ${v.n} characters`,
+  "署名したアカウントが違います": "It was signed by a different account",
+  // ── 部屋の中
+  "ホスト：{name}": (v) => `Host: ${v.name}`,
+  "名前のない部屋": "Untitled room",
+  "部屋を読み込んでいます…": "Loading the room…",
+  "話す人（{n}）": (v) => `Speakers (${v.n})`,
+  "聞いている人（{n}）": (v) => `Listeners (${v.n})`,
+  "聞いている人（{n}）· 手を挙げている人 {h}": (v) => `Listeners (${v.n}) · ${v.h} raised hand${v.h === 1 ? "" : "s"}`,
+  "まだだれもいません": "No one is here yet",
+  "入って聞く": "Join and listen",
+  "マイクを入れる": "Turn mic on",
+  "マイクを切る": "Turn mic off",
+  "手を挙げる": "Raise hand",
+  "手を下ろす": "Lower hand",
+  "部屋のチャットに書く": "Write in the room chat",
+  "話す人にする": "Make a speaker",
+  "話す人から外す": "Remove as speaker",
+  "部屋を終える": "End the room",
+  "部屋を終えますか？": "End this room?",
+  "部屋は「終了」になり、一覧から消えます。入っている人の声も止まります": "The room will be marked as ended and leave the list. Everyone's audio stops too",
+  "終える": "End",
+  "部屋を終えました": "Room ended",
+  "この版では声を聞けません": "This version can't play voices",
+  "声のサーバーから切れました": "Disconnected from the voice server",
+  // ── 人
+  "ホスト": "Host",
+  "管理": "Moderator",
+  "話す人": "Speaker",
+  "聞いている人": "Listener",
+  "話しています": "speaking",
+  "手を挙げています": "hand raised",
+  "マイクを切っています": "mic off",
+  "{name}（{state}）": (v) => `${v.name} (${v.state})`,
+  // ── 声が使えないとき
+  "この版の Noroshi では、まだ声を聞けません（声を運ぶ部品が入っていません）。部屋のチャットと、だれがいるかは見られます。声は Nests で聞けます":
+    "This version of Noroshi can't play voices yet (the part that carries audio isn't included). You can see the room chat and who's here. Listen to the voices on Nests",
+  "この部屋の声のサーバーは、Noroshi では使えません。チャットと、だれがいるかだけ見られます": "Noroshi can't use this room's voice server. You can only see the chat and who's here",
+  "Nests で開く": "Open in Nests",
+  // ── 声のサーバー（札）
+  "この部屋の声のサーバーは使えません": "This room's voice server can't be used",
+  "声のサーバーにつながりませんでした": "Couldn't reach the voice server",
+  "声のサーバーが {status} を返しました": (v) => `The voice server returned ${v.status}`,
+  "声のサーバーの返事が読めませんでした": "Couldn't read the voice server's reply",
+};
+
+export default audioRooms;
