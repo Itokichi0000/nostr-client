@@ -1,13 +1,12 @@
-// 投稿の下のボタン（返信・リポスト・リアクション・Zap・⋯）の見た目。形は着せ替えで決まる（theme/postLook.ts）：
-// ポップ（太い線の札。済んだら色で塗って、右下へずらした影）と、もちもち（下に厚みのあるぷっくりしたボタン）。
+// 投稿の下のボタン（返信・リポスト・リアクション・Zap・⋯）の見た目。設定の「投稿のボタン」で決まる（theme/postLook.ts）：
+// もちもち（下に厚みのあるぷっくりしたボタン）と、飾りなし（flat。アイコンと数だけ）。
 // 押す・長押しの動きは NoteRow.tsx の Action が受け持ち、ここは見た目だけを描く（設定画面の見本にもそのまま使う）
 import type { ReactNode } from "react";
 import { View, type ViewStyle } from "react-native";
 
 import { ACTION_COLORS, type ActionKind, type ActionStyleId } from "@/theme/postLook";
-import type { Skin } from "@/theme/skins";
-import { useSkin, useTheme } from "@/theme/ThemeProvider";
-import { mixColor, type Theme } from "@/theme/themes";
+import { useTheme } from "@/theme/ThemeProvider";
+import { mixColor } from "@/theme/themes";
 import { Icon, type IconName } from "../icons/Icon";
 import { Kick, useRiseCount } from "../Flair";
 import { Bump } from "../motion";
@@ -30,27 +29,12 @@ type Props = {
   bump?: boolean;
 };
 
-/** ポップの済んだときの塗り（操作ごと） */
-export function popFill(kind: ActionKind, skin: Skin): string {
-  if (kind === "reply") return skin.hi.reply;
-  if (kind === "repost") return skin.hi.repost;
-  if (kind === "zap") return skin.hi.zap;
-  if (kind === "react") return skin.hi.like;
-  return skin.hi.tag;
-}
-
-/** リアクション済みのボタンに出す「＋」の色（済んだときの地の上で見える色） */
-export function plusInk(look: ActionStyleId, _theme: Theme, skin: Skin): string {
-  return look === "pop" ? skin.hi.hiText : "#fff";
-}
-
-/** ボタンの並びの入れもの（詰めて間を均等に。ポップはずらした影の分だけ右と下をあける） */
+/** ボタンの並びの入れもの（詰めて間を均等に） */
 const ROW_DEFAULT: ViewStyle = { maxWidth: 420, justifyContent: "space-between", gap: 4 };
-const ROW_POP: ViewStyle = { maxWidth: 420, justifyContent: "space-between", gap: 4, paddingRight: 3, paddingBottom: 2 };
 /** 飾りなし：同じ幅のボタンを均等に並べる（どの投稿でもアイコンの位置がそろう。左のアイコンは本文の頭にそろえる） */
 const ROW_FLAT: ViewStyle = { maxWidth: 440, justifyContent: "space-between", marginLeft: -8, marginRight: -4 };
 export function actionRowStyle(look: ActionStyleId): ViewStyle {
-  return look === "pop" ? ROW_POP : look === "flat" ? ROW_FLAT : ROW_DEFAULT;
+  return look === "flat" ? ROW_FLAT : ROW_DEFAULT;
 }
 
 /** 飾りなしのボタンの幅（数が 4 桁でも収まる。⋯ は狭く） */
@@ -59,7 +43,6 @@ const FLAT_MORE_W = 36;
 
 export function ActionFace({ look, kind, icon, glyph, count, active = false, lit = false, bump = false }: Props) {
   const { colors, light } = useTheme();
-  const { skin, chipLine } = useSkin();
   const color = kind === "more" ? colors.sub : ACTION_COLORS[kind];
   const strong = active && kind !== "more";
 
@@ -82,33 +65,6 @@ export function ActionFace({ look, kind, icon, glyph, count, active = false, lit
           <Pop kind={kind} on={bump}>{glyph ?? <Icon name={icon} size={18} color={lit && kind !== "more" ? color : tint} weight={strong ? 2.4 : 2} />}</Pop>
         </View>
         {count ? <Count text={count} color={strong ? color : colors.sub} /> : null}
-      </View>
-    );
-  }
-
-  if (look === "pop") {
-    // ポップ：太い線の札。済んだら操作の色で塗り、右下へずらした影。押している・乗せているあいだは淡く色を付ける
-    const fill = strong ? popFill(kind, skin) : lit ? mixColor(colors.panel, popFill(kind, skin), 0.45) : colors.panel;
-    const fg = strong ? skin.hi.hiText : colors.fg;
-    return (
-      <View
-        style={{
-          height: 34,
-          minWidth: kind === "more" ? 36 : 40,
-          paddingHorizontal: count ? 10 : 8,
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 5,
-          borderRadius: Math.min(12, skin.radius * 0.6),
-          borderWidth: chipLine,
-          borderColor: skin.ink,
-          backgroundColor: fill,
-          boxShadow: strong ? `2px 2px 0 ${skin.ink}` : undefined,
-        }}
-      >
-        <Pop kind={kind} on={bump}>{glyph ?? <Icon name={icon} size={16} color={fg} weight={2.5} />}</Pop>
-        {count ? <Count text={count} color={fg} /> : null}
       </View>
     );
   }

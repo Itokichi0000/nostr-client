@@ -9,20 +9,19 @@ import { Icon } from "@/components/icons/Icon";
 import { Txt } from "@/components/Txt";
 import { displayName } from "@/lib/format";
 import { useAccount } from "@/nostr/account";
-import { useSkin, useTheme } from "@/theme/ThemeProvider";
+import { useTheme } from "@/theme/ThemeProvider";
 import { t } from "@/i18n";
 
 /** 重ねたアイコン（左から書かれた順。ふちは地の色で、重なりを見分ける） */
 export function AvatarStack({ people, size = 18 }: { people: readonly string[]; size?: number }) {
   const { colors } = useTheme();
-  const { pop, skin, chipLine } = useSkin();
-  const ring = pop ? Math.max(1.5, chipLine - 1) : 1.5;
+  const ring = 1.5;
   return (
     <View className="flex-row" accessible={false}>
       {people.slice(0, 3).map((pk, i) => (
         <View
           key={pk}
-          style={{ marginLeft: i === 0 ? 0 : -Math.round(size * 0.35), borderRadius: 999, borderWidth: ring, borderColor: pop ? skin.ink : colors.panel, zIndex: 3 - i }}
+          style={{ marginLeft: i === 0 ? 0 : -Math.round(size * 0.35), borderRadius: 999, borderWidth: ring, borderColor: colors.panel, zIndex: 3 - i }}
         >
           <Avatar pubkey={pk} size={size} />
         </View>

@@ -38,8 +38,8 @@ import { isGroupKey } from "@/nostr/dm/wrap";
 import { useMutedPubkeys } from "@/nostr/mute";
 import { useDmRequestCheck } from "@/nostr/shield";
 import { stampByShortcode } from "@/nostr/stamps";
-import { useSkin, useTheme, SkinArea } from "@/theme/ThemeProvider";
-import { CountBadge, Notice, RoundIconButton, usePopCard, usePopUnreadFill } from "@/components/skin/Pop";
+import { useTheme } from "@/theme/ThemeProvider";
+import { CountBadge, Notice } from "@/components/RoundIconButton";
 import { ListGuard } from "@/components/ListGuard";
 import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
 import { RowPress } from "@/components/motion";
@@ -149,10 +149,6 @@ const ConversationRow = memo(function ConversationRow({
   draftTick?: number;
 }) {
   const pinned = useConvPrefs((s) => s.pinned.includes(peer));
-  // ポップ：1 行ずつ、太い線とずらした影のカード（未読は淡い黄の地）
-  const { pop, skin, chipLine } = useSkin();
-  const unreadFill = usePopUnreadFill();
-  const card = usePopCard({ fill: unread > 0 ? unreadFill : undefined });
   // 書きかけの下書きがあれば、最後のメッセージの代わりに「下書き：…」と出す（端末の中の下書き。一覧に戻るたびに読み直す。
   // 読むのはメモリの写し：convPrefs.ts）
   const draft = loadDraft(peer).replace(/\s+/g, " ").trim();
@@ -187,14 +183,12 @@ const ConversationRow = memo(function ConversationRow({
       onLongPress={() => openConversationMenu(peer, name, last, unread)}
       delayLongPress={400}
       accessibilityHint={t("長押しで、ピン留め・通知・未読・一覧から外す。右へはらうと既読・未読、左へはらうとピン留め")}
-      className={`flex-row items-center gap-[12px] ${pop ? "px-[12px] py-[10px]" : "px-[16px] py-[9px]"}`}
-      style={card ?? undefined}
-      radius={card ? (card.borderRadius as number) : undefined}
+      className="flex-row items-center gap-[12px] px-[16px] py-[9px]"
       accessibilityRole="button"
       accessibilityLabel={t("{name}{unread}{mention}。{text}。{time}", { name, unread: unread > 0 ? t("、未読 {n}件", { n: unread }) : "", mention: mentioned ? t("、あなたへのメンションあり") : "", text: draft ? t("下書き：{text}", { text: draft.slice(0, 60) }) : `${prefix}${lastText(last).slice(0, 60)}`, time: relativeTime(last.createdAt) })}
     >
       {/* Messenger と同じく、大きなアイコン・名前・最後のひとことと時刻を 1 行に。未読は太字と右の印 */}
-      <ConversationAvatar conv={peer} size={pop ? 52 : 56} border={unread > 0 ? "accent" : "line"} />
+      <ConversationAvatar conv={peer} size={56} border={unread > 0 ? "accent" : "line"} />
       <View className="min-w-0 flex-1 gap-[2px]">
         <View className="flex-row items-center gap-[5px]">
           {group ? <Icon name="users" size={13} tone="sub" /> : null}
@@ -229,15 +223,9 @@ const ConversationRow = memo(function ConversationRow({
       </View>
       {mentioned ? (
         // 通知を切った会話でも、メンションの印は目立たせる
-        pop ? (
-          <View style={{ width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: skin.hi.reply, borderWidth: chipLine, borderColor: skin.ink }}>
-            <Icon name="at" size={13} color={skin.hi.hiText} weight={2.8} />
-          </View>
-        ) : (
-          <View className="h-[22px] w-[22px] items-center justify-center rounded-full bg-accent">
-            <Icon name="at" size={13} tone="panel" weight={2.6} />
-          </View>
-        )
+        <View className="h-[22px] w-[22px] items-center justify-center rounded-full bg-accent">
+          <Icon name="at" size={13} tone="panel" weight={2.6} />
+        </View>
       ) : null}
       {unread > 0 ? <CountBadge n={unread} muted={muted} /> : null}
     </RowPress>
@@ -281,7 +269,7 @@ function RecipientRow({ pubkey, name, nip05 }: { pubkey: string; name: string; n
   );
 }
 
-function DmListScreenInner() {
+export default function DmListScreen() {
   const canSign = useCanSign();
   // 一覧に要るものだけを見る（相手の DM 用リレー・開いている会話などが変わるたびに描き直さない）
   const state = useDmStore(
@@ -290,7 +278,6 @@ function DmListScreenInner() {
   const muted = useMutedPubkeys();
   const relayCount = useAnyRelayConnected() ? 1 : 0;
   const { colors } = useTheme();
-  const { pop, skin, chipLine } = useSkin();
   // 引っぱって更新したあいだだけくるくるを出す
   const [pulled, setPulled] = useState(false);
   // 読み込み中の影をいつまでも出さない（リレーにつながっていないと ready にならない）。アカウントごとに待つ
@@ -405,40 +392,27 @@ function DmListScreenInner() {
         title={t("メッセージ")}
         right={
           canSign ? (
-            pop ? (
-              <View className="flex-row items-center gap-[10px] pr-[4px]">
-                <RoundIconButton icon="award" label={t("スター付きのメッセージ")} onPress={() => router.push("/dm-starred")} size={34} />
-                <RoundIconButton
-                  icon={composing ? "close" : "edit"}
-                  label={t("新しいメッセージ")}
-                  onPress={() => setComposing((v) => !v)}
-                  size={34}
-                  style={composing ? { backgroundColor: skin.hi.tab } : undefined}
-                />
-              </View>
-            ) : (
             <View className="flex-row items-center gap-[2px]">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t("スター付きのメッセージ")}
-              hitSlop={8}
-              onPress={() => router.push("/dm-starred")}
-              className="h-[36px] w-[36px] items-center justify-center rounded-full"
-            >
-              <Icon name="award" size={20} tone="accent" />
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t("新しいメッセージ")}
-              accessibilityState={{ expanded: composing }}
-              hitSlop={8}
-              onPress={() => setComposing((v) => !v)}
-              className={`h-[36px] w-[36px] items-center justify-center rounded-full ${composing ? "bg-soft" : ""}`}
-            >
-              <Icon name={composing ? "close" : "edit"} size={21} tone="accent" />
-            </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t("スター付きのメッセージ")}
+                hitSlop={8}
+                onPress={() => router.push("/dm-starred")}
+                className="h-[36px] w-[36px] items-center justify-center rounded-full"
+              >
+                <Icon name="award" size={20} tone="accent" />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t("新しいメッセージ")}
+                accessibilityState={{ expanded: composing }}
+                hitSlop={8}
+                onPress={() => setComposing((v) => !v)}
+                className={`h-[36px] w-[36px] items-center justify-center rounded-full ${composing ? "bg-soft" : ""}`}
+              >
+                <Icon name={composing ? "close" : "edit"} size={21} tone="accent" />
+              </Pressable>
             </View>
-            )
           ) : undefined
         }
       >
@@ -565,10 +539,9 @@ function DmListScreenInner() {
                     feedback.tap();
                     setBox(b.id);
                   }}
-                  className={`rounded-full px-[14px] py-[6px] ${pop ? "" : on ? "bg-accent" : "bg-chip"}`}
-                  style={pop ? { backgroundColor: on ? skin.hi.tab : colors.panel, borderWidth: chipLine, borderColor: skin.ink, boxShadow: on ? `2px 2px 0 ${skin.ink}` : undefined } : undefined}
+                  className={`rounded-full px-[14px] py-[6px] ${on ? "bg-accent" : "bg-chip"}`}
                 >
-                  <Txt tone={pop ? "fg" : on ? "panel" : "sub"} className="text-[13px] font-bold" style={pop && on ? { color: skin.hi.hiText } : undefined}>
+                  <Txt tone={on ? "panel" : "sub"} className="text-[13px] font-bold">
                     {b.label}
                   </Txt>
                 </Pressable>
@@ -583,9 +556,8 @@ function DmListScreenInner() {
             </Txt>
           </Notice>
         ) : null}
-        {pop ? null : <DashedLine />}
-        {/* ポップは 1 件ずつのカードなので、うしろは画面の地の色 */}
-        <View className={pop ? "flex-1 bg-page" : "flex-1"}>
+        <DashedLine />
+        <View className="flex-1">
           <ListGuard>
             <FlashList
               maxItemsInRecyclePool={RECYCLE_POOL}
@@ -652,11 +624,3 @@ function DmListScreenInner() {
   );
 }
 
-/** 画面ごとの見た目（設定 → 色と投稿の見た目 → 画面ごと）。「シンプル」なら着せ替えの飾りを付けない */
-export default function DmListScreen() {
-  return (
-    <SkinArea area="dm">
-      <DmListScreenInner />
-    </SkinArea>
-  );
-}

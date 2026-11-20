@@ -5,7 +5,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 import { DEFAULT_RELAYS, INITIAL_RELAY_MODE, LEGACY_DEFAULT_RELAYS, type RelayMode } from "@/config/relays";
 import { isAccentPref, isThemeMode, type AccentPref, type ThemeMode } from "@/theme/themes";
-import { DEFAULT_SKIN, isSkinCard, isSkinId, isSkinLine, type SkinCard, type SkinId, type SkinLine } from "@/theme/skins";
+import { DEFAULT_SKIN, isSkinId, type SkinId } from "@/theme/skins";
 import { cleanStoryRingLook, DEFAULT_STORY_RING_LOOK, type StoryRingLook } from "@/theme/postLook";
 import { cleanUiStyle, DEFAULT_UI_STYLE, type UiStyle } from "@/theme/uiStyle";
 import { kv } from "./kv";
@@ -41,16 +41,10 @@ type Prefs = {
   /** メインの色（アクセントの色）。"theme" は着せ替えにもとからある色 */
   accent: AccentPref;
   setAccent: (accent: AccentPref) => void;
-  /** 着せ替え（アプリ全体のデザイン。theme/skins.ts）。選ぶとメインの色は着せ替えのもとの色に戻す */
+  /** 着せ替え（アプリ全体のデザイン。theme/skins.ts）。いまは「いつもの」だけ（10-106 章）。選ぶとメインの色は着せ替えのもとの色に戻す */
   skin: SkinId;
   setSkin: (skin: SkinId) => void;
-  /** 着せ替えの線の太さ（細い・ふつう・太い） */
-  skinLine: SkinLine;
-  setSkinLine: (line: SkinLine) => void;
-  /** 投稿のカードの色（着せ替えに合わせる・白・人ごとの色） */
-  skinCard: SkinCard;
-  setSkinCard: (card: SkinCard) => void;
-  /** 画面ごとの見た目（シンプル・デザインに合わせる。theme/uiStyle.ts） */
+  /** 投稿の並べ方とボタン（区切り線のリスト・もちもち。theme/uiStyle.ts） */
   uiStyle: UiStyle;
   setUiStyle: (style: Partial<UiStyle>) => void;
   sound: boolean;
@@ -222,10 +216,6 @@ export const usePrefs = create<Prefs>()(
       setAccent: (accent) => set({ accent: isAccentPref(accent) ? accent : "theme" }),
       skin: DEFAULT_SKIN,
       setSkin: (skin) => set({ skin: isSkinId(skin) ? skin : DEFAULT_SKIN, accent: "theme" }),
-      skinLine: "normal",
-      setSkinLine: (skinLine) => set({ skinLine: isSkinLine(skinLine) ? skinLine : "normal" }),
-      skinCard: "auto",
-      setSkinCard: (skinCard) => set({ skinCard: isSkinCard(skinCard) ? skinCard : "auto" }),
       uiStyle: DEFAULT_UI_STYLE,
       setUiStyle: (style) => set((st) => ({ uiStyle: cleanUiStyle({ ...st.uiStyle, ...style }) })),
       sound: true,
@@ -409,9 +399,9 @@ export const usePrefs = create<Prefs>()(
         // 色：知らない明るさ・アクセントの色・色のテーマは初期値に戻す
         if (p.themeMode !== undefined && !isThemeMode(p.themeMode)) delete p.themeMode;
         if (p.accent !== undefined && !isAccentPref(p.accent)) delete p.accent;
+        // ネオブルータルの着せ替え（pop・night・soft・colorful・sticker）は 2026-11-20 に消した。選んでいた人は「いつもの」に戻る（10-106 章）
         if (p.skin !== undefined && !isSkinId(p.skin)) delete p.skin;
-        if (p.skinLine !== undefined && !isSkinLine(p.skinLine)) delete p.skinLine;
-        if (p.skinCard !== undefined && !isSkinCard(p.skinCard)) delete p.skinCard;
+        for (const k of ["skinLine", "skinCard"]) delete (p as Record<string, unknown>)[k];
         if (p.uiStyle !== undefined) p.uiStyle = cleanUiStyle(p.uiStyle);
         // 投稿の見た目の細かい選び方と色のテーマ（2026-11-16 にやめた。着せ替えにした）
         for (const k of ["palette", "postLayout", "postFrame", "actionStyle", "reactionStyle", "repostStyle"]) delete (p as Record<string, unknown>)[k];

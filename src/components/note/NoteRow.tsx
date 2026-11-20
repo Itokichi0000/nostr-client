@@ -15,7 +15,7 @@ import { useAccount, useCanSign } from "@/nostr/account";
 import { remember, useFetchEvent } from "@/nostr/eventCache";
 import { ndk } from "@/nostr/ndk";
 import { useNip05 } from "@/nostr/nip05";
-import { useSkin, useTheme } from "@/theme/ThemeProvider";
+import { useTheme } from "@/theme/ThemeProvider";
 import { usePostLook } from "@/theme/usePostLook";
 import { ACTION_COLORS, personColor, type ActionKind, type ActionStyleId, type PostLayoutId } from "@/theme/postLook";
 import { myLabels, useNoteStats, wantReactionDetail, watchStats } from "@/nostr/stats";
@@ -25,7 +25,7 @@ import { Icon, type IconName } from "../icons/Icon";
 import { FxOnce, Kick, useRiseCount, type KickKind } from "../Flair";
 import { MOTION, Pending, PressGlow, SquishView, usePressGlow, useSquish } from "../motion";
 import { Txt } from "../Txt";
-import { ActionFace, actionRowStyle, plusInk } from "./ActionFace";
+import { ActionFace, actionRowStyle } from "./ActionFace";
 import { isHeartQuick } from "./quickReaction";
 import { RepostHead } from "./RepostHeads";
 import { Enter } from "../Enter";
@@ -76,8 +76,6 @@ function NameLine({ pubkey, createdAt, look, collab }: { pubkey: string; created
   const profile = useProfileValue(pubkey);
   const nip05 = typeof profile?.nip05 === "string" ? profile.nip05.trim() : "";
   const ok = useNip05(pubkey, nip05 || undefined);
-  const { skin, chipLine } = useSkin();
-  const pop = look === "pop";
   return (
     <View className="flex-row items-center gap-[5px]">
       {collab && collab.length > 0 ? (
@@ -106,11 +104,6 @@ function NameLine({ pubkey, createdAt, look, collab }: { pubkey: string; created
           </Txt>
           <TimeStamp key={createdAt} at={createdAt} className="text-[13px]" />
         </View>
-      ) : pop ? (
-        // ポップ：時刻は太い線の小さな札（押すと正確な日時）
-        <View className="ml-auto shrink-0 px-[7px]" style={{ borderRadius: 8, borderWidth: Math.max(1.5, chipLine - 0.5), borderColor: skin.ink, backgroundColor: skin.hi.tag }}>
-          <TimeStamp key={createdAt} at={createdAt} className="text-[11.5px] font-bold" style={{ color: skin.hi.hiText }} />
-        </View>
       ) : (
         <View className="ml-auto shrink-0 rounded-full bg-chip px-[8px] py-[1px]">
           <TimeStamp key={createdAt} at={createdAt} className="text-[11.5px] font-bold" />
@@ -121,7 +114,7 @@ function NameLine({ pubkey, createdAt, look, collab }: { pubkey: string; created
 }
 
 /** アイコン（押すとプロフィール）。ring でまわりにその人の色の輪（もちもち） */
-function AvatarLink({ pubkey, size, ring, ink }: { pubkey: string; size: number; ring?: boolean; ink?: { color: string; width: number } }) {
+function AvatarLink({ pubkey, size, ring }: { pubkey: string; size: number; ring?: boolean }) {
   const profile = useProfileValue(pubkey);
   return (
     <HoverCardAnchor pubkey={pubkey}>
@@ -131,12 +124,7 @@ function AvatarLink({ pubkey, size, ring, ink }: { pubkey: string; size: number;
         onPress={() => router.push(`/user/${pubkey}`)}
         hitSlop={4}
       >
-        {ink ? (
-          // ポップ：太い線のふち
-          <View style={{ borderRadius: 999, borderWidth: ink.width, borderColor: ink.color }}>
-            <Avatar pubkey={pubkey} size={size - 2 * ink.width} />
-          </View>
-        ) : ring ? (
+        {ring ? (
           <View style={{ borderRadius: 999, borderWidth: RING_W, borderColor: personColor(pubkey), padding: RING_GAP }}>
             <Avatar pubkey={pubkey} size={size - 2 * (RING_W + RING_GAP)} />
           </View>
@@ -157,11 +145,9 @@ function FocusAuthor({ pubkey }: { pubkey: string }) {
   const profile = useProfileValue(pubkey);
   const handle = useHandle(profile, pubkey);
   const layout = usePostLook().layout;
-  const pop = layout === "pop";
-  const { skin, chipLine } = useSkin();
   return (
     <View className="flex-row items-center gap-[10px]">
-      <AvatarLink pubkey={pubkey} size={54} ring={layout === "mochi"} ink={pop ? { color: skin.ink, width: chipLine } : undefined} />
+      <AvatarLink pubkey={pubkey} size={54} ring={layout === "mochi"} />
       <View className="flex-1 gap-[2px]">
         <Txt
           round
@@ -195,7 +181,7 @@ function FocusCollab({ event }: { event: NDKEvent }) {
 /** もちもちのアイコン（輪を含む大きさ） */
 const MOCHI_AVATAR = 50;
 /** 一覧の行のアイコンの大きさ（並べ方ごと） */
-const avatarSizeOf = (look: PostLayoutId) => (look === "pop" ? 48 : look === "flat" ? 44 : MOCHI_AVATAR);
+const avatarSizeOf = (look: PostLayoutId) => (look === "flat" ? 44 : MOCHI_AVATAR);
 
 /** 「〇〇 への返信」の札。押すと返信先の投稿を開く */
 function ReplyContext({ event }: { event: NDKEvent }) {
@@ -462,8 +448,6 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
   const quick = usePrefs((p) => p.quickReaction);
   const oneTap = usePrefs((p) => p.oneTapZap);
   const look = usePostLook().action;
-  const theme = useTheme();
-  const { skin } = useSkin();
   // Zap は、払っているあいだ淡く、払えたら（zappedByMe）弾んで濃くなる
   const zapping = useZapPending(event.id);
   // 払えた直後なら、⚡ から「+21」を浮かべる
@@ -497,7 +481,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
             <ReactionGlyph label={glyphLabel(l)} url={Object.hasOwn(s.emojiUrls, l) ? s.emojiUrls[l] : undefined} size={15} />
           </Pending>
         ))}
-        <Icon name="plus" size={13} color={plusInk(look, theme, skin)} weight={2.6} />
+        <Icon name="plus" size={13} color="#fff" weight={2.6} />
       </View>
     ) : undefined;
 
@@ -702,17 +686,15 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
   );
 }
 
-/** 一覧の 1 件：左にアイコン、右に名前・本文・操作の 2 列。形は着せ替えで決まる（ポップは太い線のふち、もちもちはその人の色の輪） */
+/** 一覧の 1 件：左にアイコン、右に名前・本文・操作の 2 列（もちもちはアイコンにその人の色の輪） */
 function ListBody({ event, name, showStats, hideReplyContext }: { event: NDKEvent; name: string; showStats: boolean; hideReplyContext?: boolean }) {
   const look = usePostLook().layout;
   // 共同投稿（承認した人・承認待ち。noroshi-collab のない投稿は空のまま。nostr/collab.ts）
   const collab = useCollab(event);
-  const { skin, chipLine } = useSkin();
-  const pop = look === "pop";
   const flat = look === "flat";
   return (
     <View className="flex-row" style={{ gap: flat ? 10 : 11 }}>
-      <AvatarLink pubkey={event.pubkey} size={avatarSizeOf(look)} ring={!pop && !flat} ink={pop ? { color: skin.ink, width: chipLine } : undefined} />
+      <AvatarLink pubkey={event.pubkey} size={avatarSizeOf(look)} ring={!flat} />
       <View className="flex-1" style={{ minWidth: 0, gap: flat ? 2 : 4 }}>
         <NameLine pubkey={event.pubkey} createdAt={event.created_at} look={look} collab={collab.accepted} />
         <CollabPending author={event.pubkey} pending={collab.pending} />

@@ -1,14 +1,12 @@
-// 一覧の投稿の枠。形は着せ替えで決まる：ポップ（太い線とずらした影のカード）と、おもち（mochi）。
+// 一覧の投稿の枠。設定の「投稿の並べ方」で決まる：おもち（mochi）と、飾りなし（flat。区切り線のリスト）。
 // おもちは、その人の色の厚みのあるぷっくりカード。行（NoteRow）を押すと、カードごとむにっと沈む（FramePress）。
 // 長押しのあいだは、どの枠もゆっくり沈み続け、メニューが開くとぽんと戻る（iPhone の長押しメニューの「のぞき見」。usePeek）
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { View } from "react-native";
 
 import { personColor, type PostFrameId } from "@/theme/postLook";
-import { pick } from "@/theme/skins";
-import { PaletteScope, useSkin, useTheme } from "@/theme/ThemeProvider";
+import { useTheme } from "@/theme/ThemeProvider";
 import { mixColor } from "@/theme/themes";
-import { paperTheme } from "../skin/Pop";
 import { Enter } from "../Enter";
 import { SquishView, usePeek } from "../pressFx";
 
@@ -47,6 +45,7 @@ function MochiCard({ pubkey, children }: { pubkey: string; children: ReactNode }
     <View style={{ marginHorizontal: SIDE, marginVertical: GAP }}>
       <Peek round>
         <View
+          testID="post-frame-mochi"
           style={{
             borderRadius: MOCHI_RADIUS,
             backgroundColor: colors.panel,
@@ -144,7 +143,6 @@ export function PostFrame({
 
 function Frame({ frame, pubkey, children }: { frame: PostFrameId; pubkey: string; children: ReactNode }) {
   if (frame === "flat") return <FlatRow>{children}</FlatRow>;
-  if (frame === "pop") return <PopCard pubkey={pubkey}>{children}</PopCard>;
   return <MochiCard pubkey={pubkey}>{children}</MochiCard>;
 }
 
@@ -160,35 +158,3 @@ function FlatRow({ children }: { children: ReactNode }) {
     </View>
   );
 }
-
-/**
- * ポップ：太い線のカードと、右下へずらした影（ぼかさない。下に板を 1 枚置く）。人ごとの色のカード・影の色（夜のポップはネオン）・
- * 傾きとテープ（ステッカー帳）は着せ替えで決まる。一覧の行ごとに置くので、部品は少なく、ずっと動くものは置かない（10-42・10-63 章）
- */
-function PopCard({ pubkey, children }: { pubkey: string; children: ReactNode }) {
-  const { colors } = useTheme();
-  const { skin, line, personCards } = useSkin();
-  const bg = personCards ? skin.cardColors[pick(pubkey, skin.cardColors.length)] : colors.panel;
-  const shadow = skin.shadowColors[pick(pubkey, skin.shadowColors.length, 14)];
-  const tilt = skin.tilt ? (pick(pubkey, 5, 20) - 2) * 0.55 : 0;
-  const d = skin.shadow;
-  return (
-    <View style={{ marginLeft: SIDE, marginRight: SIDE + d, marginTop: GAP + (skin.tape ? 4 : 0), marginBottom: GAP + d, transform: tilt ? [{ rotate: `${tilt}deg` }] : undefined }}>
-      <View pointerEvents="none" style={{ position: "absolute", left: d, top: d, right: -d, bottom: -d, borderRadius: skin.radius, backgroundColor: shadow }} />
-      <Peek round={false} radius={Math.max(0, skin.radius - line)}>
-        <View testID="post-frame-pop" style={{ borderRadius: skin.radius, borderWidth: line, borderColor: skin.ink, backgroundColor: bg, overflow: "hidden" }}>
-          {/* 人ごとの色のカードの上では、文字の色を濃く（夜の着せ替えでも読めるように） */}
-          {personCards ? <PaletteScope theme={paperTheme(colors)}>{children}</PaletteScope> : children}
-        </View>
-      </Peek>
-      {skin.tape ? (
-        <View
-          pointerEvents="none"
-          style={{ position: "absolute", top: -8, left: "50%", marginLeft: -32, width: 64, height: 18, backgroundColor: "rgba(255,226,120,0.78)", transform: [{ rotate: "-3deg" }] }}
-        />
-      ) : null}
-    </View>
-  );
-}
-
-/** 人ごとの色のカード（明るい地）の上の色：文字は濃く、ほかはいまのテーマのまま（同じ色には同じものを返す） */

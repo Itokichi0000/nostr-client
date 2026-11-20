@@ -1,7 +1,7 @@
 import { type PressableProps, type StyleProp, type ViewStyle } from "react-native";
 
 import { useSay } from "@/lib/tone";
-import { useSkin, useTheme } from "@/theme/ThemeProvider";
+import { useTheme } from "@/theme/ThemeProvider";
 import { mixColor, withAlpha } from "@/theme/themes";
 import { Kick } from "./Flair";
 import { Icon, type IconName } from "./icons/Icon";
@@ -38,7 +38,6 @@ const FONT = { sm: "text-[12.5px]", md: "text-[14px]", lg: "text-[15.5px]" };
 /** 角の丸いボタン。押すと沈み、離すとばねで弾んで戻る（motion.tsx の Squish） */
 export function Button({ label, icon, variant = "outline", size = "md", disabled, style, celebrate, ...rest }: Props) {
   const { colors, light } = useTheme();
-  const { pop, skin, chipLine } = useSkin();
   // アプリの口調（設定）。よく出るボタンの文だけを変える（lib/toneTable.ts）
   const say = useSay();
   const filled = variant === "primary" || variant === "selected";
@@ -53,23 +52,7 @@ export function Button({ label, icon, variant = "outline", size = "md", disabled
       to={disabled ? 1 : MOTION.press}
       // 弾む入れもので包むときは、位置・大きさ（style）は入れものに付け、ボタンはその中いっぱいに広げる
       style={[{ opacity: disabled ? 0.45 : 1 }, celebrate === undefined ? style : { flexGrow: 1 }]}
-      faceStyle={({ pressed }) => pop ? {
-        // ポップ：太い線のボタン。主ボタン・選んでいるものは塗って、右下へずらした影（押すと影の分だけ沈む）
-        minHeight: HEIGHT[size],
-        // 太い線の分だけ、左右の余白はつめる（375 の幅のプロフィールで「メッセージ」が切れないように）
-        paddingHorizontal: size === "sm" ? 10 : 12,
-        flexDirection: "row",
-        gap: 5,
-        alignItems: "center",
-        justifyContent: "center",
-        borderRadius: Math.min(r, 14),
-        borderBottomLeftRadius: variant === "primary" ? 5 : Math.min(r, 14),
-        borderWidth: chipLine,
-        borderColor: skin.ink,
-        backgroundColor: filled ? colors.accent : variant === "accent" ? colors.soft : pressed ? colors.chip : colors.panel,
-        boxShadow: filled && !pressed ? `2.5px 2.5px 0 ${skin.ink}` : undefined,
-        transform: filled && pressed ? [{ translateX: 2 }, { translateY: 2 }] : undefined,
-      } : ({
+      faceStyle={({ pressed }) => ({
         // 高さは下限だけ（文字を大きくする設定で、文字がはみ出さないように）
         minHeight: HEIGHT[size],
         paddingHorizontal: size === "sm" ? 12 : 16,

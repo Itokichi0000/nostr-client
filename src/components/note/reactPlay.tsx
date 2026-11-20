@@ -16,7 +16,7 @@ import { usePrefs } from "@/lib/prefs";
 import { markFailed } from "@/lib/reactionFx";
 import { reactTo, unreact } from "@/nostr/actions";
 import { reactionLabel, useStatsStore } from "@/nostr/stats";
-import { useSkin, useTheme } from "@/theme/ThemeProvider";
+import { useTheme } from "@/theme/ThemeProvider";
 import { Button } from "../Button";
 import { Kick } from "../Flair";
 import { Icon } from "../icons/Icon";
@@ -42,7 +42,6 @@ export const chimesNow = (): string[] => {
 export function ChimeRow({ selected, onPick }: { selected: string[]; onPick: (text: string) => void }) {
   const chimes = useChimes();
   const { colors } = useTheme();
-  const { pop, skin, chipLine } = useSkin();
   return (
     <View className="flex-row items-center gap-[6px] pb-[8px]">
       <Txt tone="sub" className="text-[11.5px]">
@@ -65,12 +64,10 @@ export function ChimeRow({ selected, onPick }: { selected: string[]; onPick: (te
                 className="flex-row items-center rounded-full px-[11px]"
                 style={{
                   height: 32,
-                  backgroundColor: on ? (pop ? skin.hi.like : colors.soft) : colors.chip,
-                  borderWidth: pop ? chipLine : 0,
-                  borderColor: skin.ink,
+                  backgroundColor: on ? colors.soft : colors.chip,
                 }}
               >
-                <Txt className="text-[13px] font-bold" style={{ color: on && pop ? skin.hi.hiText : on ? colors.accent : colors.fg }} maxFontSizeMultiplier={1.2}>
+                <Txt className="text-[13px] font-bold" style={{ color: on ? colors.accent : colors.fg }} maxFontSizeMultiplier={1.2}>
                   {text}
                 </Txt>
               </View>
