@@ -146,6 +146,12 @@ type Prefs = {
   /** ほかの人のけむりを見たら、上げた人にだけ「見ました」を知らせる（stories.ts の sendStoryView） */
   storyViews: boolean;
   setStoryViews: (on: boolean) => void;
+  /** DM の既読：送る・見る（1 対 1。相手も Noroshi でオンのときだけ伝わる。オフにすると相手の既読も見えない。nostr/dm/receipts.ts） */
+  readReceipts: boolean;
+  setReadReceipts: (on: boolean) => void;
+  /** DM の入力中…：送る・見る（1 対 1。nostr/dm/receipts.ts） */
+  typingIndicator: boolean;
+  setTypingIndicator: (on: boolean) => void;
   /** けむりが消えるまでの時間（前回選んだもの） */
   storyHours: number;
   setStoryHours: (h: number) => void;
@@ -305,6 +311,11 @@ export const usePrefs = create<Prefs>()(
       setLeaveFootprints: (leaveFootprints) => set({ leaveFootprints }),
       storyViews: false,
       setStoryViews: (storyViews) => set({ storyViews }),
+      // DM の既読・入力中は、はじめからオン（2026-11-20 本人の選択。相手も Noroshi でオンのときだけ伝わる）
+      readReceipts: true,
+      setReadReceipts: (readReceipts) => set({ readReceipts }),
+      typingIndicator: true,
+      setTypingIndicator: (typingIndicator) => set({ typingIndicator }),
       storyHours: 24,
       setStoryHours: (storyHours) => set({ storyHours }),
       profileLayout: "owner",
@@ -426,6 +437,8 @@ export const usePrefs = create<Prefs>()(
         if (p.appTone !== undefined && !["normal", "kansai", "bushi", "gyaru"].includes(p.appTone)) delete p.appTone;
         if (p.language !== undefined && !["auto", "ja", "en"].includes(p.language)) delete p.language;
         if (p.mascot !== undefined && typeof p.mascot !== "boolean") delete p.mascot;
+        if (p.readReceipts !== undefined && typeof p.readReceipts !== "boolean") delete p.readReceipts;
+        if (p.typingIndicator !== undefined && typeof p.typingIndicator !== "boolean") delete p.typingIndicator;
         // 2026-11-16 にやめた設定（広場の服・ちゃぶ台・季節の行事・お賽銭）は読み捨てる
         for (const k of ["plazaOutfit", "chabudai", "seasonalShows", "saisenZap"]) delete (p as Record<string, unknown>)[k];
         if (p.muteUntil !== undefined) {

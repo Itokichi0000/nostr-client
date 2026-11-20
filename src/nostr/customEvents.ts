@@ -18,6 +18,10 @@ export const CUSTOM_KINDS = {
   storyView: 2772,
   /** 落書きの描き順（公開のイベント。値と形は nostr/doodleSpec.ts・docs/doodle.md） */
   doodleStrokes: DOODLE_STROKES_KIND,
+  /** DM の既読：最後に読んだ相手のメッセージを、その相手にだけ知らせる（nostr/dm/receiptMath.ts。通知サーバーの server/src/format.js と同じ値） */
+  dmRead: 2781,
+  /** DM の入力中：いま打っていることを、その相手にだけ知らせる（nostr/dm/receiptMath.ts。通知サーバーの server/src/format.js と同じ値） */
+  dmTyping: 2782,
 } as const;
 
 /**
@@ -108,6 +112,8 @@ export const DM_TAGS = {
   nick: "noroshi-nick",
   leave: "noroshi-leave",
   system: "noroshi-system",
+  /** 既読・入力中に対応している印（1 対 1 の DM に付ける。値は "read"・"typing"。nostr/dm/receiptMath.ts） */
+  receipts: "noroshi-receipts",
 } as const;
 
 /** 置き換え型のイベントの d タグ */

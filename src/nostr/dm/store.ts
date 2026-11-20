@@ -51,6 +51,8 @@ import { forgetConvPrefs, isConvMuted, loadConvPrefs, setMarkedUnread, useConvPr
 import type { DmFile, DmLocalMedia, DmMessage } from "./types";
 import { groupKey, isGroupKey, wrapForLater } from "./wrap";
 import { isQuiet, mentionsMe, readExtras } from "./extras";
+import { loadReceipts, myCapsTag, noteReceiptSupport, receiveRead, receiveTyping } from "./receipts";
+import { READ_KIND, TYPING_KIND } from "./receiptMath";
 import { isDmRequest, useDmRequestCheck } from "../shield";
 import { dmFileTags } from "@/lib/nostrTags";
 import { isEnglish, t } from "@/i18n";
@@ -452,6 +454,19 @@ async function decryptOne(owner: string, event: NDKEvent): Promise<DmMessage | n
       receiveStoryView(owner, { pubkey: rumor.pubkey, created_at: rumor.created_at, tags: rumor.tags });
       return null;
     }
+    // 既読・入力中（1 対 1）：DM の置き場には入れない（吹き出し・未読の数・新着の音・一覧の最後の行に数えない）。
+    // 差出人は、封（seal）の署名で確かめた rumor.pubkey だけを信じる（receipts.ts）
+    if (kind === READ_KIND) {
+      receiveRead(owner, { pubkey: rumor.pubkey, created_at: rumor.created_at, tags: rumor.tags }, (id) => {
+        const mine = useDmStore.getState().byPeer[rumor.pubkey]?.find((x) => x.id === id && x.sender === owner);
+        return mine?.createdAt;
+      });
+      return null;
+    }
+    if (kind === TYPING_KIND) {
+      receiveTyping(owner, { pubkey: rumor.pubkey, created_at: rumor.created_at, tags: rumor.tags });
+      return null;
+    }
     // Marmot（MLS のグループ）への招待：DM ではなく、招待の置き場へ（参加するかは本人が決める）
     if (kind === WELCOME_KIND) {
       if (!isMuted(rumor.pubkey)) receiveWelcome(owner, { ...rumor.rawEvent(), id: rumor.getEventHash(), kind });
@@ -492,6 +507,8 @@ async function decryptOne(owner: string, event: NDKEvent): Promise<DmMessage | n
       return m;
     }
     if (reply) m.replyTo = reply;
+    // 1 対 1 で相手が書いたもの：既読・入力中に対応しているか（いちばん新しいメッセージの印）を覚える
+    if (!isGroup && sender !== owner) noteReceiptSupport(owner, sender, createdAt, rumor.tags);
     const emojis = readEmojis(rumor.tags);
     if (emojis) m.emojis = emojis;
     if (kind === NDKKind.PrivateDirectMessage) {
@@ -882,6 +899,7 @@ export function startDmSync(owner: string) {
   if (useDmStore.getState().owner === owner && subs.length > 0) return;
   stopDmSync();
   loadConvPrefs(owner);
+  loadReceipts(owner);
   processed = loadProcessed(owner);
   failed.clear();
   let lastRead: Record<string, number> = {};
@@ -1646,7 +1664,10 @@ export async function sendPrivateStory(rumor: NDKEvent, recipients: string[]): P
   return deliver(rumor, owner, recipients, false);
 }
 
-/** 足あと（footprints.ts の leaveFootprint）・けむりの「見ました」（stories.ts の sendStoryView）の rumor を、相手にだけ封をして送る。自分宛ての控えは送らない */
+/**
+ * 足あと（footprints.ts の leaveFootprint）・けむりの「見ました」（stories.ts の sendStoryView）・DM の既読と入力中（receipts.ts）の rumor を、
+ * 相手にだけ封をして送る。自分宛ての控えは送らない
+ */
 export async function sendFootprint(rumor: NDKEvent, to: string, wrapTags: string[][]): Promise<boolean> {
   const owner = useDmStore.getState().owner;
   if (!owner || !ndk.signer || rumor.pubkey !== owner) return false;
@@ -1673,6 +1694,11 @@ function buildRumor(owner: string, conv: string, text: string, extraTags: string
   if (extra.replyTo) tags.push(["e", extra.replyTo, "", "reply"]);
   const f = extra.file;
   if (f) tags.push(...dmFileTags(f));
+  // 1 対 1 の会話では、既読・入力中に対応している印を付ける（相手の Noroshi は、この印のある人にだけ送る）
+  if (!isGroupKey(conv) && conv !== owner) {
+    const caps = myCapsTag();
+    if (caps) tags.push(caps);
+  }
   const rumor = new NDKEvent(ndk, {
     kind: f ? 15 : NDKKind.PrivateDirectMessage,
     content: f ? f.url : text,

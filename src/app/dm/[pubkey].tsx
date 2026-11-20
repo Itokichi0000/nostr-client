@@ -51,6 +51,8 @@ import { chatState, isQuiet, isSystem, mentionQuery, mentionsMe, resolveMentions
 import type { DmMessage } from "@/nostr/dm/types";
 import { loadDraft, removeForMe, saveDraft, setMutedConv, setPinned, setPinnedMessage, setStarred, useConvPrefs } from "@/nostr/dm/convPrefs";
 import { isGroupKey } from "@/nostr/dm/wrap";
+import { noteTyping, stopTyping, useReadByPeer, useSendReadReceipts } from "@/nostr/dm/receipts";
+import { TypingBubble } from "@/components/dm/TypingBubble";
 import { scheduleDm, useSchedule } from "@/nostr/schedule";
 import { useMyLists } from "@/nostr/lists";
 import { useMutedPubkeys } from "@/nostr/mute";
@@ -162,6 +164,8 @@ function openFailedMenu(m: DmMessage) {
 
 /** 自分のメッセージの下に出す、届いたかどうか */
 function DeliveryMark({ m, last }: { m: DmMessage; last: boolean }) {
+  // 相手が読んだか（1 対 1 で、相手も Noroshi で既読がオンのときだけ。置き場を読むのはこの小さな部品だけ）
+  const read = useReadByPeer(m);
   if (m.status === "sending")
     return (
       <View className="flex-row items-center gap-[4px] px-[4px]">
@@ -196,7 +200,7 @@ function DeliveryMark({ m, last }: { m: DmMessage; last: boolean }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={t("送信済み") + (relays.length > 0 ? t("、{n} 個のリレーに届いた", { n: relays.length }) : "")}
+      accessibilityLabel={(read ? t("既読") : t("送信済み")) + (relays.length > 0 ? t("、{n} 個のリレーに届いた", { n: relays.length }) : "")}
       accessibilityHint={t("押すと、届いたリレーを見られます")}
       disabled={relays.length === 0}
       onPress={() =>
@@ -214,11 +218,19 @@ function DeliveryMark({ m, last }: { m: DmMessage; last: boolean }) {
       className="flex-row items-center gap-[3px] px-[4px]"
       style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
     >
-      <Icon name="check" size={12} tone="sub" weight={2.4} />
-      <Txt tone="sub" className="text-[11px]">
-        {t("送信済み")}
-        {relays.length > 0 ? t(" · {n} リレー", { n: relays.length }) : ""}
-      </Txt>
+      {read ? (
+        <Txt testID="dm-read" tone="accent" className="text-[11px] font-bold" accessibilityLabel={t("既読（相手が読みました）")}>
+          {t("既読")}
+        </Txt>
+      ) : (
+        <>
+          <Icon name="check" size={12} tone="sub" weight={2.4} />
+          <Txt tone="sub" className="text-[11px]">
+            {t("送信済み")}
+            {relays.length > 0 ? t(" · {n} リレー", { n: relays.length }) : ""}
+          </Txt>
+        </>
+      )}
     </Pressable>
   );
 }
@@ -1049,6 +1061,9 @@ function DmChatScreenInner() {
     if (!peer || !canSign || unknownGroup || !warm) return undefined;
     return prepareDm(peer);
   }, [peer, canSign, unknownGroup, warm]);
+  // 既読：見えているあいだに相手の新しいメッセージが見えたら、相手にだけ知らせる（1 対 1 で、相手も Noroshi で対応しているとき。
+  // 知らない人からのリクエストでは送らない＝読んだことを伝えない）。送るか・いつ送るかは receipts.ts が決める
+  useSendReadReceipts(peer, messages, focused, warm);
   // 開いたときにどこまで読んでいたか（「ここから未読」の線。開いているあいだは動かさない。LINE・Slack と同じ）
   // （DM を読み込み終わるまで＝持ち主が決まるまでは、どこまで読んだかもわからないので線を出さない）
   const dmOwner = useDmStore((s) => s.owner);
@@ -1706,6 +1721,7 @@ function DmChatScreenInner() {
     () => <ChatIntro peer={peer} name={peerName} nip05={peerNip05} onMembers={actions.members} />,
     [peer, peerName, peerNip05, actions],
   );
+  const typingHeader = useMemo(() => <TypingBubble peer={peer} />, [peer]);
   // グループで「@」の候補に出す人（抜けた人は出さない）
   const mentionable = useMemo(() => members.filter((p) => !chat.left.has(p)), [members, chat]);
 
@@ -1879,6 +1895,8 @@ function DmChatScreenInner() {
               renderItem={renderRow}
               // 一覧はさかさまに積むので、いちばん上に出すものはフッターに置く
               ListFooterComponent={footer}
+              // いちばん下（いちばん新しいところ）に「入力中…」（1 対 1 のとき。小さな部品だけが置き場を読む）
+              ListHeaderComponent={group ? undefined : typingHeader}
             />
             {away ? (
               <Pressable
@@ -2108,11 +2126,18 @@ function Composer({
       clear: () => {
         setText("");
         setPicked({});
+        // 送ったので、次に打ちはじめたらすぐ「入力中」を知らせる
+        stopTyping(peer);
       },
       focus: () => input.current?.focus(),
     }),
-    [text, picked],
+    [text, picked, peer],
   );
+  // 打っているあいだ、相手に「入力中…」を知らせる（1 対 1 で、編集していないとき。5 秒に 1 回までなどは receipts.ts が決める）
+  const changeText = (v: string) => {
+    setText(v);
+    if (!group && !editing) noteTyping(peer, v);
+  };
   // 打っているところの「@…」（グループの参加者の候補を出す）
   const mention = group ? mentionQuery(text) : null;
   const replyName = useProfileValue(replyTo?.sender);
@@ -2211,7 +2236,7 @@ function Composer({
               saver.flush();
             }}
             value={text}
-            onChangeText={setText}
+            onChangeText={changeText}
             placeholder={wide ? t("メッセージ（Enter で送信・Shift + Enter で改行）") : "Aa"}
             placeholderTextColor={colors.sub}
             selectionColor={colors.accent}

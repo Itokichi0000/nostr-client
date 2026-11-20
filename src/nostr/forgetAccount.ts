@@ -19,6 +19,7 @@ import { forgetBlockedRelays } from "./blockedRelays";
 import { forgetEventReminders } from "./calendarEdit";
 import { forgetChannels } from "./channels28";
 import { forgetDms } from "./dm/store";
+import { forgetReceipts } from "./dm/receipts";
 import { forgetDraftSync } from "./draftSync";
 import { forgetFootprints } from "./footprints";
 import { forgetMarmot } from "./marmot/engine";
@@ -63,6 +64,7 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   forgetStories(pubkey);
   forgetBadges(pubkey);
   forgetFootprints(pubkey);
+  forgetReceipts(pubkey);
   forgetPersonNotes(pubkey);
   forgetMeetings(pubkey);
   forgetReminders(pubkey);
