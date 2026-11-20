@@ -3313,6 +3313,174 @@ test("DM：開いているあいだに届いた吹き出しだけが下からふ
   return page;
 });
 
+// ─── DM の既読と入力中（nostr/dm/receipts.ts・receiptMath.ts。kind 2781・2782、印は noroshi-receipts） ───
+
+/** 時刻と kind を決めた rumor（相手の Noroshi のまね）。id は nostr-tools が中身から計算する */
+const receiptRumor = (from, kind, tags, content = "", at = now()) => nip59.createRumor({ kind, created_at: at, content, tags }, from.sk);
+/** rumor を封をして、宛先にだけ届く封筒にする（NIP-59） */
+const wrapRumorFor = (rumor, from, toPk) => nip59.createWrap(nip59.createSeal(rumor, from.sk, toPk), toPk);
+/** 既読・入力中に対応している印（Noroshi の DM の rumor に付くもの） */
+const RECEIPT_CAPS = ["noroshi-receipts", "read", "typing"];
+/** その人宛ての、k タグが kind の封筒 */
+const signalsTo = async (who, kind) => (await query({ kinds: [1059], "#p": [who.pk] })).filter((w) => w.tags.some((t) => t[0] === "k" && t[1] === String(kind)));
+/** その人宛ての封筒を開いて、kind 14 の中身を探す */
+const dmRumorsTo = async (who) =>
+  (await query({ kinds: [1059], "#p": [who.pk] }))
+    .map((w) => {
+      try {
+        return nip59.unwrapEvent(w, who.sk);
+      } catch {
+        return null;
+      }
+    })
+    .filter((r) => r && r.kind === 14);
+/** 秘密鍵でログインする（既読・入力中を送るのは、署名の確認が出ないときだけ。ページを開き直すと鍵が消える） */
+async function loginWithNsec(page, u) {
+  await page.getByText("秘密鍵を入れる").first().click();
+  await page.getByLabel("nsec", { exact: true }).fill(nip19.nsecEncode(u.sk));
+  await page.getByText("保存せずにログイン").first().click();
+  await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
+}
+
+test("DM の既読と入力中：開くと相手にだけ既読が届き、打つと入力中が届く。相手の既読・入力中も出る（印のない相手には送らない）", async () => {
+  const me = user("e2e-receipt-me");
+  const friend = user("e2e-receipt-friend");
+  const plain = user("e2e-receipt-plain");
+  for (const u of [me, friend, plain]) {
+    await profile(u);
+    await dmRelays(u, [RELAY]);
+  }
+  await contacts(me, [friend, plain]);
+  // 相手（Noroshi）からの、対応の印つきの DM。印のない相手（ほかのアプリ）からも 1 通
+  const hello = receiptRumor(friend, 14, [["p", me.pk], RECEIPT_CAPS], "既読を確かめる DM", now() - 5);
+  await sendRaw(wrapRumorFor(hello, friend, me.pk));
+  await sendRaw(nip17.wrapEvent(plain.sk, { publicKey: me.pk }, "印のない DM"));
+
+  const page = await openFresh();
+  await loginWithNsec(page, me);
+  await goInApp(page, `/dm/${friend.pk}`);
+  await until(() => visible(page, "既読を確かめる DM"), "届いた DM が出ない", 15_000);
+  // 開くと、相手にだけ既読が届く（最後に読んだ相手のメッセージの id）
+  await until(async () => (await signalsTo(friend, 2781)).length > 0, "既読の封筒が相手に届かない", 15_000);
+  const reads = await signalsTo(friend, 2781);
+  if (reads.some((w) => w.pubkey === me.pk)) throw new Error("封筒に自分の公開鍵が出ている");
+  if (!reads.every((w) => w.tags.some((t) => t[0] === "expiration"))) throw new Error("既読の封筒に expiration がない");
+  const read = nip59.unwrapEvent(reads[0], friend.sk);
+  if (read.kind !== 2781 || read.pubkey !== me.pk) throw new Error("既読の中身の kind・差出人が違う");
+  if (!read.tags.some((t) => t[0] === "e" && t[1] === hello.id)) throw new Error("既読が、読んだ相手のメッセージを指していない");
+  if ((await signalsTo(me, 2781)).length > 0) throw new Error("既読の、自分宛ての控えを送った");
+  // 同じメッセージの既読は 2 度送らない
+  await sleep(3500);
+  if ((await signalsTo(friend, 2781)).length !== 1) throw new Error("同じメッセージの既読を 2 度送った");
+
+  // 打つと「入力中」が届く（1 分で消える印つき）
+  await page.getByLabel("メッセージ", { exact: true }).fill("返事を打っています");
+  await until(async () => (await signalsTo(friend, 2782)).length > 0, "入力中の封筒が相手に届かない", 10_000);
+  const typing = (await signalsTo(friend, 2782))[0];
+  const exp = Number(typing.tags.find((t) => t[0] === "expiration")?.[1]);
+  if (!(exp > now() && exp <= now() + 61)) throw new Error(`入力中の封筒の expiration が 1 分でない（${exp - now()} 秒）`);
+  if (nip59.unwrapEvent(typing, friend.sk).kind !== 2782) throw new Error("入力中の中身の kind が違う");
+  // 送った DM には、対応している印が付く
+  await page.getByLabel("送信", { exact: true }).click();
+  await until(() => visible(page, "送信済み"), "「送信済み」にならない", 10_000);
+  let mine;
+  await until(async () => (mine = (await dmRumorsTo(friend)).find((r) => r.content === "返事を打っています")), "送った DM が相手に届かない", 10_000);
+  if (!mine.tags.some((t) => t[0] === "noroshi-receipts" && t.includes("read") && t.includes("typing"))) throw new Error("送った DM に、既読・入力中の印がない");
+
+  // 相手の既読が届くと、自分の最後のメッセージの下が「既読」になる
+  await sendRaw(wrapRumorFor(receiptRumor(friend, 2781, [["p", me.pk], ["e", mine.id]]), friend, me.pk));
+  await until(async () => (await page.getByTestId("dm-read").filter({ visible: true }).count()) > 0, "相手の既読が出ない", 15_000);
+  if (await visible(page, "送信済み")) throw new Error("既読になっても「送信済み」が残っている");
+  // 相手が打っていると「入力中…」が出て、しばらくして消える
+  await sendRaw(wrapRumorFor(receiptRumor(friend, 2782, [["p", me.pk]]), friend, me.pk));
+  await until(async () => (await page.getByTestId("dm-typing").filter({ visible: true }).count()) > 0, "相手の入力中が出ない", 15_000);
+  await shotIf(page, "dm-receipts-simple");
+  await until(async () => (await page.getByTestId("dm-typing").count()) === 0, "相手の入力中が消えない", 15_000);
+  // 古い入力中（20 秒より前）は出さない
+  await sendRaw(wrapRumorFor(receiptRumor(friend, 2782, [["p", me.pk]], "", now() - 120), friend, me.pk));
+  await sleep(2500);
+  if ((await page.getByTestId("dm-typing").count()) > 0) throw new Error("古い入力中を出した");
+  // 既読・入力中は吹き出しにならない（会話の吹き出しは、届いた DM と送った DM の 2 つだけ）
+  const bubbles = await page.getByLabel(/^(相手|あなた)、/).filter({ visible: true }).count();
+  if (bubbles !== 2) throw new Error(`既読・入力中が吹き出しになった（吹き出し ${bubbles} 個）`);
+
+  // 印のない相手（ほかのアプリ）には、読んでも打っても送らない
+  await goInApp(page, `/dm/${plain.pk}`);
+  await until(() => visible(page, "印のない DM"), "印のない相手の DM が出ない", 15_000);
+  await page.getByLabel("メッセージ", { exact: true }).fill("ほかのアプリの人へ");
+  await sleep(4000);
+  if ((await signalsTo(plain, 2781)).length > 0) throw new Error("印のない相手に既読を送った");
+  if ((await signalsTo(plain, 2782)).length > 0) throw new Error("印のない相手に入力中を送った");
+  return page;
+});
+
+test("DM の既読と入力中：設定でオフにすると送らず、印も付けず、相手の既読・入力中も見えない。ポップの着せ替えでも出る", async () => {
+  const me = user("e2e-receipt-off-me");
+  const friend = user("e2e-receipt-off-friend");
+  for (const u of [me, friend]) {
+    await profile(u);
+    await dmRelays(u, [RELAY]);
+  }
+  await contacts(me, [friend]);
+  const hello = receiptRumor(friend, 14, [["p", me.pk], RECEIPT_CAPS], "オフで読む DM", now() - 5);
+  await sendRaw(wrapRumorFor(hello, friend, me.pk));
+  const page = await openFresh();
+  await loginWithNsec(page, me);
+  // 設定 →「DM の既読と入力中」で 2 つともオフにする
+  await goInApp(page, "/settings?section=dm");
+  await page.getByRole("switch", { name: "既読を送る・見る" }).filter({ visible: true }).first().waitFor({ timeout: 10_000 });
+  await shotIf(page, "dm-receipts-settings");
+  for (const name of ["既読を送る・見る", "入力中を送る・見る"]) {
+    const sw = page.getByRole("switch", { name }).filter({ visible: true }).first();
+    await sw.waitFor({ timeout: 10_000 });
+    if ((await sw.getAttribute("aria-checked")) !== "true") throw new Error(`${name} がはじめからオンでない`);
+    await sw.click();
+    await until(async () => (await sw.getAttribute("aria-checked")) === "false", `${name} がオフにならない`);
+  }
+  await goInApp(page, `/dm/${friend.pk}`);
+  await until(() => visible(page, "オフで読む DM"), "届いた DM が出ない", 15_000);
+  await page.getByLabel("メッセージ", { exact: true }).fill("オフのまま返事");
+  await sleep(4000);
+  if ((await signalsTo(friend, 2781)).length > 0) throw new Error("オフなのに既読を送った");
+  if ((await signalsTo(friend, 2782)).length > 0) throw new Error("オフなのに入力中を送った");
+  await page.getByLabel("送信", { exact: true }).click();
+  await until(() => visible(page, "送信済み"), "「送信済み」にならない", 10_000);
+  let mine;
+  await until(async () => (mine = (await dmRumorsTo(friend)).find((r) => r.content === "オフのまま返事")), "送った DM が相手に届かない", 10_000);
+  if (mine.tags.some((t) => t[0] === "noroshi-receipts")) throw new Error("オフなのに、送った DM に対応の印を付けた");
+  await sendRaw(wrapRumorFor(receiptRumor(friend, 2781, [["p", me.pk], ["e", mine.id]]), friend, me.pk));
+  await sendRaw(wrapRumorFor(receiptRumor(friend, 2782, [["p", me.pk]]), friend, me.pk));
+  await sleep(3000);
+  if ((await page.getByTestId("dm-read").count()) > 0) throw new Error("オフなのに相手の既読が見えた");
+  if ((await page.getByTestId("dm-typing").count()) > 0) throw new Error("オフなのに相手の入力中が見えた");
+
+  // ポップの着せ替え（ブラウザ拡張のログイン）：送らないが、受け取ったものは見せる
+  const pop = user("e2e-receipt-pop");
+  await profile(pop);
+  await dmRelays(pop, [RELAY]);
+  await contacts(pop, [friend]);
+  const popPage = await open(pop, { prefs: { skin: "pop" } });
+  await sendRaw(wrapRumorFor(receiptRumor(friend, 14, [["p", pop.pk], RECEIPT_CAPS], "ポップの会話"), friend, pop.pk));
+  await goInApp(popPage, `/dm/${friend.pk}`);
+  await until(() => visible(popPage, "ポップの会話"), "届いた DM が出ない", 15_000);
+  await popPage.getByLabel("メッセージ", { exact: true }).fill("ポップから返事");
+  await popPage.getByLabel("送信", { exact: true }).click();
+  await until(() => visible(popPage, "送信済み"), "「送信済み」にならない", 10_000);
+  let popMine;
+  await until(async () => (popMine = (await dmRumorsTo(friend)).find((r) => r.content === "ポップから返事")), "送った DM が相手に届かない", 10_000);
+  await sleep(1500);
+  // ブラウザ拡張は、読むたびに確認が出るので送らない
+  if ((await signalsTo(friend, 2781)).length > 0) throw new Error("ブラウザ拡張のログインで既読を送った");
+  if ((await signalsTo(friend, 2782)).length > 0) throw new Error("ブラウザ拡張のログインで入力中を送った");
+  await sendRaw(wrapRumorFor(receiptRumor(friend, 2781, [["p", pop.pk], ["e", popMine.id]]), friend, pop.pk));
+  await sendRaw(wrapRumorFor(receiptRumor(friend, 2782, [["p", pop.pk]]), friend, pop.pk));
+  await until(async () => (await popPage.getByTestId("dm-read").filter({ visible: true }).count()) > 0, "ポップで相手の既読が出ない", 15_000);
+  await until(async () => (await popPage.getByTestId("dm-typing").filter({ visible: true }).count()) > 0, "ポップで相手の入力中が出ない", 15_000);
+  await shotIf(popPage, "dm-receipts-pop");
+  await popPage.close();
+  return page;
+});
+
 test("DM：吹き出しを左へはらうと返信（少しだけでは返信にならない・境目を越えると「コトッ」・右へは動かない）", async () => {
   const me = user("e2e-dmswipe-me");
   const friend = user("e2e-dmswipe-friend");

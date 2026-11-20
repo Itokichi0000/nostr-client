@@ -35,6 +35,7 @@ export const SETTING_KEYWORDS: Record<string, string[]> = {
   wallet: ["NWC", "ウォレットをつなぐ", "既定の金額", "Zap の金額の並び", "Zap の金額", "ワンタップ Zap", "残高", "最近の出入り", "接続を解除"], // i18n-ignore
   push: ["プッシュ通知", "ntfy", "通知の種類", "いいね", "返信", "メンション", "リポスト", "Zap", "DM"], // i18n-ignore
   alerts: ["おやすみ時間", "フォローしている人からの通知だけ", "通知を切った会話", "通知を止める", "すべて戻す"], // i18n-ignore
+  dm: ["既読", "既読を送る・見る", "入力中", "入力中を送る・見る", "DM", "メッセージ", "既読をつけない"], // i18n-ignore
   keyword: ["キーワード通知", "言葉を通知", "通知する言葉"], // i18n-ignore
   mute: ["ミュートする言葉", "ミュートした人", "リポストを非表示にした人", "ミュート一覧をそろえる", "ほかの端末・クライアントとそろえる", "非公開で書く", "ブロック"], // i18n-ignore
   lists: ["ブックマークを、はじめから非公開にする", "非公開のブックマーク", "人のリスト", "非公開の項目を読む"], // i18n-ignore
@@ -62,6 +63,7 @@ export const SETTING_KEYWORDS_EN: Record<string, string[]> = {
   wallet: ["wallet", "NWC", "connect wallet", "default amount", "zap amounts", "one-tap zap", "balance", "transactions", "disconnect"],
   push: ["push notifications", "ntfy", "notification types", "likes", "replies", "mentions", "reposts", "zaps", "DMs"],
   alerts: ["notifications", "quiet hours", "do not disturb", "only from people you follow", "silenced threads", "mute thread"],
+  dm: ["read receipts", "seen", "typing indicator", "typing", "DM", "messages"],
   keyword: ["keyword alerts", "keywords", "word alerts"],
   mute: ["mute", "muted words", "muted people", "hidden reposts", "mute list", "sync mutes", "block"],
   lists: ["bookmarks", "private bookmarks", "lists", "people lists"],

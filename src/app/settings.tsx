@@ -63,6 +63,7 @@ import { THEME_MODES } from "@/theme/themes";
 import { goBack } from "@/lib/nav";
 // Amethyst・アカウントと安全：プライバシーロック・使わないリレー（NIP-51 kind 10006）
 import { PrivacySettings } from "@/components/privacy/PrivacySettings";
+import { DmReceiptSettings } from "@/components/settings/DmReceiptSettings";
 import { BlockedRelaysSettings } from "@/components/settings/BlockedRelays";
 // Amethyst・リスト：ミュート一覧をそろえる・非公開のブックマーク・人のリスト・検索のリレー・Blossom サーバーの一覧
 import { BlossomListSettings, ListsSettings, MuteSyncSettings, SearchRelaySettings } from "@/components/settings/ListSyncSettings";
@@ -245,6 +246,7 @@ const SECTIONS: SectionDef[] = [
   { id: "character", title: tr("のろしくんと口調"), icon: "smile", color: "#e6a800", hint: tr("ゆるキャラを出す・アプリの口調（関西弁・武士・ギャル）"), group: "look" },
   { id: "push", title: tr("プッシュ通知"), icon: "bell", color: "#ff3b30", hint: tr("アプリを閉じているあいだの通知"), group: "notify" },
   { id: "alerts", title: tr("通知の出し方"), icon: "clock", color: "#af52de", hint: tr("おやすみ時間・フォロー中だけ・切った会話"), group: "notify" },
+  { id: "dm", title: tr("DM の既読と入力中"), icon: "mail", color: "#ff6b9a", hint: tr("既読・入力中…を送る・見る（1 対 1 の DM）"), group: "notify" },
   { id: "keyword", title: tr("キーワード通知"), icon: "search", color: "#34c759", hint: tr("言葉を含む投稿を通知に出す"), group: "notify" },
   { id: "safety", title: tr("安全（スパム対策）"), icon: "shield", color: "#30a46c", hint: tr("知らない人・スパム・通報・籠城モード"), group: "safety" },
   { id: "mute", title: tr("ミュート"), icon: "mute", color: "#7d8592", hint: tr("見たくない人・言葉"), group: "safety" },
@@ -294,6 +296,11 @@ function AlertsValue() {
   const to = usePrefs((s) => s.quietHours.to);
   return <ValueText text={on ? t("おやすみ {from}〜{to} 時", { from, to }) : null} />;
 }
+function DmValue() {
+  const read = usePrefs((s) => s.readReceipts);
+  const typing = usePrefs((s) => s.typingIndicator);
+  return <ValueText text={read && typing ? t("オン") : read || typing ? t("一部オン") : t("オフ")} />;
+}
 function PlayValue() {
   const fxOff = usePlayFlags((s) => s.fxOff);
   return <ValueText text={fxOff ? t("演出オフ") : null} />;
@@ -342,6 +349,7 @@ function AboutValue() {
 const SECTION_VALUES: Record<string, () => ReactNode> = {
   look: LookValue,
   alerts: AlertsValue,
+  dm: DmValue,
   keyword: KeywordValue,
   mute: MuteValue,
   play: PlayValue,
@@ -1025,6 +1033,7 @@ export default function SettingsScreen() {
               </>
             ) : null}
 
+            {show("dm") ? <DmReceiptSettings /> : null}
             {show("keyword") ? (
               <Card
                 title={t("通知する言葉")}

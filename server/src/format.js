@@ -72,6 +72,11 @@ export function zapRequest(event) {
 const FOOTPRINT_KIND = "2771";
 /** けむりの「見ました」の中身の kind（src/nostr/stories.ts の STORY_VIEW_KIND と同じ値） */
 const STORY_VIEW_KIND = "2772";
+/** DM の既読・入力中の中身の kind（src/nostr/customEvents.ts の dmRead・dmTyping と同じ値） */
+const DM_READ_KIND = "2781";
+const DM_TYPING_KIND = "2782";
+/** 外の封筒の k タグがこれなら、DM として知らせない（相手にだけ届く裏の知らせ） */
+const QUIET_WRAP_KINDS = new Set([FOOTPRINT_KIND, STORY_VIEW_KIND, DM_READ_KIND, DM_TYPING_KIND]);
 
 /** 通知の種類。自分宛てでない・自分の操作なら null */
 export function notifyType(event, owner) {
@@ -85,8 +90,8 @@ export function notifyType(event, owner) {
     case 9735:
       return zapRequest(event)?.pubkey === owner ? null : "zap";
     case 1059:
-      // アプリの足あと（だれかがプロフィールを見た）・けむりの「見ました」は DM ではないので知らせない。外の封筒の k タグでわかる
-      return event.tags.some((t) => t[0] === "k" && (t[1] === FOOTPRINT_KIND || t[1] === STORY_VIEW_KIND)) ? null : "dm";
+      // アプリの足あと（だれかがプロフィールを見た）・けむりの「見ました」・DM の既読と入力中は DM ではないので知らせない。外の封筒の k タグでわかる
+      return event.tags.some((t) => t[0] === "k" && QUIET_WRAP_KINDS.has(t[1])) ? null : "dm";
     case 1:
       return event.tags.some((t) => t[0] === "e") ? "reply" : "mention";
     default:

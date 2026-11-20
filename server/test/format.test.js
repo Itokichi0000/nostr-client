@@ -66,6 +66,16 @@ test("けむりの「見ました」（k タグ 2772 の封筒）も DM とし�
   assert.equal(buildMessage(view, ME, lookup), null);
 });
 
+test("DM の既読・入力中（k タグ 2781・2782 の封筒）も DM として知らせない", () => {
+  for (const k of ["2781", "2782"]) {
+    const signal = ev(1059, { content: "暗号文", pubkey: "f".repeat(64), tags: [["k", k], ["p", ME]] });
+    assert.equal(buildMessage(signal, ME, lookup), null);
+  }
+  // 知らない k の封筒は、今までどおり DM として知らせる
+  const other = ev(1059, { content: "暗号文", pubkey: "f".repeat(64), tags: [["k", "14"], ["p", ME]] });
+  assert.equal(buildMessage(other, ME, lookup)?.type, "dm");
+});
+
 test("snippet は改行をつめて切る", () => {
   assert.equal(snippet("あ\nい  う", 10), "あ い う");
   assert.equal(snippet("1234567890abc", 10), "1234567890…");
