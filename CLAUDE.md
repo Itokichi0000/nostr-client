@@ -3089,6 +3089,29 @@ DM：
 - Noroshi を入れていない人がかざすと、開けるアプリがない（satsosnostr:// のため）。ほかの Nostr アプリでも開ける形（nostr: のリンク）をカードに足したいか
 - EAS のビルドで「NFC Tag Reading」の権限（App ID の Capability）が自動で付くか。付かずにビルドが止まったら、Apple Developer の画面で App ID（com.itokichi.noroshi）に「NFC Tag Reading」を足す
 
+### 10-103. グループチャット（Marmot）の一覧：鍵パッケージのわけを出す・空の画面（2026-11-20、ブランチ `claude/vibrant-hamilton-wm7mqh`）
+
+本人の報告（iPhone のスクリーンショット）「このグループ機能のマーモットのところのデザインや、中身がちゃんと動くかを確かめて直して」。一覧に「鍵パッケージをリレーに出せませんでした」が出たまま、わけが出ず、「もう一度出す」を押しても何も起きないように見えた。下には中身のない大きなオレンジの四角（空の画面の「グループを作る」ボタンが縦に伸びたもの）が出ていた。内容は HISTORY.md の「グループチャット（Marmot）の一覧を直した」。ライブラリは足していない（EAS Update で届く）。
+
+わかったこと：
+
+- marmot-ts は鍵パッケージを送った結果を見ない（`network.publish` の返事を捨てる）。どのリレーにも受け取ってもらえなくても「出した」になり、次からは手元の使っていない鍵パッケージを使い回して、出し直さなかった
+- 出せなかったわけ（例外）を握りつぶして「failed」だけにしていた。iPhone で何が起きたのかは、わけを出すまでわからない（Web 版・`npm run check:marmot` の iPhone のまねでは出せている）。考えられるのは、署名（Face ID の取り消し・Clave が kind 450・30443 を断る・返事がない）か、リレー
+- リモート署名で求める権限（`login.tsx` の PERMS）に kind 450・30443 がなかった
+
+同じ不具合を作らないための決まり：
+
+- 鍵パッケージを出すのは `engine.ts` の `ensureKeyPackage`（同時に 1 つ・出せたら true）。送った結果は `network.ts` の `takeKeyPackageSend` で見て、どのリレーも受け取らなければ失敗にする。使い回したときは、リレーにその d のものが残っているかを確かめ（`keyPackageOnRelays`）、なければ `keyPackages.rotate` で同じ d に出し直す
+- 出せなかったわけは `useMarmot` の `keyPackageError`（`keyPackageReason` で読める文に）。画面は `KeyPackageStatus`。20 秒・90 秒・5 分あとと、アプリに戻ったとき（`retryKeyPackageIfFailed`）にもう一度
+- marmot-ts が署名を頼む kind（450・30443・5・13）を、リモート署名の権限から外さない
+- 縦に並ぶ中で Button を置くときは、高さ（`style={{ height }}`）か `alignSelf` を渡す（iPhone で、空の画面の Button が縦に伸びた。Web 版では起きず、わけは確かめられていない）
+
+【要確認】：
+
+- TestFlight（EAS Update）で届いたあと、グループチャットの一覧の上に「招待を受け取れる状態です」が出るか。「まだ招待を受け取れません」のときは、灰色の枠の中のわけを知らせてほしい
+- ログインのしかた（Face ID・Clave など）。Clave の人は、前からつないでいる接続には kind 450・30443 の権限がないので、Clave の確認が出たら許す（出ずに断られるなら、つなぎ直す）
+- 空の画面に、大きな四角が出なくなったか
+
 ---
 
 ## 付録A 画面の見本（HTML）

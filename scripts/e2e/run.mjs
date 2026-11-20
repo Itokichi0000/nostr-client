@@ -13018,6 +13018,8 @@ test("Marmot：はじめると鍵パッケージが出て、グループを作�
     await shot("1-intro");
     await page.getByRole("button", { name: "グループチャットをはじめる" }).click();
     await until(() => visible(page, "まだグループがありません"), "はじめたあと、空の一覧が出ない", 30_000);
+    // 招待を受け取れる状態か（鍵パッケージを出せたか）を、一覧の上に出す
+    await page.getByTestId("marmot-keypackage-ok").waitFor({ timeout: 20_000 });
     await shot("2-empty");
     let mine = [];
     await until(async () => (mine = await query({ kinds: [30443], authors: [me.pk] })).length > 0, "自分の鍵パッケージがリレーに出ない", 20_000);

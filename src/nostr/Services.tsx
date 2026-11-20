@@ -16,7 +16,7 @@ import { useAccount, useAccounts, useCanSign } from "./account";
 import { catchUpAlerts, refreshAlerts, setAlertFollows, useAlertsStore, startAlerts, startKeywordAlerts, startPostAlerts, stopAlerts } from "./alerts";
 import { usePreloadProfiles } from "./directory";
 import { catchUpDms, signerReadyForDms, startDmSync, stopDmSync } from "./dm/store";
-import { startMarmot, stopMarmot } from "./marmot/engine";
+import { retryKeyPackageIfFailed, startMarmot, stopMarmot } from "./marmot/engine";
 import { isMarmotOn } from "./marmot/flags";
 import { catchUpMarmotSubs } from "./marmot/network";
 import { marmotPushGroups, useMarmot } from "./marmot/state";
@@ -316,6 +316,8 @@ export function Services() {
         setTimeout(catchUpDms, RESUME_DM_DELAY_MS);
         setTimeout(catchUpMarmotSubs, RESUME_DM_DELAY_MS + 400);
       }
+      // グループチャットの鍵パッケージを出せていなければ、戻ったときにもう一度（署名アプリから戻ったときなど）
+      setTimeout(retryKeyPackageIfFailed, 1500);
       hiddenAt = 0;
     });
     return () => sub.remove();

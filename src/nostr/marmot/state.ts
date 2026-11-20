@@ -62,10 +62,12 @@ type State = {
   /** いま画面で見ているグループ（そこに届いたひとことは、読んだことにする） */
   viewing: string | null;
   /** 自分の鍵パッケージ（ほかの人が自分を招待するのに使う）をリレーに出せたか */
-  keyPackage: "unknown" | "published" | "failed";
+  keyPackage: "unknown" | "publishing" | "published" | "failed";
+  /** 鍵パッケージを出せなかったわけ（画面に出す） */
+  keyPackageError: string | null;
 };
 
-const EMPTY: State = { owner: null, phase: "off", error: null, groups: {}, invites: [], last: {}, unread: {}, viewing: null, keyPackage: "unknown" };
+const EMPTY: State = { owner: null, phase: "off", error: null, groups: {}, invites: [], last: {}, unread: {}, viewing: null, keyPackage: "unknown", keyPackageError: null };
 
 export const useMarmot = create<State>()(() => ({ ...EMPTY }));
 

@@ -18,7 +18,7 @@ export function MarmotEntry() {
   const invites = useMarmot((s) => s.invites.filter((i) => i.joinable).length);
   const unread = useMarmotUnread();
   if (!me || (!isMarmotOn(me) && owner !== me)) return null;
-  const sub = invites > 0 ? t("招待が {n} 件届いています", { n: invites }) : groups > 0 ? t("{n} 個のグループ（MLS で暗号化）", { n: groups }) : t("MLS で暗号化したグループチャット");
+  const sub = invites > 0 ? t("招待が {n} 件届いています", { n: invites }) : groups > 0 ? t("{n} 個のグループ（暗号化）", { n: groups }) : t("Marmot 対応アプリの人と、暗号化して話す");
   return (
     <RowPress
       accessibilityRole="link"
