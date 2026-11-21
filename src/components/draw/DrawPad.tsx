@@ -16,13 +16,14 @@ import { Icon } from "@/components/icons/Icon";
 import { Txt } from "@/components/Txt";
 import { Alert } from "@/lib/alert";
 import type { DoodleBase, DoodleDoc } from "@/lib/doodleCodec";
+import { encodeDoodleGif } from "@/lib/doodleGif";
 import { feedback } from "@/lib/feedback";
 import { useOverlayOpen } from "@/lib/overlay";
 import type { PickedMedia } from "@/lib/upload";
 import { ThemeScope, useTheme } from "@/theme/ThemeProvider";
 import { clearDoodleDraft, loadDoodleDraft, saveDoodleDraft } from "./doodleDraft";
 import { attachDoodle } from "./doodleRegistry";
-import { exportDrawing } from "./exportDrawing";
+import { exportDrawing, gifMedia } from "./exportDrawing";
 import { BaseImageLayer, CardLayer, InkLayers } from "./InkLayers";
 import { AVATAR_PX, edgePoint, EXPORT_PX, INKS, inkPath, MAX_POINTS, MAX_STROKES, PAPERS, sheetFor, SIGN_PX, SIGN_SHEET, SQUARE, STAMP_PX, STAMP_WIDTHS, WIDTHS, type PaperId, type Sheet, type Stroke } from "./ink";
 import { loadBaseImage, releaseBaseImage, type LoadedImage } from "./loadBase";
@@ -474,7 +475,13 @@ function Pad({ onClose, onDone, target, owner }: Required<Omit<Props, "visible">
     setBusy(true);
     setError(null);
     try {
-      const media = await exportDrawing(svgRef.current, { strokes, paper, sheet, long: stamp ? STAMP_PX : sign ? SIGN_PX : target.kind === "avatar" ? AVATAR_PX : EXPORT_PX, image: under?.image, card: under?.card });
+      let media = await exportDrawing(svgRef.current, { strokes, paper, sheet, long: stamp ? STAMP_PX : sign ? SIGN_PX : target.kind === "avatar" ? AVATAR_PX : EXPORT_PX, image: under?.image, card: under?.card });
+      // 新しい投稿の落書きは、描いていく様子の動く GIF にする（ほかのクライアントでも描く過程が見える）。
+      // 作れなかった・大きすぎたときは PNG のまま。下に画像・カードを敷いた返信は作れないので PNG（Noroshi の中では再生できる）
+      if (target.kind === "post") {
+        const gif = await encodeDoodleGif(doc, { pause: () => new Promise((r) => setTimeout(r, 0)) }).catch(() => null);
+        if (gif) media = gifMedia(gif.bytes, { width: gif.width, height: gif.height });
+      }
       // 線のデータを絵に結びつける（投稿のときに、描き順のイベントにする）。スタンプ・DM では使わない
       if (target.kind === "post" || target.kind === "reply") attachDoodle(media, doc);
       finished.current = true;

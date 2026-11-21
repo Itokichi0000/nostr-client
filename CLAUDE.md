@@ -3340,6 +3340,29 @@ DM：
 - 投稿を消す・ミュートする・会話をピン留めするとき、まわりの行がすっと詰まるか（LayoutAnimation。Web 版では動かないので確かめられていない）。がたつく・ちらつくなら知らせてほしい（止められる）
 - 知らせを横にはらって閉じるのが、指についてきて気持ちよいか
 
+
+### 10-112. 落書きの描く過程を、ほかのクライアントでも見られるように（2026-11-21、ブランチ `claude/magical-heisenberg-3w3gog`）
+
+本人の報告「（落書きを）ほかのクライアントから見たら動画は再生されなかった」。描く過程は Noroshi 独自のイベント（kind 2773）の線のデータで、ほかのアプリは読まない。本人の依頼「ほかのクライアントで再生できるように」で、新しい投稿の落書きは、描いていく様子の動く GIF を添付するようにした。内容は HISTORY.md の「落書きの描く過程を、ほかのクライアントでも見られるように」、形は `docs/doodle.md` の 2-1。足したライブラリは gifenc 1.0.3（MIT。JavaScript だけなので EAS Update で届く。ネイティブの型は変わらないことを確かめた）。
+
+- 作るのは `src/lib/doodleGif.ts` の `encodeDoodleGif`（部品を持たない。`tests/unit/doodleGif.test.ts`）。呼ぶのは `DrawPad` の「この絵を添付する」（`target.kind === "post"` のときだけ）。添付の形にするのは `exportDrawing.ts` / `.web.ts` の `gifMedia`
+- 長い辺 720px・くり返し。最初のコマは白紙（0.4 秒）、描いた順に 80ms ずつ、最後のコマを 2.8 秒。手を止めていた時間は 0.5 秒に縮め、全部で 6 秒を超える絵は早送り
+- 作れなかった・6MB を超えたときは PNG のまま。下に画像・カードを敷いた返信・スタンプ・アイコン・署名・手書き DM は PNG（下の絵をここでは描けない・動かす意味がない）
+
+同じ不具合を作らないための決まり：
+
+- gifenc は `gifenc/dist/gifenc.esm.js` から読む（Node のテストが CJS の名前つきの export を読めない）。型は `src/lib/gifenc.d.ts`
+- 線の形は画面と同じにする（`ink.ts` の `inkPath` と `doodleGif.ts` の `flattenStroke` は同じ曲線）。どちらかを変えたら両方を直す
+- GIF の重ね方は「前のコマを残す（dispose 1）」と「変わった画素だけ・ほかは透明」。dispose を既定（透明があると 2＝消す）に戻さない（前に描いた線が消える）
+- 写真を置く前の描き直し（`upload.ts` の `shrinkOnDevice`・`shrinkOnWeb`）は GIF を通さない（描き直すと動きが消える）。種類を足すときもこれを崩さない
+- 自動の確認で動く GIF の中身を見るときは `countPixels(page, url, picks, { frame: "last" })`（ImageDecoder で、重ねたあとの最後のコマを読む）。ふだんの `countPixels` は最初のコマ（白紙）を読む
+
+【要確認】（実機で確かめてほしいこと）：
+
+- iPhone（Hermes）で GIF を作る時間。Node では 12 本の線の絵で 0.4 秒。iPhone は数倍かかるはず。遅ければ大きさ（720px）かコマの間（80ms）を変える
+- Damus・Amethyst・Primal・nostter で動いて見えるか。GIF は 256 色なので、色の多い絵は少し荒れる。気になれば PNG を選べる切り替えを足す
+- 落書きの返信も動かしたいか（下に敷いた画像・カードを JavaScript で描く必要があり、手間がかかる）
+
 ---
 
 ## 付録A 画面の見本（HTML）

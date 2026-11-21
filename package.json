@@ -48,6 +48,7 @@
     "expo-status-bar": "~57.0.1",
     "expo-updates": "~57.0.26",
     "expo-video": "~57.0.5",
+    "gifenc": "1.0.3",
     "light-bolt11-decoder": "^3.2.0",
     "nativewind": "^4.2.7",
     "qrcode-generator": "^2.0.4",

@@ -933,6 +933,7 @@ scripts/
 | [NativeWind](https://github.com/nativewind/nativewind) | スタイル（Tailwind） | MIT |
 | [FlashList](https://github.com/Shopify/flash-list) | タイムラインの描画 | MIT |
 | [react-native-svg](https://github.com/software-mansion/react-native-svg) | 空と狼煙、アイコン、QR コード | MIT |
+| [gifenc](https://github.com/mattdesl/gifenc) | 落書きの投稿を、描いていく様子の動く GIF にする（ほかのクライアントでも描く過程が見える。JavaScript だけ） | MIT |
 | [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | プロフィールの QR コード（JavaScript だけで作り、react-native-svg で描く） | MIT |
 | expo-image-picker、expo-video、expo-image-manipulator（Expo の一部） | 写真・動画の選択、動画の再生、送る前に写真を縮める（iPhone・Android） | MIT |
 | [@noble/hashes](https://github.com/paulmillr/noble-hashes) | アップロードするファイルの SHA-256（Blossom の決まり）、グループ DM の会話の鍵 | MIT |
