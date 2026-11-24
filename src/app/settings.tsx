@@ -262,7 +262,8 @@ function ValueRow({ section, text }: ValueProps & { text: string | null | undefi
 }
 function LookValue({ section }: ValueProps) {
   const mode = usePrefs((s) => s.themeMode);
-  const label = THEME_MODES.find((m) => m.id === mode)?.label;
+  // 初めの値（端末に合わせる）のときは出さない（行の右の値は、変えたときだけ）
+  const label = mode === "system" ? undefined : THEME_MODES.find((m) => m.id === mode)?.label;
   return <ValueRow section={section} text={label ? t(label) : null} />;
 }
 function AlertsValue({ section }: ValueProps) {

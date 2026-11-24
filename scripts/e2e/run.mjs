@@ -10204,9 +10204,9 @@ test("設定：メニューのマス目から開け、一覧はまとまりご�
   for (const hidden of ["重さの記録の設定", "使わないリレーの設定", "検索のリレーの設定", "キーワード通知の設定"])
     if ((await page.getByRole("button", { name: hidden, exact: true }).filter({ visible: true }).count()) > 0) throw new Error(`一覧に「${hidden}」がまだ並んでいる`);
   if ((await page.getByRole("button", { name: /（よく使う設定）$/ }).count()) > 0) throw new Error("一覧と重なる「よく使う設定」の四角が残っている");
-  // 行の右にいまの値（見た目はテーマ、プライバシーロックはオフ）。一覧には説明を並べない
+  // 行の右の値は、初めの値から変えたときだけ（見た目は「端末に合わせる」のあいだ出さない）。一覧には説明を並べない
   const lookRow = page.getByRole("button", { name: "見た目の設定", exact: true });
-  if (!/端末に合わせる|ライト|ダーク/.test(await lookRow.innerText())) throw new Error(`見た目の行に、いまのテーマが出ない（${await lookRow.innerText()}）`);
+  if (/端末に合わせる|ライト|ダーク/.test(await lookRow.innerText())) throw new Error(`初めの値なのに、見た目の行にテーマが出ている（${await lookRow.innerText()}）`);
   if (await visible(page, "テーマ（ライト・ダーク）・色と投稿の見た目・文字の大きさ")) throw new Error("一覧に長い説明を並べている");
   // どの行も画面の幅に収まる
   const over = await page.evaluate(() => [...document.querySelectorAll('[role="button"][aria-label$="の設定"]')].filter((el) => el.getBoundingClientRect().width > 0).map((el) => el.getBoundingClientRect().right).filter((r) => r > 375.5));

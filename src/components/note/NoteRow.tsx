@@ -43,7 +43,7 @@ import { openQuickZapMenu } from "./quickZapMenu";
 import { isCardKind } from "./RichKindCards";
 import { LikeTarget } from "./likeTarget";
 // 細かい動き：数の入れ替わり（行が別の投稿に使い回されたときは動かさない）・時刻を押すと正確な日時
-import { RollScope } from "./RollingCount";
+import { RollingCount, RollScope } from "./RollingCount";
 import { settledFor } from "./rollingDirection";
 import { TimeStamp } from "./TimeStamp";
 // パソコン：名前・アイコンにマウスを乗せると小さなプロフィールのカード
@@ -642,7 +642,14 @@ function FocusStats({ event }: { event: NDKEvent }) {
     { n: s.zapSats, label: "sats", unit: "sats", tab: "zap" as const },
   ].filter((x) => x.n > 0);
   if (items.length === 0) return null;
+  // 数は投稿の下のボタンと同じく、変わったときにふわっと入れ替わる（開いた投稿の操作の段は数を出さないので、ここで見せる）
+  const num = (x: (typeof items)[number]) => (
+    <RollingCount value={formatNumber(x.n)}>
+      <Txt className="text-[13px] font-bold">{formatNumber(x.n)}</Txt>
+    </RollingCount>
+  );
   return (
+    <RollScope.Provider value={event.id}>
     <View className="flex-row flex-wrap gap-x-[14px] gap-y-[4px] border-t border-line pt-[10px]">
       {items.map((x) =>
         x.tab ? (
@@ -655,20 +662,23 @@ function FocusStats({ event }: { event: NDKEvent }) {
             style={({ pressed }) => ({ opacity: pressed ? 0.55 : 1 })}
           >
             {/* 押せる数には「>」を付ける（押せない「返信」と見分けられるように）。並びは中の View で */}
-            <View className="flex-row items-center gap-[2px]">
-              <Txt tone="sub" className="text-[13px]">
-                <Txt className="text-[13px] font-bold">{formatNumber(x.n)}</Txt> {x.unit}
-              </Txt>
-              <Icon name="chevron-right" size={12} tone="sub" />
+            <View className="flex-row items-center">
+              {num(x)}
+              <Txt tone="sub" className="ml-[4px] text-[13px]">{x.unit}</Txt>
+              <View className="ml-[2px]">
+                <Icon name="chevron-right" size={12} tone="sub" />
+              </View>
             </View>
           </Pressable>
         ) : (
-          <Txt key={x.label} tone="sub" className="text-[13px]">
-            <Txt className="text-[13px] font-bold">{formatNumber(x.n)}</Txt> {x.unit}
-          </Txt>
+          <View key={x.label} className="flex-row items-center">
+            {num(x)}
+            <Txt tone="sub" className="ml-[4px] text-[13px]">{x.unit}</Txt>
+          </View>
         ),
       )}
     </View>
+    </RollScope.Provider>
   );
 }
 
