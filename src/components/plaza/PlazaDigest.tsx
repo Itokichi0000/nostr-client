@@ -75,6 +75,11 @@ function TopicCard({ circle, onPress, onLongPress }: { circle: Circle; onPress: 
       // 先頭は「話題 N人」（「いまの話題」の札と同じ読み方。自動の確認もこれで探す）
       accessibilityLabel={t("{name} {n}人。{summary}", { name: t(group.label), n: group.members.length, summary })}
       accessibilityHint={t("押すと、その話の輪へ。長押しで、輪の人の一覧")}
+      // 読み上げの利用者も、長押しの操作（輪の人の一覧）を選べるように
+      accessibilityActions={[{ name: "longpress", label: t("輪の人の一覧") }]}
+      onAccessibilityAction={(e) => {
+        if (e.nativeEvent.actionName === "longpress") onLongPress();
+      }}
       onPress={onPress}
       onLongPress={onLongPress}
       delayLongPress={400}
@@ -101,6 +106,9 @@ function TopicCard({ circle, onPress, onLongPress }: { circle: Circle; onPress: 
             <Txt tone="sub" className="ml-[6px] text-[11px] font-bold">
               {kind.word === "あいさつ" ? t("{n}人があいさつ", { n: group.members.length }) : t("{n}人が話しています", { n: group.members.length })}
             </Txt>
+            {/* 長押しで輪の人の一覧が出る手がかり（文は足さない。カードの高さは変えない） */}
+            <View style={{ flex: 1 }} />
+            <Icon name="list" size={12} tone="sub" />
           </View>
           {order.slice(0, 2).map((pk, i) => (
             <Line key={pk} pubkey={pk} post={group.posts[pk]} highlight={i === 0 && pk === speaker} color={color} />

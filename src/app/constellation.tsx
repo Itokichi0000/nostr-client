@@ -6,6 +6,7 @@ import Animated, { FadeIn, useReducedMotion } from "react-native-reanimated";
 import Svg, { Circle, Defs, Line, RadialGradient, Rect, Stop } from "react-native-svg";
 
 import { Avatar } from "@/components/Avatar";
+import { RowPress } from "@/components/motion";
 import { DashedLine } from "@/components/DashedLine";
 import { EmptyState } from "@/components/Placeholders";
 import { ScreenFrame } from "@/components/ScreenFrame";
@@ -134,11 +135,11 @@ function StarDot({ star, rank, labeled }: { star: Placed; rank: number; labeled:
 function StarRow({ star, rank }: { star: Star; rank: number }) {
   const profile = useProfileValue(star.pubkey);
   return (
-    <Pressable
+    <RowPress
       accessibilityRole="link"
+      accessibilityLabel={t("{rank} 位：{name}。あなたから {given}、あなたへ {received}", { rank, name: displayName(profile, star.pubkey), given: star.given, received: star.received })}
       onPress={() => router.push(`/user/${star.pubkey}`)}
       className="flex-row items-center gap-[12px] px-[16px] py-[10px]"
-      style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
     >
       <Txt round tone={rank <= 3 ? "accent" : "sub"} className="w-[22px] text-center text-[14px] font-extrabold">
         {rank}
@@ -152,7 +153,7 @@ function StarRow({ star, rank }: { star: Star; rank: number }) {
           {t("あなたから {given} · あなたへ {received}", { given: star.given, received: star.received })}
         </Txt>
       </View>
-    </Pressable>
+    </RowPress>
   );
 }
 
@@ -186,9 +187,17 @@ export default function ConstellationScreen() {
                 {me ? (
                   <View
                     pointerEvents="none"
-                    style={{ position: "absolute", left: width / 2 - 26, top: height / 2 - 26, borderRadius: 26, boxShadow: "0 0 24px rgba(255,150,70,0.9)" }}
+                    style={{ position: "absolute", left: width / 2 - 50, top: height / 2 - 26, width: 100, alignItems: "center" }}
                   >
-                    <Avatar pubkey={me} size={52} border="accent" />
+                    <View style={{ borderRadius: 26, boxShadow: "0 0 24px rgba(255,150,70,0.9)" }}>
+                      <Avatar pubkey={me} size={52} border="accent" />
+                    </View>
+                    {/* まわりの星と同じ札で、真ん中が自分だとわかるように */}
+                    <View className="mt-[3px] rounded-full px-[7px] py-[1px]" style={{ backgroundColor: "rgba(20,10,45,0.6)" }}>
+                      <Txt className="text-[10.5px] font-bold" style={{ color: "#ffe7cc" }} numberOfLines={1}>
+                        {t("あなた")}
+                      </Txt>
+                    </View>
                   </View>
                 ) : null}
                 {loading || stars.length === 0 ? (

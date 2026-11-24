@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { dayKey, eventDays, monthGrid, shiftMonth } from "../../src/lib/calendarMonth";
+import { dayKey, eventDays, monthGrid, shiftMonth, shiftPicked } from "../../src/lib/calendarMonth";
 import {
   adminRoles,
   deletedByAdmins,
@@ -108,6 +108,10 @@ test("月の表：日曜はじまり・7 日ずつ・前後の月の日は inMon
   assert.equal(aug[0][0].inMonth, false);
   assert.deepEqual(shiftMonth(2026, 11, 1), { year: 2027, month: 0 });
   assert.deepEqual(shiftMonth(2026, 0, -1), { year: 2025, month: 11 });
+  // 月を移すと、選んでいた日も同じ日付で移る（ない日は月末・年またぎ）
+  assert.equal(shiftPicked("2026-11-24", 2026, 11), "2026-12-24");
+  assert.equal(shiftPicked("2027-01-31", 2027, 1), "2027-02-28");
+  assert.equal(shiftPicked("2026-12-31", 2027, 0), "2027-01-31");
 });
 
 test("予定のある日：始まりから終わりの前まで・終わりのない予定はその日だけ・長すぎる予定は 31 日まで", () => {

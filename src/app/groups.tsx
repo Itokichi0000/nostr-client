@@ -1,11 +1,13 @@
 // リレーのグループ（NIP-29）：入っている部屋と、リレーごとの部屋の一覧。部屋を作ることもできる
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
-import { FlatList, Pressable, ScrollView, View } from "react-native";
+import { FlatList, Pressable, View } from "react-native";
 import { Image } from "expo-image";
 
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
+import { SwitchFace } from "@/components/motion";
+import { explainReadonly } from "@/components/note/noteMenu";
 import { toast } from "@/components/overlay/Toast";
 import { EmptyState, SkeletonRows } from "@/components/Placeholders";
 import { ScreenFrame } from "@/components/ScreenFrame";
@@ -68,9 +70,26 @@ function CreateForm({ relay, onDone }: { relay: string; onDone: () => void }) {
       <Txt className="text-[13px] font-bold">{t("{host} に部屋を作る", { host: groupHost(relay) })}</Txt>
       <TextField value={name} onChangeText={setName} placeholder={t("部屋の名前")} accessibilityLabel={t("部屋の名前")} maxLength={60} />
       <TextField value={about} onChangeText={setAbout} placeholder={t("どんな部屋か（なくてもよい）")} accessibilityLabel={t("部屋の説明")} maxLength={300} />
-      <Pressable accessibilityRole="switch" accessibilityState={{ checked: openRoom }} accessibilityLabel={t("だれでも入れる")} onPress={() => setOpenRoom((v) => !v)} className="flex-row items-center gap-[8px] py-[4px]">
-        <Icon name={openRoom ? "check" : "lock"} size={15} tone="accent" />
-        <Txt className="text-[13px]">{openRoom ? t("だれでも入れる") : t("入るには許可が要る")}</Txt>
+      <Pressable
+        accessibilityRole="switch"
+        accessibilityState={{ checked: openRoom }}
+        aria-checked={openRoom}
+        accessibilityLabel={t("だれでも入れる")}
+        onPress={() => {
+          feedback.tap();
+          setOpenRoom((v) => !v);
+        }}
+        className="min-h-[44px] flex-row items-center gap-[10px] rounded-[14px] bg-panel px-[12px] py-[6px]"
+      >
+        <View className="flex-1 gap-[1px]">
+          <Txt className="text-[13px]">{t("だれでも入れる")}</Txt>
+          {openRoom ? null : (
+            <Txt tone="sub" className="text-[11.5px] leading-[16px]">
+              {t("入るには許可が要ります")}
+            </Txt>
+          )}
+        </View>
+        <SwitchFace on={openRoom} />
       </Pressable>
       <Button
         variant="primary"
@@ -104,7 +123,10 @@ export default function GroupsScreen() {
   const relays = useMemo(() => (devMode ? [DEV_RELAY_URL, ...GROUP_RELAYS] : GROUP_RELAYS), [devMode]);
   const [relay, setRelay] = useState(relays[0]);
   const [creating, setCreating] = useState(false);
-  const { groups, loading } = useGroupDirectory(relay);
+  const { groups, loading, failed, reload } = useGroupDirectory(relay);
+  // 読み取り専用でも隠さず、押したらわけを出す
+  const startCreating = canSign ? () => setCreating(true) : explainReadonly;
+  const host = groupHost(relay);
   return (
     <ScreenFrame>
       <Window title={t("グループ")} onClose={goBack}>
@@ -119,7 +141,7 @@ export default function GroupsScreen() {
           ListHeaderComponent={
             <View className="gap-[10px] pb-[4px]">
               <Txt tone="sub" className="text-[12.5px] leading-[19px]">
-                {t("リレーが持つ、話題ごとの部屋（NIP-29）。Discord のチャンネルのように話せます。部屋の発言は、その部屋のリレーにだけ届きます")}
+                {t("話題ごとの部屋。発言は、その部屋のリレーにだけ届きます")}
               </Txt>
               {mine.length > 0 ? (
                 <View className="gap-[8px]">
@@ -130,22 +152,35 @@ export default function GroupsScreen() {
                 </View>
               ) : null}
               <Txt className="pt-[6px] text-[13px] font-bold">{t("部屋をさがす")}</Txt>
-              <ScrollView scrollsToTop={false} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              {/* 横にすべる列だと 3 つ目から画面の外になるので、折り返して全部見せる */}
+              <View className="flex-row flex-wrap gap-[6px]">
                 {relays.map((r) => (
                   <Button key={r} size="sm" icon="server" label={groupHost(r)} variant={r === relay ? "selected" : "outline"} accessibilityState={{ selected: r === relay }} onPress={() => setRelay(r)} />
                 ))}
-              </ScrollView>
-              {canSign ? (
-                creating ? (
-                  <CreateForm relay={relay} onDone={() => setCreating(false)} />
-                ) : (
-                  <Button variant="accent" icon="plus" label={t("このリレーに部屋を作る")} onPress={() => setCreating(true)} />
-                )
+              </View>
+              {creating && canSign ? (
+                <CreateForm relay={relay} onDone={() => setCreating(false)} />
+              ) : groups.length > 0 ? (
+                // 部屋が 1 つもないときは、空の画面のほうに出す（空の画面より先に「作る」が目に入らないように）
+                <Button variant="accent" icon="plus" label={t("このリレーに部屋を作る")} onPress={startCreating} />
               ) : null}
             </View>
           }
           renderItem={({ item }) => <GroupRow g={item} />}
-          ListEmptyComponent={loading ? <SkeletonRows count={4} /> : <EmptyState title={t("部屋が見つかりません")} body={t("{host} に部屋がないか、つながりません", { host: groupHost(relay) })} />}
+          ListEmptyComponent={
+            loading ? (
+              <SkeletonRows count={4} />
+            ) : failed ? (
+              // リレーの答えを聞けなかった（部屋がないのとは別）。もう一度聞ける
+              <EmptyState title={t("{host} から一覧を取得できませんでした", { host })} body={t("リレーにつながらないか、返事がありません")} action={{ label: t("もう一度"), icon: "repost", onPress: reload }} />
+            ) : creating && canSign ? null : (
+              <EmptyState
+                title={t("{host} にはまだ部屋がありません", { host })}
+                body={t("上のほかのリレーも見てみましょう")}
+                action={{ label: t("このリレーに部屋を作る"), icon: "plus", onPress: startCreating }}
+              />
+            )
+          }
         />
       </Window>
     </ScreenFrame>

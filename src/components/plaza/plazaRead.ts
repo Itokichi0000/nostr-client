@@ -69,6 +69,12 @@ export function markAllPlazaRead(key: string | null, at: number) {
   save(key, { at: Math.max(cur.at, Math.floor(at)), ids: [] });
 }
 
+/** 「すべて読んだ」を元に戻す（押す前の印を書き戻す） */
+export function restorePlazaRead(key: string | null, mark: PlazaReadMark) {
+  if (!key || !Number.isFinite(mark.at) || !Array.isArray(mark.ids)) return;
+  save(key, { at: mark.at, ids: mark.ids.filter((x) => HEX64.test(x)).slice(-MAX_IDS) });
+}
+
 /** ログアウト・アカウントを外すとき（nostr/forgetAccount.ts） */
 export function forgetPlazaRead(pubkey: string) {
   for (const kind of KINDS) {

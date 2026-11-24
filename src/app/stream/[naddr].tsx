@@ -258,7 +258,7 @@ export default function StreamScreen() {
                 ) : null}
               </View>
               <View className="flex-row items-center gap-[6px] px-[14px] pb-[4px] pt-[8px]">
-                <Icon name="mail" size={14} tone="sub" />
+                <Icon name="reply" size={14} tone="sub" />
                 <Txt tone="sub" className="flex-1 text-[12px] font-bold">
                   {rows.length > 0 ? t("チャット（{n}）", { n: rows.length }) : t("チャット")}
                 </Txt>

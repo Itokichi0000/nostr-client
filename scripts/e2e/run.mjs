@@ -5716,7 +5716,7 @@ test("広場：ホームの「日本語」のとなりのタブ。フォロー�
   // a を押すと札（リアクションと「話す」）。「話す」で、自分が a のそばまで歩いていき、着いたら会話が開く
   await page.getByLabel("e2e-plaza-a（押すとリアクション・話しかける）").click();
   await page.getByRole("button", { name: "e2e-plaza-aと話す", exact: true }).click();
-  await until(() => visible(page, "近づいて話しかけています"), "近づいても会話が開かない", 10_000);
+  await until(() => visible(page, "公開の返信になります（ほかの人にも見えます）"), "近づいても会話が開かない", 10_000);
   await sleep(400);
   const center = async (label) => {
     const box = await page.getByLabel(label).boundingBox();
@@ -5813,7 +5813,7 @@ test("広場：だれもフォローしていなくても開け、案内が出�
   const page2 = await open(me, { prefs: { lastFeed: "plaza" } });
   await page2.getByLabel("e2e-plaza-friend（押すとリアクション・話しかける）").click();
   await page2.getByRole("button", { name: "e2e-plaza-friendと話す", exact: true }).click();
-  await until(() => visible(page2, "近づいて話しかけています"), "会話が開かない", 10_000);
+  await until(() => visible(page2, "公開の返信になります（ほかの人にも見えます）"), "会話が開かない", 10_000);
   // 会話のパネルの ＋ を長押しすると、すぐ ❤️（いつもの投稿の操作と同じ）
   await page2.getByLabel(/^リアクション \d+件。押すと絵文字/).filter({ visible: true }).first().click({ delay: 800 });
   await until(async () => (await query({ kinds: [7], authors: [me.pk] })).length > 0, "リアクションがリレーに届かない");
@@ -16838,7 +16838,7 @@ test("音声ルーム：部屋を作るとホストになり、手を挙げた�
   const page = await open(me, { width: 375, height: 760 });
   await noWebCodecs(page);
   await page.goto(`${BASE}/audio-rooms`);
-  await page.getByText("部屋を作る", { exact: true }).first().click();
+  await page.getByRole("button", { name: "部屋を作る" }).first().click();
   await until(() => page.url().includes("/audio-room-new"), "部屋を作る画面が開かない");
   await page.getByLabel("部屋の名前").fill("夜のノード雑談");
   await page.getByLabel("部屋の説明").fill("のんびり");
@@ -16889,7 +16889,7 @@ test("音声ルーム：英語の画面・いつもの着せ替え（もちも�
   await noWebCodecs(page);
   await page.goto(`${BASE}/audio-rooms`);
   await until(() => visible(page, "Audio rooms"), "英語の画面で、音声ルームの見出しが英語でない", 15_000);
-  await until(() => visible(page, "Create a room"), "英語の画面で「部屋を作る」が英語でない");
+  await until(async () => (await page.getByRole("button", { name: "Create a room" }).count()) > 0, "英語の画面で「部屋を作る」が英語でない");
   await until(() => visible(page, "Morning sats talk"), "もちもちの着せ替えで、部屋が一覧に出ない", 15_000);
   await shotIf(page, "audio-rooms-classic-en");
   await page.getByLabel(/^Audio room: Morning sats talk/).filter({ visible: true }).first().click();
