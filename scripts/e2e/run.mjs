@@ -15775,8 +15775,8 @@ test("反応・燃える投稿（初期オン）：反応の数でくすぶり�
   await until(() => visible(page, "大炎上の投稿"), "投稿が出ない", 20_000);
   const level = (n) => page.getByTestId(`burn-level-${n}`).filter({ visible: true });
   await until(async () => (await level(1).count()) === 1 && (await level(2).count()) === 1 && (await level(3).count()) === 1, "3 つの段階（くすぶり中・のろし中・大炎上）が出ない", 20_000);
-  if (!(await visible(page, /^大炎上 · 3\d 件の反応$/))) throw new Error("大炎上の札の文が違う");
-  if (!(await visible(page, /^くすぶり中 · [5-9] 件の反応$/))) throw new Error("くすぶり中の札の文が違う");
+  if ((await level(3).innerText()) !== "大炎上") throw new Error("大炎上の札の文が違う");
+  if ((await level(1).innerText()) !== "くすぶり中") throw new Error("くすぶり中の札の文が違う");
   // 一覧の行の札に、ずっと動くもの（CSS のアニメーション）を置かない
   const anim = await page.evaluate(() => [...document.querySelectorAll('[data-testid^="burn-level-"]')].some((el) => getComputedStyle(el).animationName !== "none"));
   if (anim) throw new Error("炎の段階の札が動き続けている");

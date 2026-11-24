@@ -33,7 +33,7 @@ import { glyphLabel, ReactionChips, ReactionGlyph, type ReactionItem } from "./R
 import { NoteMain } from "./NoteMain";
 import { NoteExtras } from "./NoteExtras";
 import { MOCHI_RADIUS, useFramePress } from "./PostFrame";
-import { HotCount, useHeat } from "./hot";
+import { useHeat } from "./hot";
 import { ZapBubbles } from "./ZapBubbles";
 import { BURN_LABELS, type BurnLevel } from "@/lib/play/reactMath";
 import { withAlpha } from "@/theme/themes";
@@ -279,9 +279,14 @@ function Action({
   const [hover, setHover] = useState(false);
   // 押すとぎゅっと縮み、離すとばねで弾んで戻る（押せる範囲は縮まない）
   const squish = useSquish(MOTION.pressIcon);
-  // 詰めて並べる（行の側で間をあける）。「⋯」は縮めない
+  // もちもちは 4 つの等幅枠の左に置く（数の有無で位置をずらさない）。「⋯」は縮めない
   return (
-    <View style={[{ flexShrink: kind === "more" ? 0 : 1 }, overlay ? { zIndex: 5 } : null]}>
+    <View style={[
+      look === "flat"
+        ? { flexShrink: kind === "more" ? 0 : 1 }
+        : kind === "more" ? { flexShrink: 0, alignItems: "flex-end" } : { flex: 1, alignItems: "flex-start" },
+      overlay ? { zIndex: 5 } : null,
+    ]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={a11y}
@@ -371,6 +376,9 @@ function ZapPop({ sats }: { sats: number }) {
 const HEARTS = new Set(["♥", "❤️", "❤", "+", "♡"]);
 const isHeart = (label: string) => HEARTS.has(label);
 
+/** スタンプの札と操作ボタンの数で共用する表示判定。数が 0 の絵文字は呼ぶ側で除く */
+const hasReactionChips = (look: "mochi" | "flat", labels: string[]) => labels.some((label) => look !== "flat" || !isHeart(label));
+
 /**
  * 押されたリアクション。数の多い順に並べる。押すと同じ絵文字で自分も反応する（もう一度押すと取り消し。いくつでも付けられる）。
  * 並べ方は 設定 → 投稿の見た目（ReactionChips.tsx）
@@ -409,7 +417,7 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
     if (shown) wantReactionDetail(event.id, false);
   }, [event.id, shown]);
   // 飾りなし：いいね（ハート）だけなら札を出さない（数はハートのボタンに出す）
-  const heartsOnly = look === "flat" && items.every((it) => isHeart(it.label));
+  const heartsOnly = look === "flat" && !hasReactionChips(look, items.map((it) => it.label));
   // この投稿に一度でも札があったら、なくなっても並びを残す（最後の札もふわっと消えてから外す。ReactionChips の useLeaving）。
   // 一度もなかった投稿（たいていの行）には、何も置かない
   const [had, setHad] = useState<string | null>(shown ? event.id : null);
@@ -447,7 +455,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
   const canSign = useCanSign();
   const quick = usePrefs((p) => p.quickReaction);
   const oneTap = usePrefs((p) => p.oneTapZap);
-  const look = usePostLook().action;
+  const { action: look, reaction: reactionLook } = usePostLook();
   // Zap は、払っているあいだ淡く、払えたら（zappedByMe）弾んで濃くなる
   const zapping = useZapPending(event.id);
   // 払えた直後なら、⚡ から「+21」を浮かべる
@@ -459,6 +467,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
   const mine = myLabels(s);
   const quickShown = quick.label === "+" ? "❤️" : quick.label;
   const flat = look === "flat";
+  const chipsShown = hasReactionChips(reactionLook, Object.keys(s.emojis).filter((label) => s.emojis[label] > 0));
   // 飾りなし：ハートのボタン（X・Bluesky と同じ）。押すと設定のリアクション（初めは ❤️）を付ける・外す、長押しで絵文字・スタンプを選ぶ。
   // ハートでないものを付けていたら、ハートの代わりにそれを出す
   const otherMine = mine.filter((l) => !isHeart(l));
@@ -520,7 +529,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         icon={flat ? (s.likedByMe ? "heart-filled" : "heart") : "plus"}
         glyph={reactGlyph}
         bump={s.likedByMe && justReacted(event.id)}
-        count={s.likes ? compactNumber(s.likes) : undefined}
+        count={(flat || !chipsShown) && s.likes ? compactNumber(s.likes) : undefined}
         active={s.likedByMe}
         kick={{ fire: failFire(failed, "react"), kind: "shake" }}
         a11y={
@@ -937,7 +946,7 @@ export const NoteRow = memo(
           <View className="mb-[6px] flex-row items-center gap-[6px]" style={{ paddingLeft: avatarSizeOf(layout) + (layout === "flat" ? 10 : 11) }}>
             <View testID={`burn-level-${heat}`} className={`rounded-full px-[9px] py-[2px] ${heat <= 1 ? "bg-chip" : heat === 4 ? "bg-hot" : "bg-soft"}`}>
               <Txt tone={heat <= 1 ? "sub" : heat === 2 ? "accent" : heat === 4 ? "panel" : "hot"} className="text-[11.5px] font-bold">
-                {t(BURN_LABELS[heat as Exclude<BurnLevel, 0>])} · <HotCount id={event.id} /> {t("件の反応")}
+                {t(BURN_LABELS[heat as Exclude<BurnLevel, 0>])}
               </Txt>
             </View>
             <Smoke level={heat as Exclude<BurnLevel, 0>} />

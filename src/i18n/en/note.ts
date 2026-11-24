@@ -78,7 +78,6 @@ const note: Dict = {
   "{name} の投稿、{time}": "Post by {name}, {time}",
   "タップでスレッドを開きます。長押しでメニュー": "Tap to open the thread. Long-press for the menu",
   "のろし中": "Trending",
-  "件の反応": "reactions",
   "投票は署名方式でログインすると使えます": "Log in with a signing method to vote",
   "{label}、{pct}%、{n} 票": (v) => `${v.label}, ${v.pct}%, ${plural(v.n, "vote", "votes")}`,
   "{n} つに投票する": (v) => `Vote for ${v.n}`,
