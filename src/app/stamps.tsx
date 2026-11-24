@@ -9,6 +9,7 @@ import { FlatList, Pressable, View } from "react-native";
 import { Button } from "@/components/Button";
 import { DrawPad } from "@/components/draw/DrawPad";
 import { Icon } from "@/components/icons/Icon";
+import { explainReadonly } from "@/components/note/noteMenu";
 import { toast } from "@/components/overlay/Toast";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { TextField } from "@/components/TextField";
@@ -39,7 +40,7 @@ function AddForm() {
   const me = useAccount((s) => s.pubkey);
   const add = async () => {
     if (!picked) {
-      toast(t("画像を選んでください"), "error");
+      toast(t("先に画像を選ぶか、「描いて作る」で絵を描いてください"), "error");
       return;
     }
     const code = (name.trim() || suggest(count + 1)).replace(/^:|:$/g, "");
@@ -75,7 +76,17 @@ function AddForm() {
           className="h-[72px] w-[72px] items-center justify-center overflow-hidden rounded-[16px] border-accent/50 bg-panel"
           style={{ borderWidth: picked ? 0 : 1.5, borderStyle: "dashed" }}
         >
-          {picked ? <Image source={{ uri: picked.uri }} style={{ width: 72, height: 72 }} contentFit="contain" /> : <Icon name="image-plus" size={24} tone="accent" />}
+          {picked ? (
+            <Image source={{ uri: picked.uri }} style={{ width: 72, height: 72 }} contentFit="contain" />
+          ) : (
+            // 最初に押すところなので、言葉も出す（枠の大きさが決まっているので、文字を大きくする設定でも大きくしない）
+            <View className="items-center gap-[2px]">
+              <Icon name="image-plus" size={24} tone="accent" />
+              <Txt tone="accent" className="text-[10.5px] font-bold" numberOfLines={1} maxFontSizeMultiplier={1}>
+                {t("画像を選ぶ")}
+              </Txt>
+            </View>
+          )}
         </Pressable>
         <View className="flex-1 gap-[4px]">
           <TextField value={name} onChangeText={(v) => setName(v.replace(/[^a-zA-Z0-9_]/g, ""))} placeholder={t("名前（英数字と _。例：{example}）", { example: suggest(count + 1) })} accessibilityLabel={t("スタンプの名前")} autoCapitalize="none" maxLength={30}
@@ -92,7 +103,16 @@ function AddForm() {
           <Button icon="pencil" label={t("描いて作る")} disabled={!!busy} onPress={() => setDrawing(true)} />
         </View>
         <View className="flex-1">
-          <Button variant="primary" icon="plus" label={busy ?? t("スタンプを足す")} disabled={!!busy} onPress={() => void add()} />
+          {/* 画像を選ぶまでは淡く（押せば、わけを知らせる） */}
+          <Button
+            variant="primary"
+            icon="plus"
+            label={busy ?? t("スタンプを足す")}
+            disabled={!!busy}
+            style={!picked && !busy ? { opacity: 0.5 } : undefined}
+            accessibilityHint={!picked ? t("先に画像を選ぶか、描いて作ります") : undefined}
+            onPress={() => void add()}
+          />
         </View>
       </View>
       {/* 描いた絵（透明な PNG）は、選んだ画像と同じ道筋で置く */}
@@ -148,7 +168,8 @@ export default function StampsScreen() {
               <Txt tone="sub" className="text-[12.5px] leading-[19px]">
                 {t("好きな画像や、自分で描いた絵をスタンプにして、リアクション・投稿・DM で使えます。絵文字の一覧の「自分のスタンプ」に並びます")}
               </Txt>
-              {canSign ? <AddForm /> : null}
+              {/* 読み取り専用でも足す入り口は隠さない（押したら、わけとログインのしかたを出す） */}
+              {canSign ? <AddForm /> : <Button icon="plus" label={t("スタンプを足す")} onPress={explainReadonly} />}
               {/* ほかの人の絵文字パックをさがして使う・自分のパックを作る（NIP-30 kind 30030） */}
               <Button icon="layers" label={t("絵文字パックをさがす・作る")} onPress={() => router.push("/emoji-packs")} />
               <Txt className="text-[13px] font-bold">{t("いまのスタンプ（{n}）", { n: emojis.length })}</Txt>
@@ -174,8 +195,8 @@ export default function StampsScreen() {
             </View>
           )}
           ListEmptyComponent={
-            <Txt tone="sub" className="text-[12.5px]">
-              {t("まだありません")}
+            <Txt tone="sub" className="text-[12.5px] leading-[19px]">
+              {canSign ? t("まだありません。上の枠で画像を選ぶか、「描いて作る」で 1 つ目を作れます") : t("まだありません")}
             </Txt>
           }
         />

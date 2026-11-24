@@ -26,22 +26,37 @@ function load(owner: string) {
   return entry;
 }
 
+function writeNow(owner: string) {
+  const timer = timers.get(owner);
+  if (timer) clearTimeout(timer);
+  timers.delete(owner);
+  const entry = cache.get(owner);
+  if (!entry) return;
+  const stored: Stored = { messages: [...entry.messages.values()], processed: [...entry.processed].slice(-MAX_PROCESSED) };
+  try {
+    globalThis.localStorage?.setItem(keyOf(owner), JSON.stringify(stored));
+  } catch {
+    // 容量が足りないときは、このタブの中だけで持つ
+  }
+}
+
+// ページを閉じる・読み込み直すときは、まとめ書きの 0.4 秒を待たずに書く（届いた直後の DM が消えないように）
+let unloadHooked = false;
+function hookUnload() {
+  if (unloadHooked || typeof globalThis.addEventListener !== "function") return;
+  unloadHooked = true;
+  globalThis.addEventListener("pagehide", () => {
+    for (const owner of [...timers.keys()]) writeNow(owner);
+  });
+}
+
 /** まとめて書く（復号は 1 件ずつ続けて届くので、そのたびに書かない） */
 function persist(owner: string) {
   if (timers.has(owner)) return;
+  hookUnload();
   timers.set(
     owner,
-    setTimeout(() => {
-      timers.delete(owner);
-      const entry = cache.get(owner);
-      if (!entry) return;
-      const stored: Stored = { messages: [...entry.messages.values()], processed: [...entry.processed].slice(-MAX_PROCESSED) };
-      try {
-        globalThis.localStorage?.setItem(keyOf(owner), JSON.stringify(stored));
-      } catch {
-        // 容量が足りないときは、このタブの中だけで持つ
-      }
-    }, 400),
+    setTimeout(() => writeNow(owner), 400),
   );
 }
 

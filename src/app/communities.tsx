@@ -5,9 +5,11 @@ import { router } from "expo-router";
 import { useMemo } from "react";
 import { FlatList, Pressable, View } from "react-native";
 
+import { DirectoryState } from "@/components/DirectoryState";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
-import { EmptyState, SkeletonRows } from "@/components/Placeholders";
+import { explainReadonly } from "@/components/note/noteMenu";
+import { EmptyState } from "@/components/Placeholders";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
@@ -64,14 +66,16 @@ export default function CommunitiesScreen() {
   const followSet = useFollows();
   const follows = useMemo(() => [...followSet], [followSet]);
   const canSign = useCanSign();
-  const { list, loading } = useCommunityDirectory(joined, follows);
+  const { list, loading, failed, reload } = useCommunityDirectory(joined, follows);
   const joinedSet = new Set(joined);
+  // 読み取り専用でも隠さず、押したらわけを出す
+  const create = canSign ? () => router.push("/community-new") : explainReadonly;
   return (
     <ScreenFrame>
       <Window
         title={t("コミュニティ")}
         onClose={goBack}
-        right={canSign ? <Button label={t("作る")} icon="plus" size="sm" variant="accent" onPress={() => router.push("/community-new")} /> : undefined}
+        right={<Button size="sm" variant="primary" icon="plus" label={t("作る")} accessibilityLabel={t("コミュニティを作る")} hitSlop={6} onPress={create} />}
       >
         <FlatList
           data={list}
@@ -80,18 +84,20 @@ export default function CommunitiesScreen() {
             <View className="flex-row items-start gap-[8px] px-[16px] pb-[6px] pt-[12px]">
               <Icon name="users" size={14} tone="sub" />
               <Txt tone="sub" className="flex-1 text-[12px] leading-[18px]">
-                {t("話題ごとの集まり（NIP-72）。参加すると、ここといちばん上に出ます。モデレーターが承認した投稿だけを読むこともできます")}
+                {t("話題ごとの集まり。参加すると、いちばん上に出ます")}
               </Txt>
             </View>
           }
           renderItem={({ item }) => <CommunityRow c={item} joined={joinedSet.has(item.coord)} />}
           ItemSeparatorComponent={() => <View className="ml-[76px] h-px bg-line" />}
           ListEmptyComponent={
-            loading ? (
-              <SkeletonRows count={4} />
-            ) : (
-              <EmptyState title={t("コミュニティが見つかりません")} body={t("右上の「作る」から始められます")} />
-            )
+            <DirectoryState loading={loading} failed={failed} reload={reload}>
+              <EmptyState
+                title={t("まだコミュニティがありません")}
+                body={t("フォローの人が入っているコミュニティが、ここに並びます。自分で作ることもできます")}
+                action={{ label: t("コミュニティを作る"), icon: "plus", onPress: create }}
+              />
+            </DirectoryState>
           }
         />
       </Window>

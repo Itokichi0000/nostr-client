@@ -33,7 +33,7 @@ import { glyphLabel, ReactionChips, ReactionGlyph, type ReactionItem } from "./R
 import { NoteMain } from "./NoteMain";
 import { NoteExtras } from "./NoteExtras";
 import { MOCHI_RADIUS, useFramePress } from "./PostFrame";
-import { HotCount, useHeat } from "./hot";
+import { useHeat } from "./hot";
 import { ZapBubbles } from "./ZapBubbles";
 import { BURN_LABELS, type BurnLevel } from "@/lib/play/reactMath";
 import { withAlpha } from "@/theme/themes";
@@ -105,8 +105,8 @@ function NameLine({ pubkey, createdAt, look, collab }: { pubkey: string; created
           <TimeStamp key={createdAt} at={createdAt} className="text-[13px]" />
         </View>
       ) : (
-        <View className="ml-auto shrink-0 rounded-full bg-chip px-[8px] py-[1px]">
-          <TimeStamp key={createdAt} at={createdAt} className="text-[11.5px] font-bold" />
+        <View className="ml-auto shrink-0">
+          <TimeStamp key={createdAt} at={createdAt} chip className="text-[11.5px] font-bold" />
         </View>
       )}
     </View>
@@ -279,9 +279,14 @@ function Action({
   const [hover, setHover] = useState(false);
   // 押すとぎゅっと縮み、離すとばねで弾んで戻る（押せる範囲は縮まない）
   const squish = useSquish(MOTION.pressIcon);
-  // 詰めて並べる（行の側で間をあける）。「⋯」は縮めない
+  // もちもちは 4 つの等幅枠の左に置く（数の有無で位置をずらさない）。「⋯」は縮めない
   return (
-    <View style={[{ flexShrink: kind === "more" ? 0 : 1 }, overlay ? { zIndex: 5 } : null]}>
+    <View style={[
+      look === "flat"
+        ? { flexShrink: kind === "more" ? 0 : 1 }
+        : kind === "more" ? { flexShrink: 0, alignItems: "flex-end" } : { flex: 1, alignItems: "flex-start" },
+      overlay ? { zIndex: 5 } : null,
+    ]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={a11y}
@@ -371,6 +376,9 @@ function ZapPop({ sats }: { sats: number }) {
 const HEARTS = new Set(["♥", "❤️", "❤", "+", "♡"]);
 const isHeart = (label: string) => HEARTS.has(label);
 
+/** スタンプの札と操作ボタンの数で共用する表示判定。数が 0 の絵文字は呼ぶ側で除く */
+const hasReactionChips = (look: "mochi" | "flat", labels: string[]) => labels.some((label) => look !== "flat" || !isHeart(label));
+
 /**
  * 押されたリアクション。数の多い順に並べる。押すと同じ絵文字で自分も反応する（もう一度押すと取り消し。いくつでも付けられる）。
  * 並べ方は 設定 → 投稿の見た目（ReactionChips.tsx）
@@ -409,7 +417,7 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
     if (shown) wantReactionDetail(event.id, false);
   }, [event.id, shown]);
   // 飾りなし：いいね（ハート）だけなら札を出さない（数はハートのボタンに出す）
-  const heartsOnly = look === "flat" && items.every((it) => isHeart(it.label));
+  const heartsOnly = look === "flat" && !hasReactionChips(look, items.map((it) => it.label));
   // この投稿に一度でも札があったら、なくなっても並びを残す（最後の札もふわっと消えてから外す。ReactionChips の useLeaving）。
   // 一度もなかった投稿（たいていの行）には、何も置かない
   const [had, setHad] = useState<string | null>(shown ? event.id : null);
@@ -624,9 +632,13 @@ function FocusStats({ event }: { event: NDKEvent }) {
             onPress={() => router.push({ pathname: "/reactions/[id]", params: { id: event.id, tab: x.tab } })}
             style={({ pressed }) => ({ opacity: pressed ? 0.55 : 1 })}
           >
-            <Txt tone="sub" className="text-[13px]">
-              <Txt className="text-[13px] font-bold">{formatNumber(x.n)}</Txt> {x.unit}
-            </Txt>
+            {/* 押せる数には「>」を付ける（押せない「返信」と見分けられるように）。並びは中の View で */}
+            <View className="flex-row items-center gap-[2px]">
+              <Txt tone="sub" className="text-[13px]">
+                <Txt className="text-[13px] font-bold">{formatNumber(x.n)}</Txt> {x.unit}
+              </Txt>
+              <Icon name="chevron-right" size={12} tone="sub" />
+            </View>
           </Pressable>
         ) : (
           <Txt key={x.label} tone="sub" className="text-[13px]">
@@ -913,8 +925,12 @@ export const NoteRow = memo(
           radius ? { borderRadius: radius } : null,
           showHot
             ? {
-                // おもちのカードは角が丸いので、左の線は引かずに淡い地だけ
-                ...(framePress?.round || radius > 0 ? null : { borderLeftWidth: heat + 1, borderLeftColor: heatColor }),
+                // おもちのカードは角が丸いので、左の線は引かずに淡い地だけ。
+                // 段階 1（くすぶり中）も線を引かない（灰色の線は「のろし」の印に見えず、描き崩れに見えた）。札と淡い地だけで示す。
+                // 段階 2 からは、線の分だけ左の余白を引いて、上下の行とアイコンの位置をそろえる
+                ...(heat < 2 || framePress?.round || radius > 0
+                  ? null
+                  : { borderLeftWidth: heat + 1, borderLeftColor: heatColor, paddingLeft: (layout === "flat" ? 14 : 16) - (heat + 1) }),
                 experimental_backgroundImage: `linear-gradient(90deg, ${heat <= 1 ? colors.chip : heat === 2 ? colors.soft : withAlpha(colors.hot, heat === 4 ? 0.2 : 0.12)}, transparent 65%)`,
               }
             : null,
@@ -929,7 +945,7 @@ export const NoteRow = memo(
           <View className="mb-[6px] flex-row items-center gap-[6px]" style={{ paddingLeft: avatarSizeOf(layout) + (layout === "flat" ? 10 : 11) }}>
             <View testID={`burn-level-${heat}`} className={`rounded-full px-[9px] py-[2px] ${heat <= 1 ? "bg-chip" : heat === 4 ? "bg-hot" : "bg-soft"}`}>
               <Txt tone={heat <= 1 ? "sub" : heat === 2 ? "accent" : heat === 4 ? "panel" : "hot"} className="text-[11.5px] font-bold">
-                {t(BURN_LABELS[heat as Exclude<BurnLevel, 0>])} · <HotCount id={event.id} /> {t("件の反応")}
+                {t(BURN_LABELS[heat as Exclude<BurnLevel, 0>])}
               </Txt>
             </View>
             <Smoke level={heat as Exclude<BurnLevel, 0>} />

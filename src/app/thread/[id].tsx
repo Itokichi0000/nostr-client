@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, RefreshControl, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
 import { Loading } from "@/components/Cursor";
+import { Button } from "@/components/Button";
 import { Enter } from "@/components/Enter";
 import { Vanish } from "@/components/Vanish";
 import { Icon } from "@/components/icons/Icon";
@@ -277,7 +278,8 @@ export default function ThreadScreen() {
     if (!list || index < 0) return;
     const layout = list.getLayout(index);
     if (layout && layout.y + list.getFirstItemOffset() >= list.getAbsoluteLastScrollOffset() - 1) return;
-    void list.scrollToIndex({ index, animated: false, viewPosition: 0 });
+    // 描画済みの投稿の位置へ直接戻す（段階的な scrollToIndex と、たたむ処理を競合させない）。
+    if (layout) list.scrollToOffset({ offset: layout.y + list.getFirstItemOffset(), animated: false });
   });
 
 
@@ -392,11 +394,23 @@ export default function ThreadScreen() {
                       {t("安全の設定で、{n} 件の返信を出していません", { n: dropped })}
                     </Txt>
                   ) : null}
-                  {rows.length > 0 && replies.eose && rows.length === 1 ? (
-                    <View className="p-[12px]">
-                      <Txt tone="sub" className="text-[12px]">
+                  {/* 主役の投稿だけが出ているあいだ：返信がないのか、まだ届いていないのかを見分けられるように */}
+                  {rows.length === 1 && !replies.eose ? (
+                    <View className="items-center p-[16px]">
+                      <Loading label={t("返信を読み込み中")} />
+                    </View>
+                  ) : rows.length === 1 && focus ? (
+                    <View className="items-center gap-[8px] px-[16px] py-[20px]">
+                      <Txt tone="sub" className="text-center text-[13px]">
                         {t("返信はまだありません")}
                       </Txt>
+                      <Button
+                        label={t("返信する")}
+                        icon="reply"
+                        size="sm"
+                        style={{ alignSelf: "center" }}
+                        onPress={canSign ? () => router.push({ pathname: "/compose", params: { reply: focus.id } }) : explainReadonly}
+                      />
                     </View>
                   ) : null}
                 </>

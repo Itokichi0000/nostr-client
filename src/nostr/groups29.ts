@@ -5,7 +5,7 @@
 //   - 自分の入っている部屋の一覧：kind 10009（group タグに id・リレー・名前）
 // 部屋のやりとりは、そのリレーにだけ送り、そのリレーからだけ読む
 import { NDKEvent, NDKRelaySet, NDKSubscriptionCacheUsage, normalizeRelayUrl, type NDKFilter } from "@nostr-dev-kit/ndk";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
 
 import { allowRelayAuth } from "./dm/store";
@@ -159,18 +159,24 @@ function subscribeOn(relay: string, filters: NDKFilter[], opts: { live: boolean;
   });
 }
 
-/** リレーにある部屋の一覧 */
-export function useGroupDirectory(relay: string | null): { groups: Group[]; loading: boolean } {
-  const [st, setSt] = useState<{ relay: string | null; groups: Group[]; loading: boolean }>({ relay: null, groups: [], loading: true });
+/**
+ * リレーにある部屋の一覧。failed は「リレーの答え（EOSE）を聞けないまま時間切れになった」（部屋がないのとは別）。
+ * reload でもう一度聞く
+ */
+export function useGroupDirectory(relay: string | null): { groups: Group[]; loading: boolean; failed: boolean; reload: () => void } {
+  const [st, setSt] = useState<{ relay: string | null; tick: number; groups: Group[]; loading: boolean; ended: boolean }>({ relay: null, tick: 0, groups: [], loading: true, ended: false });
+  const [tick, setTick] = useState(0);
   useGroupRelay(relay);
   useEffect(() => {
     if (!relay) return;
     const found = new Map<string, Group>();
     const members = new Map<string, number>();
     let timer: ReturnType<typeof setTimeout> | null = null;
+    // リレーが「ここまで」と答えたか（つながっていないまま NDK が終わりを知らせたときは、答えたことにしない）
+    let ended = false;
     const flush = () => {
       timer = null;
-      setSt({ relay, groups: [...found.values()].map((g) => ({ ...g, members: members.get(g.id) })), loading: false });
+      setSt({ relay, tick, groups: [...found.values()].map((g) => ({ ...g, members: members.get(g.id) })), loading: false, ended });
     };
     const sub = subscribeOn(relay, [{ kinds: [GROUP_META, GROUP_MEMBERS], limit: 300 } as NDKFilter], {
       live: false,
@@ -186,17 +192,28 @@ export function useGroupDirectory(relay: string | null): { groups: Group[]; load
           }
           timer ??= setTimeout(flush, 150);
         }),
-      onEose: () => setTimeout(flush, 500),
+      onEose: () => {
+        try {
+          ended = !!ndk.pool.relays.get(normalizeRelayUrl(relay))?.connected;
+        } catch {
+          ended = false;
+        }
+        late = setTimeout(flush, 500);
+      },
     });
+    let late: ReturnType<typeof setTimeout> | null = null;
     const stop = setTimeout(flush, 8000);
     return () => {
       clearTimeout(stop);
+      if (late) clearTimeout(late);
       if (timer) clearTimeout(timer);
       sub.stop();
     };
-  }, [relay]);
-  const cur = st.relay === relay ? st : { groups: [], loading: true };
-  return { groups: useMemo(() => [...cur.groups].sort((a, b) => (b.members ?? 0) - (a.members ?? 0)), [cur.groups]), loading: cur.loading };
+  }, [relay, tick]);
+  const cur = st.relay === relay && st.tick === tick ? st : { groups: [], loading: true, ended: false };
+  const groups = useMemo(() => [...cur.groups].sort((a, b) => (b.members ?? 0) - (a.members ?? 0)), [cur.groups]);
+  const reload = useCallback(() => setTick((n) => n + 1), []);
+  return { groups, loading: cur.loading, failed: !cur.loading && !cur.ended && cur.groups.length === 0, reload };
 }
 
 export type GroupState = {

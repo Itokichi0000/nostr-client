@@ -9,6 +9,7 @@ import { VideoPlayer } from "@/components/note/VideoPlayer";
 import { Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
 import { IMAGE_FADE_MS } from "@/lib/imageFade";
+import { useTextScale } from "@/lib/uxPrefs";
 import { durationText, type VideoInfo } from "@/nostr/mediaPosts";
 import { TapToLoad, useTapToLoad } from "./TapToLoad";
 import { t } from "@/i18n";
@@ -16,8 +17,9 @@ import { t } from "@/i18n";
 /** 縦の短い動画の枠の幅（一覧で画面を埋めすぎないように） */
 const SHORT_WIDTH = 230;
 
-export function VideoCard({ info }: { info: VideoInfo }) {
+export function VideoCard({ info, lead = false }: { info: VideoInfo; lead?: boolean }) {
   const [playing, setPlaying] = useState(false);
+  const scale = useTextScale();
   // 表紙がなければ、読むものがないので止めない（押せばそのまま再生する）
   const lazy = useTapToLoad(info.thumb ? [info.thumb] : [], "video");
   const aspect = info.short ? Math.min(info.aspect ?? 9 / 16, 0.8) : (info.aspect ?? 16 / 9);
@@ -73,7 +75,11 @@ export function VideoCard({ info }: { info: VideoInfo }) {
         </Pressable>
       )}
       {info.title ? (
-        <Txt className="text-[14.5px] font-bold leading-[20px]" numberOfLines={2}>
+        <Txt
+          className={lead ? "text-[20px] font-bold leading-[28px]" : "text-[14.5px] font-bold leading-[20px]"}
+          style={lead && scale !== 1 ? { fontSize: Math.round(20 * scale * 10) / 10, lineHeight: Math.round(28 * scale) } : undefined}
+          numberOfLines={2}
+        >
           {info.title}
         </Txt>
       ) : null}

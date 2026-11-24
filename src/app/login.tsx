@@ -2,17 +2,18 @@ import { NDKNip07Signer, NDKNip46Signer, NDKPrivateKeySigner, type NDKSigner } f
 import { addOrUpdateStoredSession, storeActivePubkey, useNDKSessionLogin } from "@nostr-dev-kit/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View, type LayoutChangeEvent } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "@/components/Button";
 import { Icon, type IconName } from "@/components/icons/Icon";
-import { CreateAccount, PasswordFields, passwordReady } from "@/components/login/CreateAccount";
+import { CreateAccount, MIN_PASSWORD, PasswordFields } from "@/components/login/CreateAccount";
+import { ErrorText } from "@/components/login/ErrorText";
 import { LanguageSwitch } from "@/components/login/LanguageSwitch";
 import { TermsGate } from "@/components/login/TermsGate";
 import { SeedWordsInput } from "@/components/login/SeedWords";
 import { OnboardingGuide } from "@/components/onboarding/Onboarding";
 import { useOnboarding } from "@/lib/onboarding";
-import { FeatureChips, StartButton, WelcomeHero } from "@/components/login/WelcomeHero";
+import { FeatureLine, StartButton, WelcomeHero } from "@/components/login/WelcomeHero";
+import { RowPress } from "@/components/motion";
 import { toast } from "@/components/overlay/Toast";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { TextField } from "@/components/TextField";
@@ -95,28 +96,31 @@ function Option({
   icon,
   color,
   title,
+  badge,
+  summary,
   body,
   open,
   onOpen,
   children,
   footer,
-  onLayout,
 }: {
   icon: IconName;
   /** アイコンの丸の色（方式ごとに見分けられるように） */
   color: string;
   title: string;
+  /** 見出しのとなりの小さな札（「推奨」） */
+  badge?: string;
+  /** 閉じているあいだに出す、1 行のひとこと（長い説明は開いたときだけ） */
+  summary: string;
   body: string;
   open: boolean;
   onOpen: () => void;
   children?: ReactNode;
   /** 開いているときだけ、中身の下に出すもの（接続中・うまくいかなかった理由） */
   footer?: ReactNode;
-  onLayout?: (e: LayoutChangeEvent) => void;
 }) {
   return (
     <View
-      onLayout={onLayout}
       className={`mx-[16px] my-[5px] gap-[10px] rounded-[22px] border-2 p-[14px] ${open ? "bg-panel" : "border-transparent bg-panel"}`}
       style={open ? { borderColor: withAlpha(color, 0.55) } : undefined}
     >
@@ -130,16 +134,31 @@ function Option({
         <View className="h-[40px] w-[40px] items-center justify-center rounded-[14px]" style={{ backgroundColor: withAlpha(color, open ? 0.22 : 0.14) }}>
           <Icon name={icon} size={20} color={color} weight={2.4} />
         </View>
-        <Txt round className="flex-1 text-[16px]">
-          {title}
-        </Txt>
+        <View className="flex-1 flex-row items-center gap-[8px]">
+          <Txt round className="shrink text-[16px]">
+            {title}
+          </Txt>
+          {badge ? (
+            <View className="rounded-full px-[8px] py-[2px]" style={{ backgroundColor: withAlpha(color, 0.16) }}>
+              <Txt round className="text-[11px]" style={{ color }} maxFontSizeMultiplier={1.2}>
+                {badge}
+              </Txt>
+            </View>
+          ) : null}
+        </View>
         <View className="h-[26px] w-[26px] items-center justify-center rounded-full bg-chip">
           <Icon name={open ? "chevron-down" : "chevron-right"} size={15} tone="sub" />
         </View>
       </Pressable>
-      <Txt tone="sub" className="text-[13px] leading-[20px]">
-        {body}
-      </Txt>
+      {open ? (
+        <Txt tone="sub" className="text-[13px] leading-[20px]">
+          {body}
+        </Txt>
+      ) : (
+        <Txt tone="sub" className="text-[13px] leading-[20px]" numberOfLines={1}>
+          {summary}
+        </Txt>
+      )}
       {open ? children : null}
       {open ? footer : null}
     </View>
@@ -155,15 +174,6 @@ const OPTION_COLORS = {
   readonly: "#3fae78",
 };
 
-function ErrorText({ children }: { children: string | null }) {
-  if (!children) return null;
-  return (
-    <Txt tone="hot" className="text-[12px]" accessibilityLiveRegion="polite">
-      {children}
-    </Txt>
-  );
-}
-
 export default function LoginScreen() {
   const login = useNDKSessionLogin();
   const switchAccount = useSwitchAccount();
@@ -172,18 +182,47 @@ export default function LoginScreen() {
   // はじめてのときは、ログインの方法より先に利用規約への同意を求める（アカウントを追加するときは済んでいる）
   const gate = !useTerms((s) => s.accepted) && !adding;
   const guide = !useOnboarding((s) => s.done) && !adding;
-  const insets = useSafeAreaInsets();
-  const [mode, setMode] = useState<Mode>(withExtension ? "extension" : "remote");
-  const scroll = useRef<ScrollView>(null);
-  const createY = useRef(0);
-  // 「アカウントを作る」を押したら、開いた「新しく作る」が見えるところまで送る（画面の下の方にあって気づかなかった）
-  const openCreate = () => {
-    setMode("create");
-    setError(null);
-    setTimeout(() => scroll.current?.scrollTo({ y: Math.max(0, createY.current - 12), animated: true }), 80);
-  };
+  // ブラウザ拡張があるか。拡張は window.nostr をあとから差し込むことがあるので、開いて少しあとにも見る
+  const [ext, setExt] = useState(hasExtension);
+  useEffect(() => {
+    if (!withExtension || ext) return;
+    const timers = [500, 1500].map((ms) => setTimeout(() => hasExtension() && setExt(true), ms));
+    return () => timers.forEach(clearTimeout);
+  }, [ext]);
+  // 本人が方式を押すまでは、使えるものを開いておく（拡張があれば拡張、なければリモート署名）。押したあとは変えない
+  const [picked, setPicked] = useState<Mode | null>(null);
+  const mode: Mode = picked ?? (withExtension && ext ? "extension" : "remote");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const openMode = (m: Mode) => {
+    setPicked(m);
+    setError(null);
+  };
+  const scroll = useRef<ScrollView>(null);
+  const createY = useRef<number | null>(null);
+  const wantScroll = useRef(false);
+  // 「新しく作る」は、一度開いたら画面を離れるまで置いたままにする
+  // （ほかの方式を見て戻ったときに、控えている途中の鍵が黙って別の鍵に変わらないように。鍵はメモリの中だけで、端末には書かない）
+  const [createStarted, setCreateStarted] = useState(false);
+  const creating = mode === "create";
+  const scrollToCreate = () => {
+    if (!wantScroll.current || createY.current === null) return;
+    wantScroll.current = false;
+    scroll.current?.scrollTo({ y: Math.max(0, createY.current - 12), animated: true });
+  };
+  // 「アカウントを作る」を押したら、同じ場所に「新しく作る」のカードを開き、名前の欄が見えるところまで送る
+  const openCreate = () => {
+    setCreateStarted(true);
+    openMode("create");
+    wantScroll.current = true;
+    setTimeout(scrollToCreate, 120);
+  };
+  const onCreateLayout = (e: LayoutChangeEvent) => {
+    // 隠しているあいだ（高さ 0）の位置は覚えない
+    if (e.nativeEvent.layout.height <= 0) return;
+    createY.current = e.nativeEvent.layout.y;
+    scrollToCreate();
+  };
 
   const [npub, setNpub] = useState("");
   const [bunker, setBunker] = useState("");
@@ -244,6 +283,8 @@ export default function LoginScreen() {
 
   const loginReadonly = () =>
     run(async () => {
+      // 押せないボタンにせず、押したら足りないものを知らせる
+      if (!npub.trim()) throw new Error(t("npub を入れてください"));
       // 64 桁の 16 進数は受け付けない（秘密鍵の 16 進数かもしれない。公開鍵として使うと、秘密鍵をリレーに知らせてしまう）
       if (isHexKey(npub)) {
         throw new Error(t("64 文字の英数字（16 進数）は受け付けていません。秘密鍵の 16 進数かもしれないためです。npub1… か name@domain（NIP-05）で入力してください"));
@@ -256,6 +297,7 @@ export default function LoginScreen() {
   const loginBunker = () =>
     run(async () => {
       const text = bunker.trim();
+      if (!text) throw new Error(t("接続文字列（bunker://…）を貼り付けてください"));
       const info = parseBunkerUri(text);
       let signer: NDKNip46Signer;
       if (info) {
@@ -314,7 +356,9 @@ export default function LoginScreen() {
   const loginLocal = () =>
     run(async () => {
       let key = nsec.trim();
+      if (!key) throw new Error(t("nsec を入れてください"));
       if (isNcryptsec) {
+        if (!unlockWith) throw new Error(t("ncryptsec のパスワードを入れてください"));
         try {
           key = NDKPrivateKeySigner.fromNcryptsec(key, unlockWith).nsec;
         } catch {
@@ -323,7 +367,8 @@ export default function LoginScreen() {
       } else if (!/^nsec1[02-9ac-hj-np-z]+$/.test(key)) {
         throw new Error(t("nsec1… の形で入力してください"));
       }
-      if (withPassword && !passwordReady(keep, password, confirm)) throw new Error(t("保存に使うパスワードを確かめてください"));
+      if (withPassword && keep && password.length < MIN_PASSWORD) throw new Error(t("パスワードは {n} 文字以上にしてください", { n: MIN_PASSWORD }));
+      if (withPassword && keep && password !== confirm) throw new Error(t("2 つのパスワードが合っていません"));
       // 形は合っていても壊れた nsec（検査の数字が合わない）は、NDK がその文字列ごとエラーに入れて返すので、ここで言い換える
       try {
         new NDKPrivateKeySigner(key);
@@ -355,17 +400,12 @@ export default function LoginScreen() {
     <ScreenFrame>
       {/* はじめて開いたときは、ログインの前に使い方を 1 枚ずつ見せる */}
       {guide ? (
-        <>
-          <OnboardingGuide />
-          {/* 使い方のガイドの上（「1 / 6」と「スキップ」のあいだ）に、言葉の切り替え */}
-          <View pointerEvents="box-none" style={{ position: "absolute", top: insets.top + 6, left: 0, right: 0, alignItems: "center", zIndex: 60 }}>
-            <LanguageSwitch />
-          </View>
-        </>
+        // 使い方のガイドの上（「1 / 6」と「スキップ」のあいだ）に、言葉の切り替え
+        <OnboardingGuide top={<LanguageSwitch />} />
       ) : (
         <KeyboardAvoidingView className="flex-1" behavior={scrollKeyboardAvoidBehavior}>
           <Window
-            title={adding ? t("アカウントを追加") : t("ログイン")}
+            title={adding ? t("アカウントを追加") : gate ? t("はじめに") : t("ログイン")}
             onClose={adding ? goBack : undefined}
           >
             <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive">
@@ -375,19 +415,55 @@ export default function LoginScreen() {
                 </View>
               ) : null}
               <WelcomeHero
+                // 利用規約への同意のあいだは絵を小さくして、同意のカードが下に押されないように
+                compact={gate}
+                leadOnly={adding}
                 title={adding ? t("アカウントを追加") : t("Noroshi へようこそ")}
                 lead={
                   adding
                     ? t("ほかの Nostr のアカウントでログインするか、新しく作ってください。マイページや設定からいつでも切り替えられます。")
-                    : t("のろしを上げて、だれかとつながろう。いま使っている Nostr のアカウントでログインするか、新しく作ってください。")
+                    : gate
+                      ? // まだ方式を選べないので、ログインの案内は同意のあとに
+                        t("のろしを上げて、だれかとつながろう。")
+                      : t("のろしを上げて、だれかとつながろう。いま使っている Nostr のアカウントでログインするか、新しく作ってください。")
                 }
               />
-              {!adding ? (
+              {!adding && !gate ? (
                 <View className="pt-[10px]">
-                  <FeatureChips />
+                  <FeatureLine />
                 </View>
               ) : null}
-              {mode !== "create" && !gate ? (
+              {/* 新しく作る：「アカウントを作る」のボタンと同じ場所に開く。閉じても中身（作りかけの鍵・名前）は置いたまま隠す */}
+              {createStarted && !gate ? (
+                <View
+                  onLayout={onCreateLayout}
+                  className="mx-[16px] mt-[16px] gap-[10px] rounded-[22px] border-2 bg-panel p-[14px]"
+                  style={[{ borderColor: withAlpha(OPTION_COLORS.create, 0.55) }, creating ? null : { display: "none" }]}
+                >
+                  <View className="flex-row items-center gap-[12px]">
+                    <View className="h-[40px] w-[40px] items-center justify-center rounded-[14px]" style={{ backgroundColor: withAlpha(OPTION_COLORS.create, 0.22) }}>
+                      <Icon name="user-plus" size={20} color={OPTION_COLORS.create} weight={2.4} />
+                    </View>
+                    <Txt round accessibilityRole="header" className="flex-1 text-[16px]">
+                      {t("新しく作る")}
+                    </Txt>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t("「新しく作る」を閉じる")}
+                      hitSlop={8}
+                      onPress={() => openMode(withExtension && ext ? "extension" : "remote")}
+                      className="h-[30px] w-[30px] items-center justify-center rounded-full bg-chip"
+                    >
+                      <Icon name="close" size={15} tone="sub" />
+                    </Pressable>
+                  </View>
+                  <Txt tone="sub" className="text-[13px] leading-[20px]">
+                    {t("アカウントをこの場で作ります。作ったらすぐに投稿・DM ができます。")}
+                  </Txt>
+                  <CreateAccount busy={busy} run={run} onCreated={finish} active={creating} />
+                </View>
+              ) : null}
+              {!creating && !gate && !adding ? (
                 <View className="items-center gap-[8px] px-[24px] pb-[6px] pt-[16px]">
                   <StartButton label={t("はじめての方：アカウントを作る")} onPress={openCreate} />
                   <Txt tone="sub" className="text-[11.5px]">
@@ -413,12 +489,20 @@ export default function LoginScreen() {
                     <Option
                       icon="globe"
                       color={OPTION_COLORS.extension}
-                      title={t("ブラウザ拡張（推奨）")}
-                      body={t("nos2x・Alby などの拡張機能（NIP-07）に署名を頼みます。このサイトは秘密鍵を持ちません。")}
+                      title={t("ブラウザ拡張")}
+                      // 拡張が入っているときだけ勧める（入っていない人には、いちばん上の入り口が必ず失敗する）
+                      badge={ext ? t("推奨") : undefined}
+                      summary={t("nos2x・Alby などの拡張機能でログイン")}
+                      body={t("nos2x・Alby などの拡張機能に署名を頼みます。このサイトは秘密鍵を持ちません。")}
                       open={mode === "extension"}
                       footer={statusFooter}
-                      onOpen={() => (setMode("extension"), setError(null))}
+                      onOpen={() => openMode("extension")}
                     >
+                      {!ext ? (
+                        <Txt className="text-[12.5px] leading-[19px]">
+                          {t("このブラウザには拡張機能が見つかりません。拡張機能（nos2x・Alby など）を入れてから、このページを開き直してください")}
+                        </Txt>
+                      ) : null}
                       <View className="flex-row">
                         <Button label={t("拡張機能でログイン")} variant="primary" disabled={busy} onPress={loginExtension} />
                       </View>
@@ -428,11 +512,13 @@ export default function LoginScreen() {
                   <Option
                     icon="link"
                     color={OPTION_COLORS.remote}
-                    title={withExtension ? t("リモート署名") : t("リモート署名（推奨）")}
+                    title={t("リモート署名")}
+                    badge={!withExtension || !ext ? t("推奨") : undefined}
+                    summary={t("{app} などの署名アプリとつなぐ", { app: signerAppName })}
                     body={t("{app} などの署名アプリとつなぎます。このアプリは秘密鍵を持たず、署名だけを返してもらいます。", { app: signerAppName })}
                     open={mode === "remote"}
                     footer={statusFooter}
-                    onOpen={() => (setMode("remote"), setError(null))}
+                    onOpen={() => openMode("remote")}
                   >
                     <Txt className="text-[13px] font-bold">{t("A. 署名アプリでこの接続を承認する（nostrconnect://）")}</Txt>
                     {connectUri ? (
@@ -446,7 +532,10 @@ export default function LoginScreen() {
                             variant="primary"
                             onPress={() =>
                               void openConnectUri(connectUri).then((ok) => {
-                                if (!ok) toast(t("署名アプリが見つかりませんでした。{app} などを入れるか、「コピー」して署名アプリに貼り付けてください", { app: signerAppName }), "error");
+                                // 直し方は、すぐ消える知らせでなく、このカードの下に残す（読み返せるように）
+                                if (ok) return;
+                                feedback.error();
+                                setError(t("署名アプリが見つかりませんでした。{app} などを入れるか、「コピー」して署名アプリに貼り付けてください", { app: signerAppName }));
                               })
                             }
                           />
@@ -480,7 +569,7 @@ export default function LoginScreen() {
                       onSubmitEditing={loginBunker}
                     />
                     <View className="flex-row">
-                      <Button label={t("接続")} variant="primary" disabled={busy || !bunker.trim()} onPress={loginBunker} />
+                      <Button label={t("接続")} variant="primary" disabled={busy} onPress={loginBunker} />
                     </View>
                   </Option>
 
@@ -488,18 +577,19 @@ export default function LoginScreen() {
                     icon="key"
                     color={OPTION_COLORS.local}
                     title={onMac ? t("Mac に保存") : isWeb ? t("秘密鍵を入れる") : t("アプリ内保存")}
+                    summary={t("秘密鍵（nsec）を入れてログイン")}
                     body={
                       onMac
-                        ? t("nsec（またはパスワードで暗号化した ncryptsec）を Mac のキーチェーンで守って保存し、アプリを開いたあと最初に使うときに Touch ID で確認します。")
+                        ? t("nsec を Mac のキーチェーンで守って保存し、アプリを開いたあと最初に使うときに Touch ID で確認します。")
                         : isWeb
-                          ? t("nsec（またはパスワードで暗号化した ncryptsec）を入れます。保存しなければこのタブの中だけで使い、保存するならパスワードで暗号化してこのブラウザに置きます。")
+                          ? t("nsec を入れます。保存しなければこのタブの中だけで使い、保存するならパスワードで暗号化してこのブラウザに置きます。")
                           : isAndroid
-                            ? t("nsec（またはパスワードで暗号化した ncryptsec）を端末の中の安全な場所に保存し、アプリを開いたあと最初に使うときに指紋・顔の認証で確認します。")
-                            : t("nsec（またはパスワードで暗号化した ncryptsec）を iPhone の中の安全な場所（Keychain）に保存し、アプリを開いたあと最初に使うときに Face ID で確認します。")
+                            ? t("nsec を端末の中の安全な場所に保存し、アプリを開いたあと最初に使うときに指紋・顔の認証で確認します。")
+                            : t("nsec を iPhone の中の安全な場所（Keychain）に保存し、アプリを開いたあと最初に使うときに Face ID で確認します。")
                     }
                     open={mode === "local"}
                     footer={statusFooter}
-                    onOpen={() => (setMode("local"), setError(null))}
+                    onOpen={() => openMode("local")}
                   >
                     <TextField
                       value={nsec}
@@ -514,6 +604,9 @@ export default function LoginScreen() {
                       returnKeyType="go"
                       onSubmitEditing={loginLocal}
                     />
+                    <Txt tone="sub" className="text-[11.5px] leading-[17px]">
+                      {t("パスワードで暗号化した鍵（ncryptsec）も入れられます")}
+                    </Txt>
                     {/* 12 語の言葉（NIP-06）から鍵を作って、上の欄に入れる */}
                     <SeedWordsInput onNsec={setNsec} />
                     {isNcryptsec ? (
@@ -535,32 +628,21 @@ export default function LoginScreen() {
                       <Button
                         label={onMac ? t("キーチェーンに保存してログイン") : withPassword ? (keep ? t("暗号化して保存・ログイン") : t("保存せずにログイン")) : isAndroid ? t("端末に保存してログイン") : t("Keychain に保存してログイン")}
                         variant="primary"
-                        disabled={busy || !nsec.trim() || (isNcryptsec && !unlockWith) || (withPassword && !passwordReady(keep, password, confirm))}
+                        disabled={busy}
                         onPress={loginLocal}
                       />
                     </View>
                   </Option>
 
                   <Option
-                    icon="user-plus"
-                    color={OPTION_COLORS.create}
-                    title={t("新しく作る")}
-                    body={t("Nostr のアカウント（公開鍵 npub と秘密鍵 nsec）をこの場で作ります。作ったらすぐに投稿・DM ができます。")}
-                    open={mode === "create"}
-                    onOpen={openCreate}
-                    onLayout={(e) => (createY.current = e.nativeEvent.layout.y)}
-                  >
-                    <CreateAccount busy={busy} run={run} onCreated={finish} />
-                  </Option>
-
-                  <Option
                     icon="eye"
                     color={OPTION_COLORS.readonly}
                     title={t("読み取り専用")}
+                    summary={t("npub を入れて見るだけ")}
                     body={t("npub を入れるだけで、タイムラインやプロフィールを見られます。投稿・DM・Zap はできません。")}
                     open={mode === "readonly"}
                     footer={statusFooter}
-                    onOpen={() => (setMode("readonly"), setError(null))}
+                    onOpen={() => openMode("readonly")}
                   >
                     <TextField
                       value={npub}
@@ -571,11 +653,25 @@ export default function LoginScreen() {
                       onSubmitEditing={loginReadonly}
                     />
                     <View className="flex-row">
-                      <Button label={t("ログイン")} variant="primary" disabled={busy || !npub.trim()} onPress={loginReadonly} />
+                      <Button label={t("ログイン")} variant="primary" disabled={busy} onPress={loginReadonly} />
                     </View>
                   </Option>
                 </>
               )}
+
+              {adding && !creating ? (
+                <RowPress
+                  accessibilityRole="button"
+                  accessibilityLabel={t("新しく作る")}
+                  onPress={openCreate}
+                  radius={22}
+                  className="mx-[16px] my-[5px] min-h-[56px] flex-row items-center gap-[12px] rounded-[22px] bg-panel px-[16px] py-[12px]"
+                >
+                  <Icon name="user-plus" size={20} tone="accent" />
+                  <Txt round className="flex-1 text-[16px]">{t("新しく作る")}</Txt>
+                  <Icon name="chevron-right" size={15} tone="sub" />
+                </RowPress>
+              ) : null}
 
               <View className="pb-[24px]" />
             </ScrollView>

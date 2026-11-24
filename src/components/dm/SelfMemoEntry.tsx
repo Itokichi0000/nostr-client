@@ -23,7 +23,7 @@ export function SelfMemoEntry() {
       accessibilityRole="link"
       accessibilityLabel={t("自分へのメモを開く")}
       onPress={() => router.push(`/dm/${me}`)}
-      className="flex-row items-center gap-[12px] border-b border-line px-[16px] py-[10px]"
+      className="flex-row items-center gap-[12px] px-[16px] py-[10px]"
     >
       <View className="h-[40px] w-[40px] items-center justify-center rounded-[14px] bg-soft">
         <Icon name="draft" size={19} tone="accent" />

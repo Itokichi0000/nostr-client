@@ -500,6 +500,8 @@ type Props = {
   selectable?: boolean;
   /** 文字の大きさ（スレッドの主役は大きめ、引用・通知は小さめ） */
   size?: TextSize;
+  /** スレッドの主役では動画の題も大きく出す */
+  lead?: boolean;
   /** 長い投稿の下をぼかす色（地の色。吹き出しの中など、地が panel でないとき） */
   fade?: string;
   /** グループで動画の再生位置を引用してコメントする */
@@ -514,6 +516,7 @@ const PlainNoteContent = memo(function NoteContent({
   depth = 0,
   selectable,
   size = depth > 0 ? "sm" : "md",
+  lead = false,
   fade,
   onVideoTimecode,
 }: Props) {
@@ -584,7 +587,7 @@ const PlainNoteContent = memo(function NoteContent({
       : undefined;
 
   const pieces: ReactNode[] = [
-    kindMedia && numberOfLines === undefined ? <KindMedia key="media" event={{ kind, tags: event.tags }} /> : null,
+    kindMedia && numberOfLines === undefined ? <KindMedia key="media" event={{ kind, tags: event.tags }} lead={lead} /> : null,
     ...shown.map((block, i) => (
       <BlockView
         key={`b${i}`}
@@ -633,10 +636,11 @@ const PlainNoteContent = memo(function NoteContent({
           onPress={() => {
             setOpened((o) => ({ ...o, active: false }));
             // 長い投稿の下のほうで押したときは、先に投稿の頭まで一覧を戻してから縮める（縮んだぶん下の投稿へ飛ばない）
-            if (noteId && revealTop) {
-              revealTop(noteId);
-              requestAnimationFrame(() => setExpanded(false));
-            } else setExpanded(false);
+            // スクロールで行が作り直される前に記憶も更新する。次フレームへ送ると、
+            // 作り直した行が「開いた」を引き継ぎ、古い行だけが閉じてしまう。
+            rememberExpanded(noteId, false);
+            if (noteId && revealTop) revealTop(noteId);
+            setExpandedState(false);
           }}
           className="h-[32px] items-center justify-center rounded-[8px] bg-chip"
         >

@@ -12,7 +12,7 @@ import { t } from "@/i18n";
 const INPUT_MAX_SCALE = 1.3;
 
 /** 入力欄の下に出す一言（確かめた結果・間違い・補足） */
-export type FieldStatus = { tone: Tone; text: string; icon?: IconName };
+export type FieldStatus = { tone: Tone; text: string; icon?: IconName; /** 確かめられなかったときの「もう一度」 */ onRetry?: () => void };
 
 export function Field({
   label,
@@ -98,6 +98,13 @@ export function Field({
           <Txt tone={status.tone} className="flex-1 text-[12px] leading-[17px]">
             {status.text}
           </Txt>
+          {status.onRetry ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={t("{label}をもう一度確かめる", { label })} hitSlop={8} onPress={status.onRetry}>
+              <Txt tone="accent" className="text-[12px] font-bold">
+                {t("もう一度")}
+              </Txt>
+            </Pressable>
+          ) : null}
         </View>
       ) : hint ? (
         <Txt tone="sub" className="text-[12px] leading-[17px]">

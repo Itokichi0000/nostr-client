@@ -119,7 +119,7 @@ function Me({ me }: { me: string }) {
           <Ringed pubkey={me} kind={chat ? "unseen" : "none"} avatar={AVATAR} ring={RING} />
           {online && showOnline ? <OnlineDot size={RING} /> : null}
           {!chat ? (
-            <View className="absolute bottom-0 right-0 h-[22px] w-[22px] items-center justify-center rounded-full border-2 border-panel bg-accent">
+            <View className="absolute bottom-0 right-0 h-[24px] w-[24px] items-center justify-center rounded-full border-2 border-panel bg-accent">
               <Icon name="plus" size={12} tone="panel" weight={3} />
             </View>
           ) : null}
@@ -151,12 +151,15 @@ export function PresenceBar({ me }: { me: string }) {
         {faces.map((f) => (
           <Face key={f.pubkey} face={f} />
         ))}
+        {/* だれもいないときの案内は、下に 1 行足さず、自分の顔の右に置く（会話の一覧を下へ押さない） */}
+        {faces.length === 0 ? (
+          <View className="justify-center pl-[6px] pt-[16px]" style={{ width: 200 }}>
+            <Txt tone="sub" className="text-[11.5px] leading-[17px]" numberOfLines={3}>
+              {t("今ひま・オンラインの人がいると、ここに並びます")}
+            </Txt>
+          </View>
+        ) : null}
       </ScrollView>
-      {faces.length === 0 ? (
-        <Txt tone="sub" className="px-[16px] pb-[8px] text-[11.5px]">
-          {t("今ひま・オンラインの人がいると、ここに並びます")}
-        </Txt>
-      ) : null}
     </View>
   );
 }

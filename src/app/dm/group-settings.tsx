@@ -254,7 +254,7 @@ export default function GroupSettingsScreen() {
             </Txt>
           </Section>
 
-          <Button icon="user-x" label={t("グループを退出する")} disabled={busy || !canSign} onPress={leave} style={{ marginTop: 4 }} />
+          <Button icon="user-x" label={t("グループを退出する")} disabled={busy || !canSign} onPress={leave} style={{ marginTop: 4, height: 42 }} />
         </ScrollView>
         <PeoplePicker
           visible={adding}

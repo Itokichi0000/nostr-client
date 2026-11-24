@@ -47,7 +47,9 @@ import {
   getDraft,
   newDraftId,
   removeDraft,
+  readDraftOpts,
   saveDraft,
+  type DraftOpts,
   useDrafts,
 } from "@/lib/drafts";
 import { goBack } from "@/lib/nav";
@@ -200,8 +202,14 @@ function LabeledTool({ icon, label, short, active, badge, onPress }: { icon: Ico
   );
 }
 
-/** 「そのほか」の中の 1 行：アイコン・名前・ひとことの説明。決めたものは右に中身 */
-function OptionRow({ icon, label, title, hint, text, active, onPress }: { icon: IconName; label: string; title: string; hint: string; text: string; active: boolean; onPress: () => void }) {
+/** 「そのほか」の行の種類。toggle：その場で欄が増える・切り替わる／pick：選ぶ画面が開く／leave：投稿画面を離れる */
+type OptionKind = "toggle" | "pick" | "leave";
+
+/**
+ * 「そのほか」の中の 1 行：アイコン・名前・ひとことの説明。決めたものは右に中身。
+ * 右端の印は、その場で付けるもの（toggle）は「＋」、選ぶ画面・ほかの画面へ進むものは「＞」
+ */
+function OptionRow({ icon, label, title, hint, text, active, kind, onPress }: { icon: IconName; label: string; title: string; hint: string; text: string; active: boolean; kind: OptionKind; onPress: () => void }) {
   return (
     <RowPress accessibilityRole="button" accessibilityLabel={label} accessibilityHint={active ? text : hint} accessibilityState={{ selected: active }} onPress={onPress}>
       <View className="flex-row items-center gap-[12px] px-[14px] py-[9px]">
@@ -221,8 +229,30 @@ function OptionRow({ icon, label, title, hint, text, active, onPress }: { icon: 
             {text}
           </Txt>
         ) : (
-          <Icon name="chevron-right" size={16} tone="sub" />
+          // 押したときの塗り（absolute）の上に出すので、アイコンは View で包む
+          <View>
+            <Icon name={kind === "toggle" ? "plus" : "chevron-right"} size={16} tone="sub" />
+          </View>
         )}
+      </View>
+    </RowPress>
+  );
+}
+
+/** 「そのほか」の中の、ほかの画面へ進む行（下書き・予約の一覧） */
+function MoreLink({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
+  return (
+    <RowPress accessibilityRole="button" accessibilityLabel={t("{label}を見る", { label })} onPress={onPress}>
+      <View className="flex-row items-center gap-[12px] px-[14px] py-[9px]">
+        <View className="h-[34px] w-[34px] items-center justify-center rounded-[10px] bg-chip">
+          <Icon name={icon} size={18} tone="fg" />
+        </View>
+        <Txt className="flex-1 text-[14.5px] font-bold" numberOfLines={1}>
+          {label}
+        </Txt>
+        <View>
+          <Icon name="chevron-right" size={16} tone="sub" />
+        </View>
       </View>
     </RowPress>
   );
@@ -377,8 +407,25 @@ export default function ComposeScreen() {
             : newDraftId(),
   );
   const [draft] = useState(
-    () => getDraft(key, authorPubkey) ?? { text: "", mentions: [] as [string, string][], media: undefined },
+    () => getDraft(key, authorPubkey) ?? { text: "", mentions: [] as [string, string][], media: undefined, opts: undefined },
   );
+  // 下書きに残してあった投稿の設定（閲覧注意・消える・投票・予約の時刻）。過ぎた予約の時刻は外して、そのことを知らせる
+  const [saved] = useState(() => {
+    const o = readDraftOpts(draft.opts);
+    const plain = !params.reply && !params.quote && !params.community && !params.rewrite;
+    const lapsed = !!o.sendAt && o.sendAt <= Date.now() / 1000 + 60;
+    return {
+      warning: o.warning ?? null,
+      expireSec: o.expireSec && EXPIRE_CHOICES.some((c) => c.sec === o.expireSec) ? o.expireSec : null,
+      // 投票はふつうの投稿だけ
+      poll: plain ? o.poll : undefined,
+      sendAt: o.sendAt && !lapsed && !params.rewrite ? o.sendAt : null,
+      lapsed: lapsed && !params.rewrite,
+    };
+  });
+  useEffect(() => {
+    if (saved.lapsed) toast(t("予約の時刻を過ぎていたので外しました"));
+  }, [saved.lapsed]);
   const draftCount = useDrafts(
     (s) => s.drafts.filter((d) => !d.reply && !d.quote && d.id !== key && draftVisibleTo(d, authorPubkey)).length,
   );
@@ -397,12 +444,14 @@ export default function ComposeScreen() {
     if (!text) setText(rewriteOf.content);
   }
   // 予約送信の時刻、消えるまでの時間、投票
-  const [sendAt, setSendAt] = useState<number | null>(null);
-  const [expireSec, setExpireSec] = useState<number | null>(null);
-  const [pollOn, setPollOn] = useState(false);
-  const [pollOptions, setPollOptions] = useState<string[]>(["", ""]);
-  const [pollMultiple, setPollMultiple] = useState(false);
-  const [pollEnds, setPollEnds] = useState<number | null>(86400);
+  const [sendAt, setSendAt] = useState<number | null>(saved.sendAt);
+  const [expireSec, setExpireSec] = useState<number | null>(saved.expireSec);
+  const [pollOn, setPollOn] = useState(!!saved.poll);
+  const [pollOptions, setPollOptions] = useState<string[]>(saved.poll?.options ?? ["", ""]);
+  const [pollMultiple, setPollMultiple] = useState(saved.poll?.multiple ?? false);
+  const [pollEnds, setPollEnds] = useState<number | null>(
+    saved.poll && (saved.poll.ends === null || POLL_ENDS.some((c) => c.sec === saved.poll?.ends)) ? saved.poll.ends : 86400,
+  );
   // 投票の選択肢の欄（Enter・次へ で次の欄へ移る。最後の欄なら 1 つ足して移る）
   const pollInputs = useRef<(TextInput | null)[]>([]);
   // 選択肢を足したあと、描き終わってから移る欄
@@ -425,7 +474,7 @@ export default function ComposeScreen() {
   const [delivery, setDelivery] = useState<Delivery | null>(null);
   const [deliveryDone, setDeliveryDone] = useState(false);
   // 絵文字の一覧を開いているか、閲覧注意（NIP-36）を付けるか（付けるときは理由。空でもよい）
-  const [warning, setWarning] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(saved.warning);
   const customEmojis = useMyLists((st) => st.emojis);
   // 添付（写真・動画）。選んだらすぐ手元の絵を出し、裏で置く。本文には URL を入れない
   const mediaServer = usePrefs((st) => st.mediaServer);
@@ -543,6 +592,16 @@ export default function ComposeScreen() {
     }),
     [params.reply, params.quote, params.community],
   );
+  // 投稿の設定も下書きに残す（開き直すと、閲覧注意・投票の選択肢・消える設定・予約の時刻が消えていた）
+  const draftOpts = useMemo<DraftOpts | undefined>(() => {
+    const o: DraftOpts = {};
+    if (warning !== null) o.warning = warning;
+    if (expireSec) o.expireSec = expireSec;
+    if (pollOn) o.poll = { options: pollOptions, multiple: pollMultiple, ends: pollEnds };
+    if (sendAt) o.sendAt = sendAt;
+    return Object.keys(o).length > 0 ? o : undefined;
+  }, [warning, expireSec, pollOn, pollOptions, pollMultiple, pollEnds, sendAt]);
+  const latestOpts = useRef(draftOpts);
   const latestMedia = useRef(media);
   // 下書きは投稿するアカウントのもの（アカウントを変えたら、変えた先のアカウントの下書きにする）
   const draftOwner = authorPubkey ?? undefined;
@@ -550,6 +609,7 @@ export default function ComposeScreen() {
   useEffect(() => {
     latestMedia.current = media;
     latestOwner.current = draftOwner;
+    latestOpts.current = draftOpts;
   });
   useEffect(() => {
     latest.current = text;
@@ -561,11 +621,12 @@ export default function ComposeScreen() {
           text,
           mentions: [...mentions.current],
           media: latestMedia.current,
+          opts: draftOpts,
           ...draftMeta,
         });
     }, 400);
     return () => clearTimeout(id);
-  }, [text, key, draftMeta, media.length, draftOwner]);
+  }, [text, key, draftMeta, media.length, draftOwner, draftOpts]);
   // 閉じたときは待たずにすぐ保存する（閉じる直前に打った文も残す）
   useEffect(() => {
     const draftMentions = mentions.current;
@@ -577,6 +638,7 @@ export default function ComposeScreen() {
           text: latest.current,
           mentions: [...draftMentions],
           media: latestMedia.current,
+          opts: latestOpts.current,
           ...draftMeta,
         });
     };
@@ -784,7 +846,7 @@ export default function ComposeScreen() {
       // 1 つだけの投稿は、押したらすぐ投稿画面を閉じて、裏で送る（写真が置き終わるのを待つ・署名する・上げる）。
       // リモート署名では署名アプリの返事を、写真では置き終わるのを待つあいだ、前は投稿画面が閉じなかった
       if (!sendAt && !rewriteOf && (!threadParts || threadParts.length === 1)) {
-        const draftBase = { id: key, owner: author, text, mentions: [...mentions.current], ...draftMeta };
+        const draftBase = { id: key, owner: author, text, mentions: [...mentions.current], opts: draftOpts, ...draftMeta };
         // 上がるまでは下書きを残す（取り消したら・失敗したら、そこから開き直せる）
         saveDraft({ ...draftBase, media });
         sent.current = true;
@@ -831,7 +893,7 @@ export default function ComposeScreen() {
         sent.current = true;
         removeDraft(key, author);
         feedback.sent();
-        toast(as + t("{time} に上げます", { time: formatSendTime(sendAt) }));
+        toast(as + t("{time} に上げます", { time: formatSendTime(sendAt) }), "ok", { action: { label: t("予約を見る"), onPress: () => router.push("/scheduled") }, ms: 6000 });
         leave();
         return;
       }
@@ -1013,7 +1075,7 @@ export default function ComposeScreen() {
     !pollReady;
   /** 投稿の設定（予約・消える・閲覧注意・投票・ライブ配信）。名前つきの札で、送るボタンのすぐ上に並べる */
   type OptionId = "schedule" | "expire" | "warning" | "poll" | "live" | "picture" | "collab";
-  type Option = { id: OptionId; icon: IconName; label: string; text: string; active: boolean; title: string; hint: string };
+  type Option = { id: OptionId; icon: IconName; label: string; text: string; active: boolean; title: string; hint: string; kind: OptionKind };
   const plainPost = !isReply && !isQuote && !isCommunity && !isRewrite;
   // 写真として出せるのは、ふつうの投稿で、添付が画像だけのとき（投票・連投・動画は出せない）
   const canPicture = plainPost && canPostAsPicture(att.items);
@@ -1026,7 +1088,7 @@ export default function ComposeScreen() {
   const options: Option[] = [
     // 写真として出す（NIP-68）：画像を添付したときだけ（いちばん前に出す）。Olas などで写真として見える
     ...(pictureChoosable
-      ? [{ id: "picture" as const, icon: "image" as const, label: t("写真として出す"), text: t("写真として出す"), active: pictureOn, title: t("写真として出す"), hint: t("写真の投稿にする（Olas などで写真として見える）") }]
+      ? [{ id: "picture" as const, icon: "image" as const, label: t("写真として出す"), text: t("写真として出す"), active: pictureOn, title: t("写真として出す"), hint: t("写真の投稿にする（Olas などで写真として見える）"), kind: "toggle" as const }]
       : []),
     ...(!isRewrite
       ? [
@@ -1038,14 +1100,15 @@ export default function ComposeScreen() {
             active: !!sendAt,
             title: t("予約して送る"),
             hint: t("決めた時刻に上げる"),
+            kind: "pick" as const,
           },
         ]
       : []),
-    { id: "expire", icon: "hourglass", label: t("消える投稿にする"), text: expireLabel ? t("{time}で消える", { time: expireLabel }) : t("消える"), active: !!expireSec, title: t("消える投稿"), hint: t("時間がたつと消える") },
-    { id: "warning", icon: "eye-off", label: t("閲覧注意を付ける"), text: t("閲覧注意"), active: warning !== null, title: t("閲覧注意"), hint: t("押すまで中身を隠す") },
-    ...(plainPost ? [{ id: "poll" as const, icon: "poll" as const, label: t("投票を作る"), text: t("投票"), active: pollOn, title: t("投票"), hint: t("選択肢をつけて聞く") }] : []),
-    ...(collabUsable ? [{ id: "collab" as const, icon: "users" as const, label: t("いっしょに書いた人"), text: collabText, active: collab.people.length > 0, title: t("いっしょに書いた人"), hint: t("共同投稿にする（相手が承認すると名前が並ぶ）") }] : []),
-    ...(plainPost ? [{ id: "live" as const, icon: "live" as const, label: t("ライブ配信"), text: t("ライブ配信"), active: false, title: t("ライブ配信のお知らせ"), hint: t("配信の URL を知らせる") }] : []),
+    { id: "expire", icon: "hourglass", label: t("消える投稿にする"), text: expireLabel ? t("{time}で消える", { time: expireLabel }) : t("消える"), active: !!expireSec, title: t("消える投稿"), hint: t("時間がたつと消える"), kind: "pick" },
+    { id: "warning", icon: "eye-off", label: t("閲覧注意を付ける"), text: t("閲覧注意"), active: warning !== null, title: t("閲覧注意"), hint: t("押すまで中身を隠す"), kind: "toggle" },
+    ...(plainPost ? [{ id: "poll" as const, icon: "poll" as const, label: t("投票を作る"), text: t("投票"), active: pollOn, title: t("投票"), hint: t("選択肢をつけて聞く"), kind: "toggle" as const }] : []),
+    ...(collabUsable ? [{ id: "collab" as const, icon: "users" as const, label: t("いっしょに書いた人"), text: collabText, active: collab.people.length > 0, title: t("いっしょに書いた人"), hint: t("共同投稿にする（相手が承認すると名前が並ぶ）"), kind: "pick" as const }] : []),
+    ...(plainPost ? [{ id: "live" as const, icon: "live" as const, label: t("ライブ配信"), text: t("ライブ配信"), active: false, title: t("ライブ配信のお知らせ"), hint: t("この画面を離れます（下書きは残ります）"), kind: "leave" as const }] : []),
   ];
   const activeOptions = options.filter((o) => o.active);
   const sendLabel = sendAt
@@ -1291,18 +1354,24 @@ export default function ComposeScreen() {
               </View>
             </Pressable>
           ) : null}
-          {!delivery && (text.trim() || att.items.length > 0) ? (
+          {/* 写真の進み具合・失敗は、切れないよう別の行で（文字数の行に混ぜると、スマホの幅で肝心のところが切れていた） */}
+          {!delivery && (uploading > 0 || att.failed > 0) ? (
+            <Txt tone={uploading > 0 ? "sub" : "hot"} className="px-[16px] pb-[4px] text-right text-[12.5px] leading-[18px]">
+              {uploading > 0
+                ? t("写真を置いています（{n}）… 先に押しても、置き終わったら一緒に上がります", { n: uploading })
+                : t("置けなかった写真が {n} つ（押すと置き直します）", { n: att.failed })}
+            </Txt>
+          ) : null}
+          {!delivery && (text.trim() || media.length > 0) ? (
             <Txt
               tone="sub"
               className="px-[16px] pb-[6px] text-right text-[11px]"
               numberOfLines={1}
             >
-              {uploading > 0
-                ? t("写真を置いています（{n}）… 先に押しても、置き終わったら一緒に上がります", { n: uploading })
-                : att.failed > 0
-                  ? t("置けなかった写真が {n} つ（押すと置き直します）", { n: att.failed })
-                  : t("{n} 文字", { n: chars }) + (media.length ? t(" · 写真 {n}", { n: media.length }) : "") + t(" · 下書き保存済み")}
-              {Platform.OS === "web" ? t("　Ctrl + Enter で投稿") : ""}
+              {/* 「下書き保存済み」は、本文か置き終わった添付があるとき（＝本当に残るとき）だけ */}
+              {t("{n} 文字", { n: chars }) + (media.length ? t(" · 写真 {n}", { n: media.length }) : "") + t(" · 下書き保存済み")}
+              {/* キーボードの案内は、パソコンの幅のときだけ（スマホのブラウザでも出ていた） */}
+              {Platform.OS === "web" && !compactTools ? t("　Ctrl + Enter で投稿") : ""}
             </Txt>
           ) : null}
     </>
@@ -1332,7 +1401,7 @@ export default function ComposeScreen() {
               {moreOpen ? (
                 <View className="pt-[4px]" accessibilityLabel={t("投稿の設定")}>
                   <View className="flex-row items-center px-[14px] pb-[2px] pt-[6px]">
-                    <Txt className="flex-1 text-[14px] font-bold">{t("投稿のそのほか")}</Txt>
+                    <Txt testID="compose-more-title" className="flex-1 text-[14px] font-bold">{t("投稿の設定")}</Txt>
                     <Pressable accessibilityRole="button" accessibilityLabel={t("閉じる")} hitSlop={8} onPress={() => setMoreOpen(false)}>
                       <Icon name="chevron-down" size={20} tone="sub" />
                     </Pressable>
@@ -1346,12 +1415,39 @@ export default function ComposeScreen() {
                       hint={o.hint}
                       text={o.text}
                       active={o.active}
+                      kind={o.kind}
                       onPress={() => {
                         setMoreOpen(false);
                         runOption(o.id);
                       }}
                     />
                   ))}
+                  {/* 下書き・予約の一覧へ（上の札は本文が空のときしか出ないので、打ちはじめたあともここから開ける） */}
+                  {draftCount > 0 ? (
+                    <MoreLink
+                      icon="draft"
+                      label={t("下書き {n} 件", { n: draftCount })}
+                      onPress={() => {
+                        setMoreOpen(false);
+                        // 書きかけのまま一覧を重ねると、同じ下書きを 2 つの画面で開けてしまい、
+                        // あとで閉じたほうが古い中身で上書きする。いまの画面は閉じて（閉じるときに保存される）一覧へ
+                        router.replace("/drafts");
+                      }}
+                    />
+                  ) : null}
+                  {scheduledCount > 0 ? (
+                    <MoreLink
+                      icon="clock"
+                      label={t("予約 {n} 件", { n: scheduledCount })}
+                      onPress={() => {
+                        setMoreOpen(false);
+                        router.push("/scheduled");
+                      }}
+                    />
+                  ) : null}
+                  <Txt tone="sub" className="px-[14px] pt-[8px] text-[11.5px] font-bold">
+                    {t("かざる・あそぶ")}
+                  </Txt>
                   <View className="flex-row flex-wrap px-[12px] pb-[4px] pt-[6px]" style={{ gap: 6 }}>
                     <ZapSplitChip split={zapSplit} author={authorPubkey} />
                     <DrawPlayTools place="row" att={att} owner={authorPubkey} Tool={OptionChip} />
@@ -1390,6 +1486,7 @@ export default function ComposeScreen() {
                 variant="primary"
                 size="md"
                 disabled={busy}
+                style={cannotPost && !busy ? { opacity: 0.5 } : undefined}
                 onPress={() => {
                   if (!cannotPost) return void submit();
                   // 押せない理由は、押したときに知らせる
@@ -1421,7 +1518,9 @@ export default function ComposeScreen() {
         <Window
           title={title}
           onClose={() => {
-            if (text.trim() && !sent.current) toast(t("下書きを保存しました"));
+            // 写真だけでも下書きに残る。知らせから一覧へ行ける
+            if ((text.trim() || media.length > 0) && !sent.current)
+              toast(t("下書きを保存しました"), "ok", { action: { label: t("下書きを見る"), onPress: () => router.push("/drafts") } });
             goBack();
           }}
         >

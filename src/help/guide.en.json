@@ -10,7 +10,7 @@
     },
     {
       "icon": "key",
-      "color": "#e6a800",
+      "color": "#b88600",
       "title": "Your account is a key",
       "body": "Your account is your private key (nsec). If you create a new one, be sure to back it up. If you lose it, no one can recover it. With a signer app (Clave on iPhone, Amber on Android), you can use Noroshi without storing your key in this app."
     },
@@ -18,7 +18,7 @@
       "icon": "pencil",
       "color": "#2f8cf0",
       "title": "Post",
-      "body": "Tap the flame button at the bottom to post. Use the buttons under a post to reply, repost, add a sticker or ⚡ Zap. Long-press + to send ❤️ right away."
+      "body": "Tap the flame button at the bottom to post. Use the buttons under a post to reply, repost, like or ⚡ Zap. Tap ♥ to like, or long-press it to pick an emoji or sticker (with the “Framed” post buttons, tap + to pick and long-press to send ❤️ right away)."
     },
     {
       "icon": "story",

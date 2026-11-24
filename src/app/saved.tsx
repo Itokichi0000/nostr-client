@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
 import { Icon } from "@/components/icons/Icon";
+import { RowPress } from "@/components/motion";
 import { NoteList } from "@/components/NoteList";
 import { EmptyState } from "@/components/Placeholders";
 import { ScreenFrame } from "@/components/ScreenFrame";
@@ -27,7 +28,7 @@ function PrivateNote() {
   const always = useListPrefs((s) => s.bookmarkPrivate);
   if (!priv.locked && priv.ids.length === 0 && !always) return null;
   return (
-    <Pressable
+    <RowPress
       accessibilityRole="button"
       accessibilityLabel={t("ブックマークの設定を開く")}
       onPress={() => router.push({ pathname: "/settings", params: { section: "lists" } })}
@@ -41,12 +42,13 @@ function PrivateNote() {
             ? t("非公開 {n} 件（自分にしか見えません）・はじめから非公開で入れます", { n: priv.ids.length })
             : t("非公開 {n} 件（自分にしか見えません）", { n: priv.ids.length })}
       </Txt>
-    </Pressable>
+      <Icon name="chevron-right" size={14} tone="sub" />
+    </RowPress>
   );
 }
 
 /** フォルダの札の並び（遊び機能）。「すべて」と、自分のフォルダ。選んだフォルダは消せる */
-function FolderTabs({ folders, current, onSelect }: { folders: BookmarkFolder[]; current: string | null; onSelect: (d: string | null) => void }) {
+function FolderTabs({ folders, current, onSelect, allCount }: { folders: BookmarkFolder[]; current: string | null; onSelect: (d: string | null) => void; allCount: number }) {
   const chip = (key: string, label: string, count: number, selected: boolean, onPress: () => void) => (
     <Pressable
       key={key}
@@ -88,7 +90,7 @@ function FolderTabs({ folders, current, onSelect }: { folders: BookmarkFolder[];
   return (
     <View className="flex-row items-center border-b border-line">
       <ScrollView horizontal scrollsToTop={false} showsHorizontalScrollIndicator={false} style={{ flexGrow: 1, flexShrink: 1 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingVertical: 8 }} accessibilityRole="tablist" accessibilityLabel={t("ブックマークのフォルダ")}>
-        {chip("all", t("すべて"), folders.reduce((n, f) => n + f.ids.length, 0), current === null, () => onSelect(null))}
+        {chip("all", t("すべて"), allCount, current === null, () => onSelect(null))}
         {folders.map((f) => chip(f.d, f.title, f.ids.length, f.d === current, () => onSelect(f.d)))}
       </ScrollView>
       {selected ? (
@@ -107,7 +109,11 @@ export default function BookmarksScreen() {
   const { folders } = useBookmarkFolders();
   const [folder, setFolder] = useState<string | null>(null);
   const open = foldersOn ? folders.find((f) => f.d === folder) : undefined;
-  const bookmarks = useMemo(() => (open ? open.ids : foldersOn ? [...new Set([...saved, ...folders.flatMap((f) => f.ids)])] : saved), [open, foldersOn, saved, folders]);
+  // 「すべて」：ふだんのブックマークとフォルダの中身を合わせて、重なりを除いたもの（札の数もこれ）
+  const all = useMemo(() => [...new Set([...saved, ...folders.flatMap((f) => f.ids)])], [saved, folders]);
+  const bookmarks = useMemo(() => (open ? open.ids : foldersOn ? all : saved), [open, foldersOn, saved, all]);
+  // 読み取り専用などで、非公開の分を開けないとき（「まだありません」と言い切らない）
+  const locked = usePrivateBookmarks().locked;
   const sorted = useMemo(() => [...bookmarks].sort(), [bookmarks]);
   // 並べ直しや外したときは、一覧を残したまま取り直す
   const feed = useNoteFeed(sorted.length > 0 ? { ids: sorted } : null, sorted.length > 0 ? "saved:bookmarks" : "saved:bookmarks:empty", undefined, {
@@ -122,11 +128,19 @@ export default function BookmarksScreen() {
       <Window title={t("ブックマーク")} onClose={goBack}>
         <View className="flex-1">
           <PrivateNote />
-          {foldersOn && folders.length > 0 ? <FolderTabs folders={folders} current={open ? open.d : null} onSelect={setFolder} /> : null}
+          {foldersOn && folders.length > 0 ? <FolderTabs folders={folders} current={open ? open.d : null} onSelect={setFolder} allCount={all.length} /> : null}
           {bookmarks.length === 0 && open ? (
-            <EmptyState title={t("このフォルダは空です")} body={t("投稿の「⋯」→「そのほか…」→「フォルダに入れる…」で入れられます")} />
+            <EmptyState
+              title={t("このフォルダは空です")}
+              body={t("投稿の「⋯」→「そのほか…」→「フォルダに入れる…」で入れられます")}
+              action={{ label: t("すべてを見る"), icon: "bookmark", onPress: () => setFolder(null) }}
+            />
           ) : bookmarks.length === 0 ? (
-            <EmptyState title={t("ブックマークはまだありません")} body={t("投稿の「⋯」から「ブックマーク」を選ぶと、ここに残ります")} />
+            <EmptyState
+              title={locked ? t("公開のブックマークはありません") : t("ブックマークはまだありません")}
+              body={locked ? t("非公開のブックマークは、署名できるログインにすると出ます") : t("投稿の「⋯」から「ブックマーク」を選ぶと、ここに残ります")}
+              action={{ label: t("ホームで投稿を見る"), icon: "home", onPress: () => router.navigate("/") }}
+            />
           ) : (
             <NoteList feed={feed} emptyText={t("投稿が見つかりません")} />
           )}

@@ -10,12 +10,12 @@ import { DashedLine } from "@/components/DashedLine";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { Enter, MOTION, RowPress, Squish } from "@/components/motion";
 import { NoteList } from "@/components/NoteList";
+import { FollowButton, PersonRow } from "@/components/PersonRow";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { TextField } from "@/components/TextField";
 import { toast } from "@/components/overlay/Toast";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
-import { Handle } from "@/components/Handle";
 import { DEV_RELAY_URL } from "@/config/relays";
 import { addressKind } from "@/lib/content";
 import { displayName, shortNpub } from "@/lib/format";
@@ -24,8 +24,9 @@ import { openUrl } from "@/lib/openUrl";
 import { usePrefs } from "@/lib/prefs";
 import { clearSearchHistory, forgetProfileView, forgetSearch, rememberSearch, useSearchHistory } from "@/lib/searchHistory";
 import { findSecret, stopIfSecret } from "@/lib/secretGuard";
+import { safeEncode } from "@/lib/urlParts";
 import { resolvePubkey } from "@/nostr/actions";
-import { searchDirectory, usePreloadProfiles, type DirectoryEntry } from "@/nostr/directory";
+import { searchDirectory, usePreloadProfiles } from "@/nostr/directory";
 import { verified } from "@/nostr/sigQueue";
 import { ndk } from "@/nostr/ndk";
 import { useNoteFeed } from "@/nostr/useNoteFeed";
@@ -65,6 +66,9 @@ function interpret(input: string): Direct[] {
   return [];
 }
 
+/** 高さ 30 のボタンの押す場所を、上下に広げる */
+const SM_SLOP = { top: 6, bottom: 6 };
+
 const isIdentifier = (d: Direct[]) => d.some((x) => x.type !== "tag");
 
 function ActionRow({
@@ -96,28 +100,9 @@ function ActionRow({
   );
 }
 
-function PersonRow({ entry }: { entry: DirectoryEntry }) {
-  return (
-    <RowPress
-      accessibilityRole="button"
-      accessibilityLabel={t("{name} のプロフィール", { name: entry.name })}
-      onPress={() => router.push(`/user/${entry.pubkey}`)}
-      className="flex-row items-center gap-[10px] px-[12px] py-[8px]"
-    >
-      <Avatar pubkey={entry.pubkey} size={32} />
-      <View className="flex-1">
-        <Txt tone="accent" className="text-[14px]" numberOfLines={1}>
-          {entry.name}
-        </Txt>
-        <Handle pubkey={entry.pubkey} nip05={entry.nip05} className="text-[11px]" />
-      </View>
-    </RowPress>
-  );
-}
-
 function SectionLabel({ children }: { children: string }) {
   return (
-    <Txt tone="sub" accessibilityRole="header" className="px-[16px] pb-[4px] pt-[14px] text-[12px] font-bold">
+    <Txt tone="sub" accessibilityRole="header" className="px-[12px] pb-[4px] pt-[14px] text-[12px] font-bold">
       {children}
     </Txt>
   );
@@ -180,6 +165,11 @@ export default function SearchScreen() {
   const q = submitted.trim();
   // 秘密鍵は NIP-50 の検索リレーに送らない
   const textQuery = q && !findSecret(q) && !isIdentifier(interpret(q)) ? q : "";
+  // 1 語（空白なし）で、URL に入れられる言葉なら、見つからなかったときにタグの画面を勧める
+  const tagOfQuery = useMemo(() => {
+    const tag = textQuery.replace(/^#/, "");
+    return tag && !/[\s#]/.test(tag) && safeEncode(tag) ? tag : "";
+  }, [textQuery]);
   const relays = devMode ? [DEV_RELAY_URL] : searchRelays;
   const notes = useNoteFeed(
     textQuery ? { kinds: [NDKKind.Text], search: textQuery, ...(author ? { authors: [author] } : {}) } : null,
@@ -224,7 +214,8 @@ export default function SearchScreen() {
     // 足さないと、戻ってもフォローのまま（「まだ誰もフォローしていません」）で、押しても何も起きないように見えた
     if (!p.homeFeeds.includes(id)) p.setHomeFeeds([...p.homeFeeds, id]);
     p.setLastFeed(id);
-    goBack();
+    // 「見つける」などから入ったときも、ひとつ前でなくホームへ戻す
+    router.navigate("/");
   };
 
   const openNip05 = async (address: string) => {
@@ -251,16 +242,24 @@ export default function SearchScreen() {
   };
   const history = useSearchHistory((s) => s.items);
   const recentPeople = useSearchHistory((s) => s.people);
-  /** 最近の検索から選んだとき：入れ直して、そのままさがす */
-  const reuse = (text: string) => {
+  /**
+   * 入力を決めたとき（Enter・最近の検索から選ぶ）：npub・投稿 ID などはそれを開き、「#タグ」はタグの画面へ
+   * （候補の行を押したときと同じ行き先にする。人を限ってさがしているときは全文検索のまま）。# のない言葉は全文検索
+   */
+  const confirm = (text: string) => {
     if (refuseSecret(text)) return;
-    setInput(text);
     const d = interpret(text);
-    const only = d.length === 1 && isIdentifier(d) ? d[0] : null;
+    const only = d.length === 1 && (isIdentifier(d) || (!author && text.trim().startsWith("#"))) ? d[0] : null;
     if (only) {
       rememberSearch(text);
       onDirect(only);
     } else searchText(text);
+  };
+  /** 最近の検索から選んだとき：入れ直して、そのままさがす */
+  const reuse = (text: string) => {
+    if (findSecret(text)) return void refuseSecret(text);
+    setInput(text);
+    confirm(text);
   };
 
   const onDirect = (d: Direct) => {
@@ -275,8 +274,11 @@ export default function SearchScreen() {
           : openUrl(`https://njump.me/${d.naddr}`);
       case "nip05":
         return openNip05(d.address);
-      case "tag":
-        return router.push(`/tag/${encodeURIComponent(d.tag)}`);
+      case "tag": {
+        // 履歴からも来るので、壊れた文字で投げない形で
+        const tag = safeEncode(d.tag);
+        return tag ? router.push(`/tag/${tag}`) : undefined;
+      }
     }
   };
 
@@ -291,7 +293,7 @@ export default function SearchScreen() {
           ? { icon: "article", label: t("記事を開く") }
           : { icon: "external", label: t("njump.me で開く") };
       case "nip05":
-        return { icon: "at", label: nip05Busy ? t("調べています…") : t("{address} を開く", { address: d.address }), hint: "NIP-05" };
+        return { icon: "at", label: nip05Busy ? t("調べています…") : t("{address} を開く", { address: d.address }), hint: t("name@domain のアドレス") };
       case "tag":
         return { icon: "hash", label: t("#{tag} の投稿", { tag: d.tag }), hint: t("ハッシュタグ") };
     }
@@ -313,7 +315,7 @@ export default function SearchScreen() {
         <Enter playKey="people" kind="fade">
           <SectionLabel>{t("人")}</SectionLabel>
           {people.map((p) => (
-            <PersonRow key={p.pubkey} entry={p} />
+            <PersonRow key={p.pubkey} pubkey={p.pubkey} right={<FollowButton pubkey={p.pubkey} />} />
           ))}
           <DashedLine />
         </Enter>
@@ -330,7 +332,7 @@ export default function SearchScreen() {
           <ActionRow
             icon="search"
             label={author ? t("{name} の投稿から「{q}」を探す", { name: authorName, q: input.trim() }) : t("「{q}」を含む投稿を探す", { q: input.trim() })}
-            hint={devMode ? t("開発リレー") : t("NIP-50 検索リレー")}
+            hint={devMode ? t("開発リレー") : t("検索リレーで全文をさがします")}
             onPress={() => searchText(input)}
           />
           <DashedLine />
@@ -392,25 +394,26 @@ export default function SearchScreen() {
       {!input.trim() ? (
         <View className="gap-[10px] p-[12px]">
           <Txt tone="sub" className="text-[12px] leading-[20px]">
-            {t("名前・npub・name@domain の形のアドレス・#ハッシュタグ・言葉で探せます。")}
+            {t("name@domain の形のアドレスや、投稿の ID も貼れます")}
           </Txt>
-          {follows.size === 0 ? (
-            // まだ誰もフォローしていない人の入り口：探す前に、日本語の投稿やトレンドを眺めて人を見つけられる
-            <View className="gap-[6px] rounded-[14px] bg-chip p-[12px]">
-              <Txt className="text-[13px] font-bold">{t("まずは眺めてみる")}</Txt>
-              <Txt tone="sub" className="text-[12px] leading-[18px]">
-                {t("気になる人が見つかったら、プロフィールからフォローできます")}
-              </Txt>
-              <View className="flex-row flex-wrap gap-[6px] pt-[2px]">
-                {lang === "en" ? (
-                  <Button icon="globe" label={t("英語のフィードを見る")} size="sm" variant="accent" onPress={() => showFeed("english")} />
-                ) : (
-                  <Button icon="globe" label={t("日本語フィードを見る")} size="sm" variant="accent" onPress={() => showFeed("japanese")} />
-                )}
-                <Button icon="trending" label={t("トレンドを見る")} size="sm" variant="accent" onPress={() => showFeed("trend")} />
-              </View>
+          {/* 探す前の入り口。まだ誰もフォローしていない人は、日本語の投稿やトレンドを眺めて人を見つけられる。
+              フォローのある人は、つながりからのおすすめとトレンドへ */}
+          <View className="gap-[6px] rounded-[14px] bg-chip p-[12px]">
+            <Txt className="text-[13px] font-bold">{follows.size === 0 ? t("まずは眺めてみる") : t("見つける")}</Txt>
+            <Txt tone="sub" className="text-[12px] leading-[18px]">
+              {follows.size === 0 ? t("気になる人が見つかったら、プロフィールからフォローできます") : t("フォローしている人のつながりから、人を見つけられます")}
+            </Txt>
+            <View className="flex-row flex-wrap gap-[6px] pt-[2px]">
+              {follows.size > 0 ? (
+                <Button icon="compass" label={t("おすすめの人")} size="sm" variant="accent" hitSlop={SM_SLOP} onPress={() => router.push("/discover")} />
+              ) : lang === "en" ? (
+                <Button icon="globe" label={t("英語のフィードを見る")} size="sm" variant="accent" hitSlop={SM_SLOP} onPress={() => showFeed("english")} />
+              ) : (
+                <Button icon="globe" label={t("日本語フィードを見る")} size="sm" variant="accent" hitSlop={SM_SLOP} onPress={() => showFeed("japanese")} />
+              )}
+              <Button icon="trending" label={t("トレンドを見る")} size="sm" variant="accent" hitSlop={SM_SLOP} onPress={() => showFeed("trend")} />
             </View>
-          ) : null}
+          </View>
         </View>
       ) : null}
     </View>
@@ -432,20 +435,18 @@ export default function SearchScreen() {
             </View>
           ) : null}
           <TextField
+            icon="search"
             value={input}
-            onChangeText={setInput}
+            onChangeText={(v) => {
+              setInput(v);
+              // 欄を空にしたら、前の検索の結果も片づける（案内と前の結果が一緒に出ていた）
+              if (!v.trim()) setSubmitted("");
+            }}
             placeholder={author ? t("この人の投稿の中の言葉") : t("言葉・名前・npub・#タグ")}
             accessibilityLabel={t("検索する言葉")}
             maxFontSizeMultiplier={1.3}
             returnKeyType="search"
-            onSubmitEditing={() => {
-              if (refuseSecret(input)) return;
-              const only = direct.length === 1 && isIdentifier(direct) ? direct[0] : null;
-              if (only) {
-                rememberSearch(input);
-                onDirect(only);
-              } else searchText(input);
-            }}
+            onSubmitEditing={() => confirm(input)}
             autoFocus
           />
         </View>
@@ -456,6 +457,9 @@ export default function SearchScreen() {
             header={header}
             only={devMode ? (e) => e.content.toLowerCase().includes(textQuery.toLowerCase()) : undefined}
             emptyText={t("見つかりませんでした")}
+            // 見つからなかったときの次の一手：1 語ならタグの画面、いつもトレンド
+            emptyAction={tagOfQuery ? { label: t("#{tag} のタグで見る", { tag: tagOfQuery }), icon: "hash", onPress: () => router.push(`/tag/${safeEncode(tagOfQuery)}`) } : undefined}
+            emptySecondary={{ label: t("トレンドを見る"), icon: "trending", onPress: () => showFeed("trend") }}
           />
         ) : (
           <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag">

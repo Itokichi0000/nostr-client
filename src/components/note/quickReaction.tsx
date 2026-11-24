@@ -7,6 +7,7 @@ import { t } from "@/i18n";
 import { EmojiPicker } from "../EmojiPicker";
 import { closeSheet, openSheet, type SheetItem } from "../overlay/ActionSheet";
 import { toast } from "../overlay/Toast";
+import { Txt } from "../Txt";
 
 /** いまのワンタップのリアクションを、画面に出す形で（♥・+ は ❤️） */
 export function quickShownLabel(label: string): string {
@@ -22,6 +23,10 @@ export function openQuickReactionChooser() {
   openSheet({
     title: t("ワンタップで付けるリアクション"),
     header: (
+      <>
+        <Txt tone="sub" className="px-[14px] pb-[8px] text-[12px] leading-[17px]">
+          {t("ハートを押したとき・写真をダブルタップしたときに付くもの")}
+        </Txt>
       <EmojiPicker
         selected={prefs.quickReaction.label}
         onPick={(choice) => {
@@ -33,6 +38,7 @@ export function openQuickReactionChooser() {
           toast(t("これからは {emoji} をワンタップで付けます", { emoji: shown }));
         }}
       />
+      </>
     ),
     items: isHeartQuick(prefs.quickReaction.label)
       ? []
@@ -55,7 +61,6 @@ export function quickReactionItem(): SheetItem {
   return {
     label: t("ワンタップで付けるものを変える（いま {emoji}）", { emoji: now }),
     icon: "heart",
-    hint: t("ハートを押したとき・写真をダブルタップしたときに付くもの"),
     // 項目の操作は一覧を閉じたあとに動く（ActionSheet）ので、そのまま次のシートを開ける
     onPress: openQuickReactionChooser,
   };

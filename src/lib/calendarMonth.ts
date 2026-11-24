@@ -65,3 +65,10 @@ export function shiftMonth(year: number, month: number, by: number): { year: num
   const d = new Date(year, month + by, 1);
   return { year: d.getFullYear(), month: d.getMonth() };
 }
+
+/** 月を移したとき、選んでいた日（"YYYY-MM-DD"）を同じ日付のまま移す。その月にない日（31 日 → 2 月）は月末 */
+export function shiftPicked(picked: string, year: number, month: number): string {
+  const want = Number(picked.slice(8, 10)) || 1;
+  const last = new Date(year, month + 1, 0).getDate();
+  return dayKey(new Date(year, month, Math.min(want, last)));
+}

@@ -2,6 +2,7 @@
 // - 招待する人は、フォローの人のうち Marmot を使っている人を上に並べる（InvitePicker の Suggestions）。だれもいなくても作れる（あとで招待できる）
 // - グループチャットをまだはじめていない・読み込めなかったときは、そのわけと次にすることを出す（読み込み中のまま止めない）
 // - 作っているあいだは段階（確かめる → 作る → 招待する）を出す。招待できなかった人がいても、グループは作れたものとして開く
+import { useUserProfilesStore } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
@@ -16,7 +17,9 @@ import { ScreenFrame } from "@/components/ScreenFrame";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
+import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
+import { displayName } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { stopIfSecret } from "@/lib/secretGuard";
 import { useAccount, useCanSign } from "@/nostr/account";
@@ -82,10 +85,17 @@ export default function NewMarmotGroupScreen() {
     try {
       const made = await createMarmotGroup(name, about, picked, setStep);
       feedback.send();
-      if (made.notInvited.length > 0) {
-        toast(t("グループは作れましたが、{n} 人を招待できませんでした（グループの設定から招待し直せます）", { n: made.notInvited.length }), "error");
-      }
       router.replace({ pathname: "/marmot/[id]", params: { id: made.id } });
+      if (made.notInvited.length > 0) {
+        // だれを招待できなかったか・なぜかを出す（作れたグループはそのまま開く）
+        const profiles = useUserProfilesStore.getState().profiles;
+        const lines = made.notInvited.slice(0, 5).map((x) => t("{name}：{text}", { name: displayName(profiles.get(x.pubkey), x.pubkey), text: x.reason.slice(0, 80) }));
+        if (made.notInvited.length > 5) lines.push(t("ほか {n} 人", { n: made.notInvited.length - 5 }));
+        Alert.alert(t("{n} 人を招待できませんでした", { n: made.notInvited.length }), `${lines.join("\n")}\n\n${t("グループは作れています。グループの設定から招待し直せます")}`, [
+          { text: t("あとで"), style: "cancel" },
+          { text: t("招待し直す"), onPress: () => router.push({ pathname: "/marmot/settings", params: { id: made.id } }) },
+        ]);
+      }
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "error");
     } finally {

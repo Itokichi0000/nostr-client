@@ -54,13 +54,17 @@ export function EmojiGlyph({ choice, size }: { choice: EmojiChoice; size: number
 }
 
 /** 1 マス。スタンプ（絵・文字）は大きめのマスで 5 つ、Unicode の絵文字は 7 つ並べる（Misskey と同じ見え方） */
-function Cell({ choice, onPick, selected }: { choice: EmojiChoice; onPick: (c: EmojiChoice) => void; selected?: boolean }) {
+function Cell({ choice, onPick, selected, toggles }: { choice: EmojiChoice; onPick: (c: EmojiChoice) => void; selected?: boolean; toggles?: boolean }) {
   const big = !!choice.stamp || !!choice.custom;
   return (
     // 押すとぎゅっと縮み、離すとばねで弾んで戻る（Misskey・Discord のピッカーのように。押せる範囲は縮まない）
     <Squish
       accessibilityRole="button"
       accessibilityLabel={choice.stamp ? stampName(choice.stamp) : choice.label === "+" ? t("❤️ いいね") : choice.label}
+      // 付けたものは、もう一度押すと取り消す（地の色だけでなく、読み上げでもわかるように）
+      accessibilityState={{ selected: !!selected }}
+      accessibilityHint={selected && toggles ? t("もう一度押すと取り消します") : undefined}
+      aria-pressed={!!selected}
       onPress={() => onPick(choice)}
       to={MOTION.pressIcon}
       className={`${big ? "h-[58px] w-[20%]" : "h-[44px] w-[14.28%]"}`}
@@ -175,6 +179,9 @@ export function EmojiPicker({
 }) {
   // 自分がもう付けているもの（いくつでも）
   const chosen = new Set(Array.isArray(selectedIn) ? selectedIn : selectedIn ? [selectedIn] : []);
+  // いくつでも付けられるところ（投稿のリアクション。配列で渡す）では、付けたものを押し直すと取り消す。
+  // 1 つだけ選ぶところ（ワンタップのリアクション）では取り消さないので、読み上げの説明を出さない
+  const toggles = Array.isArray(selectedIn);
   const customs = useMyLists((s) => s.emojis);
   // 自分の一覧に 1 つずつ足した絵文字と、使っている絵文字パック（パックごとに並びを分ける）
   const ownEmojis = useMyOwnEmojis();
@@ -247,7 +254,7 @@ export function EmojiPicker({
     // 入れ物（メニュー）の高さが足りないときは縮む
     <View style={{ height, flexShrink: 1, minHeight: 0 }}>
       <View className="gap-[6px] px-[8px] pb-[6px]">
-        <TextField value={query} onChangeText={setQuery} placeholder={t("絵文字・スタンプを検索（えらい、kusa、ねこ など）")} accessibilityLabel={t("絵文字を検索")} />
+        <TextField value={query} onChangeText={setQuery} placeholder={t("絵文字・スタンプを検索")} accessibilityLabel={t("絵文字を検索")} />
         <Txt tone="sub" className="px-[6px] text-[11.5px] font-bold">
           {t("よく使う")}
         </Txt>
@@ -258,6 +265,9 @@ export function EmojiPicker({
               <Squish
                 accessibilityRole="button"
                 accessibilityLabel={c.stamp ? stampName(c.stamp) : c.label === "+" ? t("❤️ いいね") : c.label}
+                accessibilityState={{ selected: chosen.has(c.label) }}
+                accessibilityHint={toggles && chosen.has(c.label) ? t("もう一度押すと取り消します") : undefined}
+                aria-pressed={chosen.has(c.label)}
                 onPress={() => onPick(c)}
                 to={MOTION.pressIcon}
                 className="h-[44px]"
@@ -277,7 +287,7 @@ export function EmojiPicker({
           results.length > 0 ? (
             <View className="flex-row flex-wrap pt-[6px]">
               {results.map((c, i) => (
-                <Cell key={`${c.label}-${i}`} choice={c} onPick={onPick} selected={chosen.has(c.label)} />
+                <Cell key={`${c.label}-${i}`} choice={c} onPick={onPick} selected={chosen.has(c.label)} toggles={toggles} />
               ))}
             </View>
           ) : (
@@ -295,7 +305,7 @@ export function EmojiPicker({
                 {open ? (
                   <View className="flex-row flex-wrap">
                     {s.list.map((c, i) => (
-                      <Cell key={`${c.label}-${i}`} choice={c} onPick={onPick} selected={chosen.has(c.label)} />
+                      <Cell key={`${c.label}-${i}`} choice={c} onPick={onPick} selected={chosen.has(c.label)} toggles={toggles} />
                     ))}
                     {s.id === "custom" ? <AddStampCell /> : null}
                     {s.id === "custom" ? <FindPacksCell /> : null}

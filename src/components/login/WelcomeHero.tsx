@@ -16,6 +16,9 @@ import { t } from "@/i18n";
 const stampUri = (id: string) => STAMPS.find((s) => s.id === id)?.uri;
 
 const HEIGHT = 210;
+/** 小さく出すとき（利用規約への同意のあいだ）の高さと、中の絵の倍率 */
+const COMPACT_HEIGHT = 130;
+const COMPACT_SCALE = 0.62;
 
 /** ふわふわ上下にゆれる */
 function Bob({ delay, children }: { delay: number; children: ReactNode }) {
@@ -50,7 +53,8 @@ function Buddy({ id, size, delay }: { id: string; size: number; delay: number })
   );
 }
 
-export function WelcomeHero({ title, lead }: { title: string; lead: string }) {
+export function WelcomeHero({ title, lead, compact = false, leadOnly = false }: { title: string; lead: string; compact?: boolean; leadOnly?: boolean }) {
+  const k = compact ? COMPACT_SCALE : 1;
   const { light } = useTheme();
   const sky = useSvgId("welcome-sky");
   const sky2 = useSvgId("welcome-hill");
@@ -61,9 +65,11 @@ export function WelcomeHero({ title, lead }: { title: string; lead: string }) {
   const hillBack = light ? "#d9ccff" : "#3a2b63";
   const hillFront = light ? "#c4ecd2" : "#2c4a4a";
   const star = light ? "#ffffff" : "#ffe9a8";
+  // アカウント追加では、画面の見出しだけを使い、方式の入口を先に見せる。
+  if (leadOnly) return <View className="px-[24px] pt-[16px]"><Txt tone="sub" className="text-[13.5px] leading-[21px]">{lead}</Txt></View>;
   return (
     <View className="gap-[14px] px-[16px] pt-[16px]">
-      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ height: HEIGHT, borderRadius: 28, overflow: "hidden" }}>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ height: compact ? COMPACT_HEIGHT : HEIGHT, borderRadius: 28, overflow: "hidden" }}>
         <Svg width="100%" height="100%" style={{ position: "absolute" }} preserveAspectRatio="none" viewBox="0 0 360 210">
           <Defs>
             <LinearGradient id={sky} x1="0" y1="0" x2="0" y2="1">
@@ -81,16 +87,16 @@ export function WelcomeHero({ title, lead }: { title: string; lead: string }) {
           <Path d="M0 160 Q 70 118 150 150 T 360 140 L 360 210 L 0 210 Z" fill={hillBack} />
           <Path d="M0 182 Q 110 146 210 176 T 360 168 L 360 210 L 0 210 Z" fill={`url(#${sky2})`} />
         </Svg>
-        <Sparkle left="12%" top={26} size={14} delay={0} color={star} />
-        <Sparkle left="30%" top={60} size={10} delay={700} color={star} />
-        <Sparkle left="66%" top={22} size={12} delay={1300} color={star} />
-        <Sparkle left="86%" top={98} size={10} delay={400} color={star} />
-        <View style={{ position: "absolute", left: 0, right: 0, bottom: 14, flexDirection: "row", alignItems: "flex-end", justifyContent: "center", gap: 2 }}>
-          <Buddy id="ohayo" size={70} delay={500} />
-          <View style={{ marginBottom: 18 }}>
-            <Buddy id="iine" size={124} delay={0} />
+        <Sparkle left="12%" top={Math.round(26 * k)} size={14} delay={0} color={star} />
+        <Sparkle left="30%" top={Math.round(60 * k)} size={10} delay={700} color={star} />
+        <Sparkle left="66%" top={Math.round(22 * k)} size={12} delay={1300} color={star} />
+        <Sparkle left="86%" top={Math.round(98 * k)} size={10} delay={400} color={star} />
+        <View style={{ position: "absolute", left: 0, right: 0, bottom: compact ? 8 : 14, flexDirection: "row", alignItems: "flex-end", justifyContent: "center", gap: 2 }}>
+          <Buddy id="ohayo" size={Math.round(70 * k)} delay={500} />
+          <View style={{ marginBottom: Math.round(18 * k) }}>
+            <Buddy id="iine" size={Math.round(124 * k)} delay={0} />
           </View>
-          <Buddy id="kanpai" size={70} delay={1000} />
+          <Buddy id="kanpai" size={Math.round(70 * k)} delay={1000} />
         </View>
       </View>
       <View className="items-center gap-[6px] px-[8px]">
@@ -105,8 +111,8 @@ export function WelcomeHero({ title, lead }: { title: string; lead: string }) {
   );
 }
 
-/** できることを並べた、小さな丸い札 */
-export function FeatureChips() {
+/** できることを 1 行で（押せるものではないので、札の形にしない） */
+export function FeatureLine() {
   const items: [string, string][] = [
     ["🔥", t("投稿")],
     ["💌", t("ひみつ DM")],
@@ -114,16 +120,9 @@ export function FeatureChips() {
     ["☁️", t("スタンプ")],
   ];
   return (
-    <View className="flex-row flex-wrap justify-center gap-[6px] px-[16px]">
-      {items.map(([emoji, label]) => (
-        <View key={label} className="flex-row items-center gap-[4px] rounded-full border border-line bg-panel px-[10px] py-[5px]">
-          <Txt className="text-[12px]">{emoji}</Txt>
-          <Txt round tone="sub" className="text-[11.5px]">
-            {label}
-          </Txt>
-        </View>
-      ))}
-    </View>
+    <Txt round tone="sub" className="px-[16px] text-center text-[12px] leading-[18px]">
+      {items.map(([emoji, label]) => `${emoji} ${label}`).join("  ・  ") /* i18n-ignore */}
+    </Txt>
   );
 }
 

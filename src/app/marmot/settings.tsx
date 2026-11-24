@@ -3,7 +3,7 @@ import { useProfileValue } from "@nostr-dev-kit/react";
 import * as Clipboard from "expo-clipboard";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
@@ -234,7 +234,7 @@ function Settings({ group, me }: { group: MarmotGroup; me: string }) {
             exclude={group.members}
             max={Math.max(1, Math.min(10, MAX_MARMOT_MEMBERS - group.members.length))}
           />
-          {picked.length > 0 ? <Button variant="primary" icon="user-plus" label={busy ? t("招待しています…") : t("{n} 人を招待する", { n: picked.length })} disabled={busy || !canInvitePicked} onPress={invite} /> : null}
+          {picked.length > 0 ? <Button variant="primary" icon="user-plus" label={busy ? t("招待しています…") : t("{n} 人を招待する", { n: picked.length })} disabled={busy || !canInvitePicked} onPress={invite} style={{ height: 42 }} /> : null}
         </View>
       ) : active ? (
         <Txt tone="sub" className="p-[14px] text-[12px] leading-[18px]">
@@ -314,9 +314,47 @@ function Settings({ group, me }: { group: MarmotGroup; me: string }) {
         ) : null}
       </View>
 
-      <View className="items-start gap-[8px] p-[14px]">
-        {active ? <Button label={group.members.length <= 1 ? t("このグループを消す") : t("グループから抜ける")} disabled={busy} onPress={leave} /> : <Button label={t("この端末から消す")} disabled={busy} onPress={drop} />}
-        {active && iAmAdmin && group.members.length > 1 ? <Button label={t("グループを解散する")} disabled={busy} onPress={disband} /> : null}
+      {/* 取り返しのつかない操作は、ほかの設定と分けて、何が起きるかを 1 行ずつ添える */}
+      <View className="mx-[14px] mt-[6px] items-start gap-[8px] border-t border-line pb-[14px] pt-[14px]">
+        <Txt tone="sub" className="text-[12px] font-bold">
+          {t("あぶない操作")}
+        </Txt>
+        {active ? (
+          <View className="items-start gap-[3px]">
+            <Button label={group.members.length <= 1 ? t("このグループを消す") : t("グループから抜ける")} disabled={busy} onPress={leave} style={{ height: 36 }} />
+            <Txt tone="sub" className="text-[11.5px] leading-[17px]">
+              {group.members.length <= 1 ? t("この端末から、グループと履歴が消えます") : t("自分だけが抜けます。この端末から履歴も消えます")}
+            </Txt>
+          </View>
+        ) : (
+          <View className="items-start gap-[3px]">
+            <Button label={t("この端末から消す")} disabled={busy} onPress={drop} style={{ height: 36 }} />
+            <Txt tone="sub" className="text-[11.5px] leading-[17px]">
+              {t("この端末から、グループと履歴が消えます")}
+            </Txt>
+          </View>
+        )}
+        {active && iAmAdmin && group.members.length > 1 ? (
+          <View className="items-start gap-[3px] pt-[4px]">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("グループを解散する")}
+              accessibilityState={{ disabled: busy }}
+              disabled={busy}
+              onPress={disband}
+              style={({ pressed }) => ({ opacity: busy ? 0.45 : pressed ? 0.6 : 1 })}
+            >
+              <View className="h-[36px] justify-center rounded-full border border-hot/50 px-[16px]">
+                <Txt tone="hot" className="text-[14px] font-bold" numberOfLines={1}>
+                  {t("グループを解散する")}
+                </Txt>
+              </View>
+            </Pressable>
+            <Txt tone="sub" className="text-[11.5px] leading-[17px]">
+              {t("みんなが書けなくなります。取り消せません")}
+            </Txt>
+          </View>
+        ) : null}
         {active && iAmAdmin && group.members.length > 1 && group.admins.filter((p) => group.members.includes(p)).length <= 1 ? (
           <Txt tone="sub" className="text-[11.5px] leading-[17px]">
             {t("管理者があなただけのときは、抜ける前にほかの人を管理者にしてください")}

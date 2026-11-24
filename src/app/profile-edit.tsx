@@ -1,6 +1,6 @@
 // 自分のプロフィール（kind 0）の編集。X・Instagram・Bluesky・Misskey の編集画面にならって：
 //   - 上に本物と同じバナーとアイコン。押すと「写真を選ぶ（アイコンは正方形・バナーは 3:1 に切り取る）・URL を入れる・外す」
-//   - 項目は「基本・リンク・確認と支払い・そのほか・バッジ」に分け、NIP-05 とライトニングアドレスは打ったそばから確かめる
+//   - 項目は「基本・本人確認と Zap の受け取り・そのほか・バッジ」に分け、NIP-05 とライトニングアドレスは打ったそばから確かめる
 //   - 「見え方」で、保存する前の内容のプロフィールを見られる。保存は右上（変えていないときは押せない）と下
 //   - 誕生日・ボット（NIP-24）、飾るバッジと並び（NIP-58 の kind 30008）も、ここで一緒に保存する
 // 保存の直前に最新の kind 0 を取り直し、このアプリが知らない項目（ほかのクライアントが書いたもの）は消さずに残す
@@ -42,7 +42,7 @@ import { fetchLatestOwn } from "@/nostr/actions";
 import { useAccount } from "@/nostr/account";
 import { badgesSeenAt, markBadgesSeen, saveProfileBadges, useReceivedBadges } from "@/nostr/badges";
 import { ndk } from "@/nostr/ndk";
-import { useNip05 } from "@/nostr/nip05";
+import { recheckNip05, useNip05 } from "@/nostr/nip05";
 import { verified } from "@/nostr/sigQueue";
 import { signAndPublishReplaceable } from "@/nostr/signers";
 import { zapProviderPubkey } from "@/nostr/wallet";
@@ -80,33 +80,46 @@ const LN_FORM = /^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i;
 /** NIP-05：自分の公開鍵と結びついているか（打ち終わってから確かめる） */
 function useNip05Status(me: string, value: string): FieldStatus | null {
   const v = useSettled(value.trim());
+  // 「もう一度」：覚えている結果を 1 件だけ忘れて描き直す（useNip05 が聞き直す）
+  const [, setAgain] = useState(0);
   const ok = useNip05(me, v && NIP05_FORM.test(v) ? v : undefined);
   if (!value.trim()) return { tone: "sub", text: t("名前@ドメイン の形。確かめられると、名前の下に ✓ つきで出ます") };
   if (!NIP05_FORM.test(value.trim())) return { tone: "hot", icon: "close", text: t("名前@ドメイン の形で入れてください（例：name@example.com）") };
   if (v !== value.trim() || ok === undefined) return { tone: "sub", text: t("確かめています…") };
   if (ok) return { tone: "accent", icon: "check", text: t("確かめられました。あなたの公開鍵と結びついています") };
   if (ok === false) return { tone: "hot", icon: "close", text: t("このアドレスに登録された公開鍵が、あなたのものと違います（ほかの人には ✓ なしで出ます）") };
-  return { tone: "sub", text: t("確かめられませんでした（サーバーに届かないか、まだ登録されていません）") };
+  // 補足（灰色）と見分けられるよう、濃い文字と印で出す
+  return {
+    tone: "fg",
+    icon: "clock",
+    text: t("確かめられませんでした（サーバーに届かないか、まだ登録されていません）"),
+    onRetry: () => {
+      recheckNip05(me, v);
+      setAgain((n) => n + 1);
+    },
+  };
 }
 
 /** ライトニングアドレス：Zap（NIP-57）を受け取れるか */
 function useLightningStatus(value: string): FieldStatus | null {
   const v = useSettled(value.trim());
-  const [st, setSt] = useState<{ for: string; result: string | null | undefined } | null>(null);
+  const [st, setSt] = useState<{ for: string; nonce: number; result: string | null | undefined } | null>(null);
+  // 「もう一度」で問い合わせ直す
+  const [nonce, setNonce] = useState(0);
   useEffect(() => {
     if (!v || !LN_FORM.test(v)) return;
     let alive = true;
-    void zapProviderPubkey(v).then((result) => alive && setSt({ for: v, result }));
+    void zapProviderPubkey(v).then((result) => alive && setSt({ for: v, nonce, result }));
     return () => {
       alive = false;
     };
-  }, [v]);
+  }, [v, nonce]);
   if (!value.trim()) return { tone: "sub", text: t("Zap を受け取るアドレス（例：name@walletofsatoshi.com）") };
   if (!LN_FORM.test(value.trim())) return { tone: "hot", icon: "close", text: t("名前@ドメイン の形で入れてください") };
-  if (v !== value.trim() || st?.for !== v) return { tone: "sub", text: t("確かめています…") };
+  if (v !== value.trim() || st?.for !== v || st.nonce !== nonce) return { tone: "sub", text: t("確かめています…") };
   if (typeof st.result === "string") return { tone: "accent", icon: "zap", text: t("Zap を受け取れます") };
   if (st.result === null) return { tone: "hot", icon: "close", text: t("見つからないか、Zap（NIP-57）に対応していません。ふつうの送金だけ届くことがあります") };
-  return { tone: "sub", text: t("確かめられませんでした（ウォレットのサーバーに届きません）") };
+  return { tone: "fg", icon: "clock", text: t("確かめられませんでした（ウォレットのサーバーに届きません）"), onRetry: () => setNonce((n) => n + 1) };
 }
 
 /** Web サイト：http(s):// がなければ https:// を付ける */
@@ -376,6 +389,15 @@ export default function ProfileEditScreen() {
     } else void publish();
   };
 
+  /** 写真を上げているあいだは保存しない（黙って押せなくせず、押したらわけを出す） */
+  const trySave = () => {
+    if (uploading !== null) {
+      toast(t("写真を置き終わるまでお待ちください"));
+      return;
+    }
+    save();
+  };
+
 
 
   return (
@@ -387,18 +409,8 @@ export default function ProfileEditScreen() {
           title={t("プロフィールを編集")}
           onClose={close}
           right={
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t("保存")}
-              accessibilityState={{ disabled: !dirty || busy }}
-              disabled={!dirty || busy || uploading !== null}
-              onPress={save}
-              className={`h-[34px] items-center justify-center rounded-full px-[14px] ${dirty ? "bg-accent" : "bg-chip"}`}
-            >
-              <Txt tone={dirty ? "panel" : "sub"} className="text-[13px] font-bold">
-                {busy ? "…" : t("保存")}
-              </Txt>
-            </Pressable>
+            // 下の「署名して保存」と同じ部品・同じ動き（押すと沈む）。写真を上げているあいだは、押すとわけを出す
+            <Button size="sm" variant={dirty ? "primary" : "outline"} label={busy ? t("保存中…") : t("保存")} accessibilityLabel={t("保存")} disabled={!dirty || busy} onPress={trySave} />
           }
         >
           {raw === null || !me ? (
@@ -452,20 +464,20 @@ export default function ProfileEditScreen() {
                   </View>
 
                   <Card title={t("基本")} icon="user">
-                    <Field label={t("表示名")} value={val("display_name")} onChange={(v) => set("display_name", v)} initial={initial.display_name} count={48} placeholder={isEnglish() ? "Noroshi" : "のろし" /* i18n-ignore（例の名前） */} autoCapitalize="none" />
+                    <Field label={t("表示名")} value={val("display_name")} onChange={(v) => set("display_name", v)} initial={initial.display_name} count={48} placeholder={t("例：のろし")}
+                      autoCapitalize="none"
+                      hint={!val("display_name").trim() && val("name").trim() ? t("空のときは、ユーザー名が表示されます") : undefined}
+                    />
                     <Field
                       label={t("ユーザー名")}
                       value={val("name")}
                       onChange={(t) => set("name", t)}
                       initial={initial.name}
-                      placeholder="noroshi"
+                      placeholder={t("例：noroshi")}
                       status={/\s/.test(val("name").trim()) ? { tone: "hot", text: t("空白を入れないことをおすすめします（@ のうしろに出すクライアントがあります）") } : null}
                       hint={t("英数字の短い名前。表示名がないときに使われます")}
                     />
                     <Field label={t("自己紹介")} value={val("about")} onChange={(v) => set("about", v)} initial={initial.about} count={300} multiline placeholder={t("好きなこと・やっていること・リンクなど")} hint={t("改行・リンク・#タグ・絵文字がそのまま出ます（「見え方」で確かめられます）")} />
-                  </Card>
-
-                  <Card title={t("リンク")} icon="link">
                     <Field
                       label={t("Web サイト")}
                       value={val("website")}
@@ -478,8 +490,8 @@ export default function ProfileEditScreen() {
                     />
                   </Card>
 
-                  <Card title={t("確認と支払い")} icon="check">
-                    <Field label="NIP-05" value={val("nip05")} onChange={(t) => set("nip05", t)} initial={initial.nip05} placeholder="name@example.com" keyboardType="email-address" status={nip05Status} />
+                  <Card title={t("本人確認と Zap の受け取り")} icon="check">
+                    <Field label={t("本人確認のアドレス（NIP-05）")} value={val("nip05")} onChange={(t) => set("nip05", t)} initial={initial.nip05} placeholder="name@example.com" keyboardType="email-address" status={nip05Status} />
                     <Field
                       label={t("ライトニングアドレス")}
                       value={val("lud16")}
@@ -540,7 +552,7 @@ export default function ProfileEditScreen() {
                     </Pressable>
                   </Card>
 
-                  <Card title={t("名刺の色")} icon="sliders">
+                  <Card title={t("名刺の色")} icon="layers">
                     <Txt tone="sub" className="text-[12px] leading-[18px]">
                       {t("プロフィールの名刺（ボタン・輪・QR コード）をこの色で塗ります。Noroshi で見た人に伝わります（ほかのアプリでは変わりません）")}
                     </Txt>
@@ -575,14 +587,14 @@ export default function ProfileEditScreen() {
                     </View>
                   </Card>
 
-                  <Card title={t("プロフィールの形")} icon="user">
+                  <Card title={t("プロフィールの形")} icon="grid">
                     <Txt tone="sub" className="text-[12px] leading-[18px]">
                       {t("あなたのプロフィールを、Noroshi で見た人にこの形で見せます（見る人が自分の形に決めているときは、そちら）。「見え方」で確かめられます")}
                     </Txt>
                     <LayoutPicker<ProfileLayoutId> label={t("プロフィールの形")} value={layout ?? DEFAULT_PROFILE_LAYOUT} onChange={setLayout} />
                   </Card>
 
-                  <Card title={t("GitHub とのつながり")} icon="check">
+                  <Card title={t("GitHub とのつながり")} icon="link">
                     <IdentityEditor pubkey={me} />
                   </Card>
 
@@ -643,7 +655,7 @@ export default function ProfileEditScreen() {
                     {t("保存していない変更があります")}
                   </Txt>
                 ) : null}
-                <Button label={dirty ? (busy ? t("署名して保存しています…") : t("署名して保存")) : t("変更はありません")} variant="primary" size="lg" disabled={!dirty || busy || uploading !== null} onPress={save} />
+                <Button label={dirty ? (busy ? t("署名して保存しています…") : t("署名して保存")) : t("変更はありません")} variant="primary" size="lg" disabled={!dirty || busy} onPress={trySave} />
               </View>
             </ScrollView>
           )}

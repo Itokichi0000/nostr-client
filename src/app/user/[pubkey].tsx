@@ -114,13 +114,16 @@ export default function UserScreen() {
                     variant={following ? "outline" : "primary"}
                     celebrate={followPops}
                     disabled={busy}
-                    style={[{ flex: 1 }, canSign ? undefined : { opacity: 0.45 }]}
+                    compact
+                    // 「フォロー中」（アイコンつき）のほうが長いので、少し広く取る（375 の幅でも両方が切れないように）
+                    style={[{ flex: 1.2 }, canSign ? undefined : { opacity: 0.45 }]}
                     accessibilityHint={canSign ? undefined : t("署名方式でログインすると使えます")}
                     onPress={canSign ? confirmFollow : explainReadonly}
                   />
                   {/* 読み取り専用では押せない理由を知らせる（disabled にして黙らせない。見た目は薄いまま） */}
+                  {/* アイコンは付けない（付けると 390 の幅で「メッセ…」と切れる） */}
                   <Button
-                    icon="mail"
+                    compact
                     // 英語は「Message」だと 375 の幅で切れるので「DM」
                     label={isEnglish() ? "DM" : t("メッセージ")}
                     accessibilityLabel={t("メッセージ")}

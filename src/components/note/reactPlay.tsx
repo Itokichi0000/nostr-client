@@ -44,7 +44,7 @@ export function ChimeRow({ selected, onPick }: { selected: string[]; onPick: (te
   const { colors } = useTheme();
   return (
     <View className="flex-row items-center gap-[6px] pb-[8px]">
-      <Txt tone="sub" className="text-[11.5px]">
+      <Txt tone="sub" className="text-[11.5px]" numberOfLines={1} style={{ flexShrink: 0 }}>
         {t("合いの手")}
       </Txt>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} scrollsToTop={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ gap: 6, paddingRight: 4, paddingBottom: 2 }}>
@@ -85,7 +85,10 @@ export function ChimeRow({ selected, onPick }: { selected: string[]; onPick: (te
           router.push({ pathname: "/settings", params: { section: "play" } });
         }}
       >
-        <Icon name="pencil" size={16} tone="sub" />
+        {/* 押せる部品とわかるよう、丸い地に載せる（並びを変える設定へ移る） */}
+        <View className="h-[28px] w-[28px] items-center justify-center rounded-full bg-chip">
+          <Icon name="sliders" size={15} tone="sub" />
+        </View>
       </Squish>
     </View>
   );

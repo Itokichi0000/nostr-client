@@ -21,6 +21,7 @@ import { EmptyState } from "@/components/Placeholders";
 import { EmojiPicker, resolveChoice, type EmojiChoice } from "@/components/EmojiPicker";
 import { emojiAddItem } from "@/components/emoji/addEmojiSheet";
 import { SwipeReply } from "@/components/dm/SwipeReply";
+import { ComposerIcon, ReplyBar } from "@/components/dm/ComposerParts";
 import { AnnouncementBar, FormattedText, MentionSuggestions, PollCard, SystemLine, useMemberName } from "@/components/dm/ChatExtras";
 import { DmMedia } from "@/components/dm/DmMedia";
 import { DmEmbeds, type DmEmbed } from "@/components/dm/DmCards";
@@ -396,6 +397,9 @@ function splitSegments(segments: Segment[], content: string) {
   return { images, videos, embeds, textSegments, profileCard, body };
 }
 
+/** マウスのある画面か（触るだけの画面では、マウスを乗せたときのボタンを出さない。長押しのメニューがある） */
+const CAN_HOVER = Platform.OS === "web" && typeof window !== "undefined" && !!window.matchMedia?.("(hover: hover) and (pointer: fine)").matches;
+
 /** 吹き出しの横の小さな丸いボタン（パソコンでマウスを乗せたとき） */
 function HoverButton({ icon, label, onPress }: { icon: "smile" | "corner-left"; label: string; onPress: () => void }) {
   return (
@@ -403,7 +407,7 @@ function HoverButton({ icon, label, onPress }: { icon: "smile" | "corner-left"; 
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      className="h-[30px] w-[30px] items-center justify-center rounded-full border border-line bg-panel"
+      className="h-[32px] w-[32px] items-center justify-center rounded-full border border-line bg-panel"
       style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
     >
       <Icon name={icon} size={16} tone="sub" />
@@ -443,7 +447,10 @@ const Bubble = memo(function Bubble({
   onVote,
   nicks,
   canHeart,
+  wide,
 }: {
+  /** 広い画面か（マウスを乗せたときのボタンの置き場所を決める。行ごとに調べず、画面から値で渡す） */
+  wide: boolean;
   m: DmMessage;
   mine: boolean;
   last: boolean;
@@ -538,7 +545,7 @@ const Bubble = memo(function Bubble({
   // パソコン（Web 版・Mac アプリ）では、マウスを乗せると吹き出しの横にリアクション・返信のボタンを出す（長押しに気づかなくても使えるように）
   const [hover, setHover] = useState(false);
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const hoverable = Platform.OS === "web" && !m.status;
+  const hoverable = CAN_HOVER && !m.status;
   // ボタンへ動かすあいだに消えないよう、離れてから少し待って隠す
   const enter = () => {
     if (leaveTimer.current) clearTimeout(leaveTimer.current);
@@ -555,8 +562,18 @@ const Bubble = memo(function Bubble({
       <SwipeReply enabled={!!onReply && !m.status} onReply={() => onReply?.(m)} rowStyle={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
         {hover ? (
           <View
-            className="absolute top-0 flex-row gap-[4px]"
-            style={mine ? { right: "100%", paddingRight: 6 } : { left: "100%", paddingLeft: 6 }}
+            className="absolute flex-row gap-[4px]"
+            // 広い画面では吹き出しの横。スマホの幅では横に場所がない（画面の端で切れる）ので、吹き出しのすぐ下の内側に置く
+            // （下の行は先に描かれるので、ボタンが隠れない）
+            style={
+              wide
+                ? mine
+                  ? { top: 0, right: "100%", paddingRight: 6 }
+                  : { top: 0, left: "100%", paddingLeft: 6 }
+                : mine
+                  ? { top: "100%", right: 0, paddingTop: 2, zIndex: 2 }
+                  : { top: "100%", left: 36, paddingTop: 2, zIndex: 2 }
+            }
           >
             <HoverButton icon="smile" label={t("リアクション・スタンプ・コピー")} onPress={() => onMenu(m)} />
             {onReply ? <HoverButton icon="corner-left" label={t("返信")} onPress={() => onReply(m)} /> : null}
@@ -566,7 +583,13 @@ const Bubble = memo(function Bubble({
         {!mine ? (
           <View style={{ width: 28 }}>
             {tail ? (
-              <Pressable accessibilityRole="button" accessibilityLabel={t("プロフィールを開く")} onPress={() => router.push(`/user/${m.sender}`)}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t("プロフィールを開く")}
+                hitSlop={6}
+                onPress={() => router.push(`/user/${m.sender}`)}
+                style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+              >
                 <Avatar pubkey={m.sender} size={28} />
               </Pressable>
             ) : null}
@@ -776,6 +799,7 @@ const MessageRow = memo(function MessageRow({
   head: boolean;
   tail: boolean;
   group: boolean;
+  wide: boolean;
   replyTarget?: DmMessage;
   reactions?: ReactionGroup[];
   me: string | null;
@@ -850,6 +874,22 @@ function PinnedBar({ m, onPress, onUnpin }: { m: DmMessage; onPress: () => void;
   );
 }
 
+/**
+ * 見出しの 2 行目（1 対 1）。相手が DM を受け取るリレーを公開していないあいだは、上までさかのぼらなくても気づけるよう、
+ * 「暗号化された会話」の代わりに「届かないことがあります」を出す（置き場を読むのはこの小さな部品だけ）
+ */
+function PeerStatusLine({ peer }: { peer: string }) {
+  const fallback = useDmStore((s) => s.inbox[peer]?.source === "fallback");
+  return (
+    <View className="flex-row items-center gap-[4px]">
+      <Icon name={fallback ? "flag" : "lock"} size={11} tone={fallback ? "hot" : "sub"} />
+      <Txt tone={fallback ? "hot" : "sub"} className="text-[11.5px]" numberOfLines={1}>
+        {fallback ? t("届かないことがあります") : t("暗号化された会話")}
+      </Txt>
+    </View>
+  );
+}
+
 /** 会話のいちばん上：相手のアイコンと名前、暗号化されていること */
 function ChatIntro({ peer, name, nip05, onMembers }: { peer: string; name: string; nip05?: string; onMembers: () => void }) {
   // 相手が DM 用リレー（kind 10050）を公開していないと、代わりのリレーへ送る。相手のクライアントがそこを読んでいないと届いたことに気づけない
@@ -874,25 +914,29 @@ function ChatIntro({ peer, name, nip05, onMembers }: { peer: string; name: strin
           {t("グループ · あなたと {n} 人", { n: members.length })}
         </Txt>
       ) : null}
-      <View
-        className="mt-[4px] flex-row items-center gap-[6px] rounded-full bg-soft px-[12px] py-[5px]"
-      >
-        <Icon name="lock" size={12} tone="accent" weight={2.2} />
-        <Txt tone="accent" className="text-[11.5px] font-bold">
-          {group ? t("暗号化されたグループ") : t("暗号化された会話")}
+      {/* 暗号化のことは、見出しの 2 行目とここの 1 回だけ（札と説明で重ねない） */}
+      <View className="mt-[2px] flex-row items-start justify-center gap-[5px]">
+        <View className="pt-[2px]">
+          <Icon name="lock" size={12} tone="sub" />
+        </View>
+        <Txt tone="sub" className="shrink text-center text-[11.5px] leading-[17px]">
+          {group
+            ? t("本文は参加者にしか読めません。1 人ずつ封筒に入れて送ります")
+            : t("本文はあなたと相手にしか読めません。送った時刻もリレーにはわからないようにしています")}
         </Txt>
       </View>
-      <Txt tone="sub" className="text-center text-[11.5px] leading-[17px]">
-        {group
-          ? t("本文は参加者にしか読めません。1 人ずつ封筒に入れて送ります")
-          : t("本文はあなたと相手にしか読めません。送った時刻もリレーにはわからないようにしています")}
-      </Txt>
       {inbox?.source === "fallback" ? (
+        // 届かないかもしれない注意は、読み飛ばさない濃さで（ふつうの文字の色・最初の文は太字）
         <View className="mt-[6px] flex-row items-start gap-[6px] rounded-[12px] bg-soft px-[12px] py-[8px]">
-          <Icon name="flag" size={13} tone="hot" />
-          <Txt tone="sub" className="flex-1 text-[11.5px] leading-[17px]">
-            {t("{name} は DM を受け取るリレーを公開していません。代わりに相手がふだん読んでいるリレーへ送りますが、相手のアプリによっては届いたことに気づけません", { name })}
-          </Txt>
+          <View className="pt-[2px]">
+            <Icon name="flag" size={13} tone="hot" />
+          </View>
+          <View className="min-w-0 flex-1 gap-[2px]">
+            <Txt className="text-[12.5px] font-bold leading-[18px]">{t("{name} は DM を受け取るリレーを公開していません", { name })}</Txt>
+            <Txt className="text-[12.5px] leading-[18px]">
+              {t("代わりに相手がふだん読んでいるリレーへ送りますが、相手のアプリによっては届いたことに気づけません")}
+            </Txt>
+          </View>
         </View>
       ) : null}
       <LoadOlderDms compact />
@@ -938,6 +982,8 @@ export default function DmChatScreen() {
   const members = useMembers(peer);
   const me = useAccount((s) => s.pubkey);
   const canSign = useCanSign();
+  // マウスを乗せたときのボタンの置き場所（吹き出しに値で渡す）
+  const { wide } = useWide();
   const profile = useProfileValue(!group && peer ? peer : undefined);
   const peerName = useConversationName(peer);
   const all = useDmStore((s) => s.byPeer[peer] ?? EMPTY);
@@ -1400,7 +1446,7 @@ export default function DmChatScreen() {
       },
       {
         label: starredIds.includes(m.id) ? t("スターを外す") : t("スターを付ける"),
-        icon: "award",
+        icon: "star",
         onPress: () => {
           const on = !useConvPrefs.getState().starred.includes(m.id);
           setStarred(m.id, on);
@@ -1637,6 +1683,7 @@ export default function DmChatScreen() {
           head={item.head}
           tail={item.tail}
           group={group}
+          wide={wide}
           replyTarget={item.m.replyTo ? byId.get(item.m.replyTo) : undefined}
           reactions={reactions.get(item.m.id)}
           me={me}
@@ -1647,7 +1694,7 @@ export default function DmChatScreen() {
           nicks={group ? chat.nicks : undefined}
         />
       ),
-    [chat, highlight, me, lastMineId, group, byId, reactions, canSign, actions],
+    [chat, highlight, me, lastMineId, group, byId, reactions, canSign, actions, wide],
   );
   const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
     // inverted なので、いちばん新しいところが 0
@@ -1702,12 +1749,16 @@ export default function DmChatScreen() {
                 <Txt round accessibilityRole="header" className="text-[16px]" numberOfLines={1}>
                   {peerName}
                 </Txt>
-                <View className="flex-row items-center gap-[4px]">
-                  <Icon name="lock" size={11} tone="sub" />
-                  <Txt tone="sub" className="text-[11.5px]" numberOfLines={1}>
-                    {group ? t("グループ · {n} 人", { n: members.length + 1 }) : t("暗号化された会話")}
-                  </Txt>
-                </View>
+                {group ? (
+                  <View className="flex-row items-center gap-[4px]">
+                    <Icon name="lock" size={11} tone="sub" />
+                    <Txt tone="sub" className="text-[11.5px]" numberOfLines={1}>
+                      {t("グループ · {n} 人", { n: members.length + 1 })}
+                    </Txt>
+                  </View>
+                ) : (
+                  <PeerStatusLine peer={peer} />
+                )}
               </View>
             </Pressable>
           }
@@ -2091,6 +2142,18 @@ function Composer({
   const sendMode = typed || staged.length > 0;
   const [sendSwap, setSendSwap] = useState({ mode: sendMode, n: 0 });
   if (sendSwap.mode !== sendMode) setSendSwap({ mode: sendMode, n: sendSwap.n + 1 });
+  // 「＋」：手書き・あとで送る・投票（シートを開く関数はここに置く。会話の画面を描き直さない）
+  const openTools = () => {
+    feedback.tap();
+    openSheet({
+      title: t("そのほかの道具"),
+      items: [
+        ...(uploading ? [] : [{ label: t("手書きメモを送る（暗号化）"), icon: "pencil" as const, onPress: onDraw }]),
+        { label: t("あとで送る（予約・タイムカプセル）"), icon: "clock" as const, onPress: onOpenLater },
+        { label: t("投票を作る"), icon: "poll" as const, onPress: () => router.push({ pathname: "/dm/new-poll", params: { conv: peer } }) },
+      ],
+    });
+  };
   return (
     <>
       {group && mention !== null && canSign ? (
@@ -2135,36 +2198,15 @@ function Composer({
       ) : null}
       {replyTo ? (
         <Enter playKey={replyTo.id} kind="rise">
-        <View
-          className="mx-[10px] mb-[-2px] flex-row items-center gap-[8px] rounded-t-[14px] bg-chip px-[12px] py-[7px]"
-        >
-          <Icon name="corner-left" size={14} tone="accent" />
-          <View className="flex-1">
-            <Txt tone="accent" className="text-[11.5px] font-bold" numberOfLines={1}>
-              {t("{name} に返信", { name: displayName(replyName, replyTo.sender) })}
-            </Txt>
-            <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
-              {previewText(replyTo)}
-            </Txt>
-          </View>
-          <Pressable accessibilityRole="button" accessibilityLabel={t("返信をやめる")} hitSlop={8} onPress={onCancelReply}>
-            <Icon name="close" size={16} tone="sub" />
-          </Pressable>
-        </View>
+          <ReplyBar title={t("{name} に返信", { name: displayName(replyName, replyTo.sender) })} text={previewText(replyTo)} onCancel={onCancelReply} />
         </Enter>
       ) : null}
       {/* 置いたものがなくなっても、消える動きのあいだは並びを残す（StagedTray が自分で消える） */}
       <StagedTray items={staged} onRemove={onUnstage} onAdd={canSign && !uploading ? onAttach : undefined} />
       <View className="flex-row items-end gap-[4px] px-[8px] pb-[8px] pt-[6px]">
         <ComposerIcon icon="image-plus" label={t("写真・動画を送る（暗号化）")} dim={!canSign || uploading} onPress={!canSign ? explainReadonly : uploading ? undefined : onAttach} />
-        <ComposerIcon icon="pencil" label={t("手書きメモを送る（暗号化）")} dim={!canSign || uploading} onPress={!canSign ? explainReadonly : uploading ? undefined : onDraw} />
-        <ComposerIcon icon="clock" label={t("あとで送る（予約・タイムカプセル）")} dim={!canSign} onPress={canSign ? onOpenLater : explainReadonly} />
-        <ComposerIcon
-          icon="poll"
-          label={t("投票を作る")}
-          dim={!canSign}
-          onPress={canSign ? () => router.push({ pathname: "/dm/new-poll", params: { conv: peer } }) : explainReadonly}
-        />
+        {/* たまにしか使わない道具（手書き・あとで送る・投票）は「＋」の中へ（打つ欄を広く） */}
+        <ComposerIcon icon="plus" label={t("そのほかの道具")} dim={!canSign} onPress={canSign ? openTools : explainReadonly} />
         <View
           className="ml-[2px] min-h-[38px] flex-1 flex-row items-center gap-[2px] rounded-[20px] pl-[14px] pr-[4px]"
           style={{ backgroundColor: colors.chip, borderWidth: 1.5, borderColor: "transparent" }}
@@ -2263,17 +2305,6 @@ function Composer({
         </Enter>
       </View>
     </>
-  );
-}
-
-/** 入力欄の左のボタン（写真・あとで送る） */
-function ComposerIcon({ icon, label, dim, onPress }: { icon: "image-plus" | "pencil" | "clock" | "poll"; label: string; dim?: boolean; onPress?: () => void }) {
-  return (
-    <Squish accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={4} to={MOTION.pressIcon} style={{ opacity: dim ? 0.45 : 1 }}>
-      <View className="h-[38px] w-[36px] items-center justify-center">
-        <Icon name={icon} size={23} tone="accent" weight={2.2} />
-      </View>
-    </Squish>
   );
 }
 

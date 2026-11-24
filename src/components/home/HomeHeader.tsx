@@ -23,6 +23,7 @@ import { useBlockWatcher } from "@/lib/blocks";
 import { pulseStyle } from "@/lib/cssLoop";
 import { openHelp } from "@/lib/help";
 import { countRender } from "@/nostr/diagnostics";
+import { ACTION_COLORS } from "@/theme/postLook";
 import { useTheme } from "@/theme/ThemeProvider";
 import { StoriesBar, STORIES_ROW_HEIGHT, useStoryRow } from "./StoriesBar";
 import { useFortressLeft } from "../settings/SafetySettings";
@@ -65,15 +66,22 @@ function Breathe({ children }: { children: ReactNode }) {
   return <RNAnimated.View style={{ opacity: o }}>{children}</RNAnimated.View>;
 }
 
-/** リレーの札の点。つながっている（アクセントの色）・つながっていない（注意の色で、ゆっくり明るさが変わる） */
-function RelayDot({ on }: { on: boolean }) {
+type RelayState = "all" | "some" | "none";
+
+/**
+ * リレーの札の点。全部つながっている（緑）・一部だけ（アクセントの色）・つながっていない（注意の色で、ゆっくり明るさが変わる）。
+ * つながっているときもアクセントの色だと、切れているときの色と見分けにくかった（メインの色が「さくら」だとほぼ同じ色）
+ */
+function RelayDot({ state: now }: { state: RelayState }) {
+  const { colors } = useTheme();
   // 替わったときだけ、ぽんっと出す（はじめに描いたときは動かさない）
-  const [state, setState] = useState({ on, n: 0 });
-  if (state.on !== on) setState({ on, n: state.n + 1 });
-  const dot = <View className={`h-[7px] w-[7px] rounded-full ${on ? "bg-accent" : "bg-hot"}`} />;
+  const [state, setState] = useState({ now, n: 0 });
+  if (state.now !== now) setState({ now, n: state.n + 1 });
+  const color = now === "all" ? ACTION_COLORS.repost : now === "some" ? colors.accent : colors.hot;
+  const dot = <View className="h-[7px] w-[7px] rounded-full" style={{ backgroundColor: color }} />;
   return (
     <Enter playKey={state.n > 0 ? `relay${state.n}` : null} kind="pop">
-      {on ? dot : <Breathe>{dot}</Breathe>}
+      {now === "none" ? <Breathe>{dot}</Breathe> : dot}
     </Enter>
   );
 }
@@ -170,7 +178,7 @@ export const HomeHeader = memo(function HomeHeader({ compact, lit, total, right 
             className="h-[30px] flex-row items-center gap-[5px] rounded-full px-[10px]"
             style={{ backgroundColor: colors.chip }}
           >
-            <RelayDot on={lit > 0} />
+            <RelayDot state={lit === 0 ? "none" : lit < total ? "some" : "all"} />
             <Txt tone="sub" className="text-[12px] font-bold" numberOfLines={1} maxFontSizeMultiplier={1.15}>
               {t("{lit}/{total} リレー", { lit, total })}
             </Txt>

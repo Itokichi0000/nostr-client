@@ -1,7 +1,7 @@
 // プロフィールの名刺の部品：よく話すこと・本人の確かめ・のろしの記録（バッジは ProfileBadges.tsx）
 import { NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { router } from "expo-router";
-import { createContext, useContext, useMemo, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 
 import { formatNumber } from "@/lib/format";
@@ -13,6 +13,7 @@ import { mixColor, withAlpha } from "@/theme/themes";
 import { Loading } from "../Cursor";
 import { Enter } from "../Enter";
 import { Icon, type IconName } from "../icons/Icon";
+import { RowPress } from "../motion";
 import { Txt } from "../Txt";
 import { isEnglish, t } from "@/i18n";
 
@@ -33,6 +34,8 @@ export function CardBox({
   right,
   label,
   children,
+  collapsible = false,
+  testID,
 }: {
   title?: string;
   icon?: IconName;
@@ -41,20 +44,33 @@ export function CardBox({
   right?: ReactNode;
   label?: string;
   children: ReactNode;
+  collapsible?: boolean;
+  testID?: string;
 }) {
   const { colors, light } = useTheme();
   const tint = iconColor ?? colors.accent;
   const intro = useContext(ProfileIntro);
+  const [expanded, setExpanded] = useState(false);
+  const Header = collapsible ? RowPress : View;
   return (
     <Enter playKey={intro ? "card" : null} kind="fade">
       <View
         accessibilityLabel={label}
+        testID={testID}
         className="gap-[12px] rounded-[22px] bg-panel px-[14px] py-[13px]"
         // ぷっくり：淡いふちと、下の厚み（ぼかした影はやめた。投稿の「もちもち」と同じ形）
         style={{ borderWidth: 1.5, borderColor: colors.line, borderBottomWidth: 4, borderBottomColor: mixColor(colors.line, tint, light ? 0.35 : 0.4) }}
       >
         {title ? (
-          <View className="flex-row items-center gap-[9px]">
+          <Header
+            className={`flex-row items-center gap-[9px] ${collapsible ? "min-h-[44px]" : ""}`}
+            {...(collapsible ? {
+              accessibilityRole: "button" as const,
+              accessibilityLabel: expanded ? t("{title}を閉じる", { title }) : t("{title}を開く", { title }),
+              accessibilityState: { expanded },
+              onPress: () => setExpanded((value) => !value),
+            } : {})}
+          >
             {icon ? (
               <View
                 className="h-[28px] w-[28px] items-center justify-center rounded-[10px]"
@@ -67,15 +83,16 @@ export function CardBox({
               {title}
             </Txt>
             {typeof right === "string" ? (
-              <Txt tone="sub" className="text-[11.5px]">
+              <Txt tone="sub" className="shrink text-[11.5px]">
                 {right}
               </Txt>
             ) : (
               right
             )}
-          </View>
+            {collapsible ? <View style={{ transform: [{ rotate: expanded ? "180deg" : "0deg" }] }}><Icon name="chevron-down" size={16} tone="sub" /></View> : null}
+          </Header>
         ) : null}
-        {children}
+        {!collapsible || expanded ? children : null}
       </View>
     </Enter>
   );
@@ -294,6 +311,8 @@ export function NoroshiRecord({ pubkey }: { pubkey: string }) {
         (busiest ? t("。いちばん多いのは{busiest}", { busiest }) : "");
   return (
     <CardBox
+      key={pubkey}
+      collapsible
       title={t("のろしの記録")}
       icon="flame"
       right={loading ? <Loading label={t("数えています")} className="text-[11px]" /> : t("{weeks} 週で {n} 投稿", { weeks: RECORD_WEEKS, n: formatNumber(total) })}

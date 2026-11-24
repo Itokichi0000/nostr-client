@@ -4,7 +4,7 @@
 //   - 承認：kind 4550（a に座標、e に投稿、p に投稿した人、k に kind、content に投稿そのもの）
 //   - 参加：自分の kind 10004（NIP-51）に a タグで入れる（lists.ts）
 import { NDKEvent, NDKKind, NDKSubscriptionCacheUsage, type NDKFilter } from "@nostr-dev-kit/ndk";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { ndk } from "./ndk";
 import { publishFast } from "./publishFast";
@@ -112,31 +112,46 @@ export function useCommunity(coord: string | undefined): Community | null | unde
   return st.coord === coord ? st.c : undefined;
 }
 
-export function useCommunityDirectory(joined: string[], follows: string[]): { list: Community[]; loading: boolean } {
-  const [list, setList] = useState<Community[]>([]);
-  const [loading, setLoading] = useState(true);
+export function useCommunityDirectory(joined: string[], follows: string[]): { list: Community[]; loading: boolean; failed: boolean; reload: () => void } {
+  const [tick, setTick] = useState(0);
+  const [st, setSt] = useState<{ key: string; tick: number; list: Community[]; loading: boolean; ended: boolean } | null>(null);
   const followKey = follows.slice(0, 300).join(",");
   const joinedKey = joined.join(",");
+  const key = `${followKey}:${joinedKey}`;
   useEffect(() => {
     const found = new Map<string, Community>();
+    let active = true;
+    let ended = false;
+    let timedOut = false;
+    let pending = 0;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const flush = () => {
+      if (timer) clearTimeout(timer);
       timer = null;
-      setList([...found.values()]);
+      if (active) setSt({ key, tick, list: [...found.values()], loading: !timedOut && (!ended || pending > 0), ended });
     };
-    const add = (e: NDKEvent) =>
+    const add = (e: NDKEvent) => {
+      pending++;
       void verified(e).then((ok) => {
-        if (!ok) return;
-        const c = keep(e);
-        if (!c) return;
-        found.set(c.coord, c);
+        if (!active) return;
+        pending--;
+        const c = ok ? keep(e) : null;
+        if (c) found.set(c.coord, c);
         timer ??= setTimeout(flush, 150);
       });
+    };
     const authors = followKey ? followKey.split(",") : [];
     const filters: NDKFilter[] = [{ kinds: [COMMUNITY_KIND], limit: 60 }, ...coordFilter(joinedKey ? joinedKey.split(",") : [])];
     if (authors.length > 0) filters.push({ kinds: [COMMUNITY_KIND], authors, limit: 100 });
+    // フォロー先の参加一覧と、そこから見つけた定義も、返事を待ってから空と判断する。
+    let waiting = authors.length > 0 ? 2 : 1;
+    const onEose = () => {
+      waiting--;
+      ended = waiting === 0;
+      flush();
+    };
     const subs = [
-      ndk.subscribe(filters, { closeOnEose: true, cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, onEvent: add, onEose: () => setLoading(false) }),
+      ndk.subscribe(filters, { closeOnEose: true, cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, onEvent: add, onEose }),
     ];
     // フォローの人が参加しているコミュニティ（kind 10004 の a タグ）
     if (authors.length > 0) {
@@ -146,35 +161,42 @@ export function useCommunityDirectory(joined: string[], follows: string[]): { li
           {
             closeOnEose: true,
             cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+            onEose,
             onEvent: (e) => {
+              if (!active) return;
               const coords = e.tags.filter((t) => t[0] === "a" && t[1]?.startsWith("34550:")).map((t) => t[1]);
               const fresh = coords.filter((c) => !found.has(c)).slice(0, 30);
               if (fresh.length === 0) return;
-              subs.push(ndk.subscribe(coordFilter(fresh), { closeOnEose: true, cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, onEvent: add }));
+              waiting++;
+              ended = false;
+              subs.push(ndk.subscribe(coordFilter(fresh), { closeOnEose: true, cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, onEvent: add, onEose }));
             },
           },
         ),
       );
     }
-    const stop = setTimeout(() => setLoading(false), 8000);
+    const stop = setTimeout(() => { timedOut = true; flush(); }, 8000);
     return () => {
+      active = false;
       clearTimeout(stop);
       if (timer) clearTimeout(timer);
       subs.forEach((s) => s.stop());
     };
-  }, [followKey, joinedKey]);
+  }, [followKey, joinedKey, key, tick]);
+  const cur = st?.key === key && st.tick === tick ? st : null;
   const joinedSet = useMemo(() => new Set(joined), [joined]);
   const sorted = useMemo(
     () =>
-      [...list].sort((a, b) => {
+      [...(cur?.list ?? [])].sort((a, b) => {
         const ja = joinedSet.has(a.coord) ? 1 : 0;
         const jb = joinedSet.has(b.coord) ? 1 : 0;
         if (ja !== jb) return jb - ja;
         return (b.event.created_at ?? 0) - (a.event.created_at ?? 0);
       }),
-    [list, joinedSet],
+    [cur, joinedSet],
   );
-  return { list: sorted, loading };
+  const reload = useCallback(() => setTick((n) => n + 1), []);
+  return { list: sorted, loading: cur?.loading ?? true, failed: !!cur && !cur.loading && !cur.ended, reload };
 }
 
 /** モデレーターが承認した投稿の id（kind 4550）。承認したのがモデレーターでないものは数えない */

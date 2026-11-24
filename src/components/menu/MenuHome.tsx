@@ -115,7 +115,7 @@ function Pill({ icon, label, onPress, hint }: { icon: IconName; label: string; o
         gap: 6,
         borderRadius: 999,
         paddingHorizontal: 13,
-        paddingVertical: 8,
+        paddingVertical: 10,
         backgroundColor: colors.panel,
         borderWidth: 1,
         borderColor: colors.line,
@@ -152,12 +152,33 @@ export function MenuHome({ pubkey }: { pubkey: string }) {
       }).filter((sec) => sec.items.length > 0),
     [q, playOn],
   );
+  // いちばん下の札（ほかの場所からも開けるもの）。さがしているあいだは、名前・説明が合うものだけを出す
+  const allPills: { icon: IconName; label: string; hint: string; onPress: () => void }[] = [
+    { icon: "article", label: t("使い方"), hint: t("Noroshi の使い方と、よくある質問"), onPress: openHelp },
+    { icon: "shield", label: t("安全（スパム対策）"), hint: t("知らない人・スパムを止める、籠城モード"), onPress: () => router.push({ pathname: "/settings", params: { section: "safety" } }) },
+    { icon: "sliders", label: t("ホームのフィード"), hint: t("ホームの上に出すフィードを選ぶ"), onPress: () => router.push("/home-feeds") },
+    { icon: "switch", label: t("アカウントの切り替え"), hint: t("別のアカウントを足して、切り替えて使えます"), onPress: openAccounts },
+  ];
+  const pills = q ? allPills.filter((p) => p.label.toLowerCase().includes(q) || p.hint.toLowerCase().includes(q)) : allPills;
+  const nothing = sections.length === 0 && pills.length === 0;
+  // 設定の言葉（ダークモード・ミュートなど）は、設定の中の検索に渡す
+  const searchSettings = () => router.push({ pathname: "/settings", params: { q: query.trim() } });
+  // キーボードの「検索」：当たりがちょうど 1 つなら、それを開く
+  const submit = () => {
+    if (!q) return;
+    const rows = sections.flatMap((sec) => sec.items);
+    if (rows.length + pills.length !== 1) return;
+    const row = rows[0];
+    if (!row) return pills[0].onPress();
+    if (row.sign && !canSign) return explainReadonly();
+    router.push(row.path as never);
+  };
   return (
     <ScrollView ref={scrollRef} className="flex-1 bg-page" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingTop: 12, paddingBottom: 28, gap: 18 }}>
       <SignerBanner />
       <View className="mx-[14px] flex-row items-center gap-[8px]">
         <View className="flex-1">
-          <TextField value={query} onChangeText={setQuery} placeholder={t("機能をさがす")} accessibilityLabel={t("機能をさがす")} returnKeyType="search" />
+          <TextField icon="search" surface="panel" value={query} onChangeText={setQuery} placeholder={t("機能をさがす")} accessibilityLabel={t("機能をさがす")} returnKeyType="search" clearButtonMode="while-editing" onSubmitEditing={submit} />
         </View>
       </View>
       {sections.map((section, si) => (
@@ -167,17 +188,19 @@ export function MenuHome({ pubkey }: { pubkey: string }) {
           ))}
         </Section>
       ))}
-      {sections.length === 0 ? (
+      {nothing ? (
         <Txt tone="sub" className="px-[20px] text-center text-[13px]">
           {t("「{q}」に合う機能はありません", { q: query.trim() })}
         </Txt>
       ) : null}
-      <View className="mx-[16px] flex-row flex-wrap justify-center gap-[8px]">
-        <Pill icon="article" label={t("使い方")} onPress={openHelp} hint={t("Noroshi の使い方と、よくある質問")} />
-        <Pill icon="shield" label={t("安全（スパム対策）")} onPress={() => router.push({ pathname: "/settings", params: { section: "safety" } })} hint={t("知らない人・スパムを止める、籠城モード")} />
-        <Pill icon="sliders" label={t("ホームの並び")} onPress={() => router.push("/home-feeds")} hint={t("ホームの上に出すフィードを選ぶ")} />
-        <Pill icon="switch" label={t("アカウントの切り替え")} onPress={openAccounts} hint={t("別のアカウントを足して、切り替えて使えます")} />
-      </View>
+      {pills.length > 0 || q ? (
+        <View className="mx-[16px] flex-row flex-wrap justify-center gap-[8px]">
+          {pills.map((p) => (
+            <Pill key={p.label} icon={p.icon} label={p.label} onPress={p.onPress} hint={p.hint} />
+          ))}
+          {q ? <Pill icon="search" label={t("設定の中をさがす")} onPress={searchSettings} hint={t("「{q}」を設定の中でさがす", { q: query.trim() })} /> : null}
+        </View>
+      ) : null}
       <Txt tone="sub" className="px-[20px] text-center text-[11px] leading-[17px]" style={{ color: colors.sub }}>
         {t("Noroshi — 丘から丘へ合図を運ぶ狼煙のように、リレーが投稿を運ぶ Nostr クライアント")}
       </Txt>

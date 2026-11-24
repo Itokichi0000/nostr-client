@@ -13,6 +13,8 @@ import { useHandle } from "@/components/note/NoteRow";
 import { toast } from "@/components/overlay/Toast";
 import { NfcCardActions } from "@/components/meet/NfcCardActions";
 import { QrCode } from "@/components/QrCode";
+import { MOTION, Squish } from "@/components/motion";
+import { SquishView, useSquish } from "@/components/pressFx";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
 import { feedback } from "@/lib/feedback";
@@ -54,11 +56,37 @@ function Backdrop({ colors }: { colors: string[] }) {
 
 function RoundAction({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} className="flex-1 items-center gap-[6px] rounded-[18px] bg-white/90 py-[12px]" style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}>
+    // 押すと沈み、離すとばねで戻る。白い地は沈む中身に付ける（押せる範囲は沈まない）
+    <Squish accessibilityRole="button" accessibilityLabel={label} onPress={onPress} to={MOTION.press} className="flex-1" faceStyle={ACTION_FACE}>
       <Icon name={icon} size={22} color="#2f2a3b" />
       <Txt className="text-[12px] font-bold" style={{ color: "#2f2a3b" }} numberOfLines={1}>
         {label}
       </Txt>
+    </Squish>
+  );
+}
+
+const ACTION_FACE = { alignItems: "center", gap: 6, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.9)", paddingVertical: 12 } as const;
+
+/** 「名刺を交換／ふつうの QR」の切り替えの 1 つ。押すと沈む */
+function ModeTab({ label, selected, color, onPress }: { label: string; selected: boolean; color: string; onPress: () => void }) {
+  const squish = useSquish(MOTION.press);
+  return (
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityState={{ selected }}
+      aria-selected={selected}
+      accessibilityLabel={label}
+      onPress={onPress}
+      onPressIn={squish.onPressIn}
+      onPressOut={squish.onPressOut}
+      className="flex-1"
+    >
+      <SquishView style={[{ alignItems: "center", borderRadius: 999, paddingVertical: 8, backgroundColor: selected ? "#ffffff" : "transparent" }, squish.style]}>
+        <Txt className="text-[13px] font-bold" style={{ color: selected ? color : "#ffffff" }} numberOfLines={1}>
+          {label}
+        </Txt>
+      </SquishView>
     </Pressable>
   );
 }
@@ -96,9 +124,10 @@ export default function QrScreen() {
         {focused ? <StatusBar style="light" /> : null}
         <Backdrop colors={palette.colors} />
         {/* 地を押すと色が変わる（カード・ボタンは上に重ねてあるので、そこを押しても変わらない） */}
-        <Pressable accessibilityRole="button" accessibilityLabel={t("色を変える（いまは {color}）", { color: t(palette.label) })} onPress={next} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} />
+        {/* 読み上げでは上の色の札だけを読む（同じ役目のボタンが 2 つ続かないように） */}
+        <Pressable accessible={false} importantForAccessibility="no" accessibilityElementsHidden aria-hidden focusable={false} testID="qr-backdrop" onPress={next} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} />
         <View className="flex-row items-center justify-between px-[8px]" style={{ paddingTop: insets.top + 4 }}>
-          <Pressable accessibilityRole="button" accessibilityLabel={t("戻る")} hitSlop={10} onPress={goBack} className="h-[40px] w-[40px] items-center justify-center">
+          <Pressable accessibilityRole="button" accessibilityLabel={t("閉じる")} hitSlop={10} onPress={goBack} className="h-[40px] w-[40px] items-center justify-center">
             <Icon name="close" size={24} color="#fff" />
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={t("色：{color}（押すと変わる）", { color: t(palette.label) })} onPress={next} className="rounded-full px-[14px] py-[6px]" style={{ backgroundColor: "rgba(255,255,255,0.25)" }}>
@@ -137,25 +166,17 @@ export default function QrScreen() {
                 { on: true, label: t("名刺を交換") },
                 { on: false, label: t("ふつうの QR") },
               ].map((m) => {
-                const selected = exchange === m.on;
                 return (
-                  <Pressable
+                  <ModeTab
                     key={m.label}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected }}
-                    aria-selected={selected}
-                    accessibilityLabel={m.label}
+                    label={m.label}
+                    selected={exchange === m.on}
+                    color={palette.colors[1]}
                     onPress={() => {
                       feedback.tap();
                       setExchange(m.on);
                     }}
-                    className="flex-1 items-center rounded-full py-[8px]"
-                    style={{ backgroundColor: selected ? "#ffffff" : "transparent" }}
-                  >
-                    <Txt className="text-[13px] font-bold" style={{ color: selected ? palette.colors[1] : "#ffffff" }}>
-                      {m.label}
-                    </Txt>
-                  </Pressable>
+                  />
                 );
               })}
             </View>
@@ -168,8 +189,8 @@ export default function QrScreen() {
           </View>
           <Txt className="text-center text-[12px] leading-[18px]" style={{ color: "rgba(255,255,255,0.9)" }}>
             {meet
-              ? t("会った人に、スマホのカメラで読んでもらう。Noroshi が開き、フォローと会った日を残せます。地を押すと色が変わります")
-              : t("ほかの Nostr アプリのカメラ（QR 読み取り）で読むと、このプロフィールが開きます。地を押すと色が変わります")}
+              ? t("会った人に、スマホのカメラで読んでもらう。Noroshi が開き、フォローと会った日を残せます")
+              : t("ほかの Nostr アプリのカメラ（QR 読み取り）で読むと、このプロフィールが開きます")}
           </Txt>
         </View>
       </View>

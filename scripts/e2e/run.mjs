@@ -608,8 +608,9 @@ async function openFresh({ width = 390, height = 844, terms = true, locale = "ja
 
 /** ログイン画面（またはアカウントを追加）の「新しく作る」で作る。返すのは作った人の公開鍵 */
 async function createAccount(page, name, password) {
-  // 上の「はじめての方：アカウントを作る」から入る（押したら、下にある「新しく作る」まで送られて見える）
-  await page.getByText("はじめての方：アカウントを作る").filter({ visible: true }).first().click();
+  // 初回は上の入口、アカウント追加は方式の「新しく作る」から入る。
+  const start = page.getByText("はじめての方：アカウントを作る").filter({ visible: true }).first();
+  await start.or(page.getByRole("button", { name: "新しく作る", exact: true })).first().click();
   const field = page.getByLabel("名前", { exact: true });
   await until(async () => {
     const box = await field.boundingBox().catch(() => null);
@@ -628,17 +629,18 @@ async function createAccount(page, name, password) {
   // 控えたと答えるまでは始められず、押すとそのわけをボタンのそばに出す
   await page.getByRole("button", { name: "このアカウントで始める" }).click();
   await until(() => visible(page, /にチェックを入れてください/), "控える前に押しても、わけを知らせない");
-  await page.getByRole("checkbox", { name: "nsec を安全な場所に控えました" }).click();
+  await page.getByRole("checkbox", { name: /安全な場所に控えました/ }).click();
   await page.getByRole("button", { name: "このアカウントで始める" }).click();
   return nip19.decode(npub.trim()).data;
 }
 
 /** 投稿画面の道具を押す（スマホの幅では「そのほかの道具」の中にあるものは、それを開いてから） */
 /** 投稿画面の「そのほか」（投稿の設定の一覧）を開く（もう開いていれば何もしない） */
+const composeMoreOpen = async (page) => (await page.getByTestId("compose-more-title").filter({ visible: true }).count().catch(() => 0)) > 0;
 async function openComposeMore(page) {
-  if (await visible(page, "投稿のそのほか")) return;
+  if (await composeMoreOpen(page)) return;
   await page.getByLabel("そのほかの道具").filter({ visible: true }).first().click();
-  await until(() => visible(page, "投稿のそのほか"), "投稿画面の「そのほか」が開かない", 5000);
+  await until(() => composeMoreOpen(page), "投稿画面の「そのほか」が開かない", 5000);
 }
 
 async function composeTool(page, label) {
@@ -675,7 +677,7 @@ test("公開と同じ CSP でも、エラーの画面にならない（アカウ
   for (const route of ["/account-add", "/dm", "/settings", "/"]) {
     await page.goto(`${BASE}${route}`);
     await sleep(2500);
-    if (await visible(page, /noroshi — error/)) throw new Error(`${route} でエラーの画面になった`);
+    if (await visible(page, /画面を表示できませんでした|Couldn.t show this screen/)) throw new Error(`${route} でエラーの画面になった`);
   }
   if (page.errors.length > 0) throw new Error(`CSP で止まった：${page.errors[0]}`);
   return page;
@@ -719,12 +721,12 @@ test("左上の Noroshi を押すと使い方が開き、プロフィールの Q
   await until(() => visible(page, "よくある質問"), "Noroshi を押しても使い方が開かない");
   await until(() => visible(page, "Kemuri（24 時間で消える）"), "使い方に Kemuri の説明がない");
   await page.goto(`${BASE}/qr/${me.pk}`);
-  await until(async () => (await page.getByLabel(/^色を変える（いまは 焚き火）/).count()) > 0, "QR コードの画面が開かない");
+  await until(async () => (await page.getByLabel(/^色：焚き火/).count()) > 0, "QR コードの画面が開かない");
   const stops = () => page.evaluate(() => [...document.querySelectorAll("stop")].map((s) => s.getAttribute("stop-color") ?? s.getAttribute("stopColor")).join(","));
   const before = await stops();
   if (!before.includes("#ff7a2f")) throw new Error(`QR コードが焚き火の色で描かれていない：${before}`);
   await page.getByLabel(/^色：焚き火/).click();
-  await until(async () => (await page.getByLabel(/^色を変える（いまは 夕暮れ）/).count()) > 0, "地を押しても色が変わらない");
+  await until(async () => (await page.getByLabel(/^色：夕暮れ/).count()) > 0, "地を押しても色が変わらない");
   if ((await stops()) === before) throw new Error("色を変えても QR コードの色が変わらない");
   await until(() => visible(page, "e2e-help-me"), "QR コードの下に名前が出ない");
   // 見回り：SHOT=フォルダ で、色ごとの QR を撮る（読めるかは jsQR などで確かめる）
@@ -1957,9 +1959,9 @@ test("プロフィールの編集：写真を選んでアイコンを変え、�
   await page.getByLabel("誕生日の日").fill("14");
   await page.getByRole("switch", { name: "ボットのアカウント" }).click();
   // NIP-05 は形を確かめる
-  await page.getByLabel("NIP-05", { exact: true }).fill("あいう");
+  await page.getByLabel("本人確認のアドレス（NIP-05）", { exact: true }).fill("あいう");
   await until(() => visible(page, "名前@ドメイン の形で入れてください（例：name@example.com）"), "NIP-05 の形の間違いを知らせない");
-  await page.getByLabel("NIP-05", { exact: true }).fill("");
+  await page.getByLabel("本人確認のアドレス（NIP-05）", { exact: true }).fill("");
   // アイコン：押すとメニュー →「写真を選ぶ」
   await page.getByLabel("アイコンを変える").click();
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByText("写真を選ぶ", { exact: true }).click()]);
@@ -2338,6 +2340,7 @@ test("のろしの記録：プロフィールに、曜日ごと・時間帯ご�
   await page.goto(`${BASE}/user/${me.pk}`);
   await until(() => visible(page, "のろしの記録"), "のろしの記録が出ない", 15_000);
   await until(() => visible(page, "20 週で 3 投稿"), "投稿した数が出ない");
+  await page.getByRole("button", { name: "のろしの記録を開く", exact: true }).click();
   await until(() => visible(page, "水曜日"), "よく投稿する曜日が出ない");
   await until(() => visible(page, "21 時台"), "よく投稿する時間が出ない");
   await until(() => visible(page, "2 / 140 日"), "投稿した日の数が出ない");
@@ -4263,7 +4266,7 @@ test("DM の一覧：ピン留めで上に固定・通知を切る・一覧か�
 test("はじめての人：作ったばかりのアカウントのホームに、待たずに人を探す・日本語のタイムラインへの案内が出る", async () => {
   const page = await openFresh();
   await createAccount(page, "はじめての人");
-  await until(() => visible(page, "まだ誰もフォローしていません。人を探してフォローすると、ここに投稿が流れます"), "フォロー 0 人のホームに案内が出ない（読み込み中のまま）", 3000);
+  await until(() => visible(page, "気になる人をフォローすると、ここに投稿が流れます"), "フォロー 0 人のホームに案内が出ない（読み込み中のまま）", 3000);
   await page.getByRole("button", { name: "日本語のタイムラインを見る" }).click();
   await until(async () => !(await visible(page, /まだ誰もフォローしていません/)), "「日本語のタイムラインを見る」で日本語のフィードに切り替わらない");
   return page;
@@ -4353,7 +4356,7 @@ test("投稿画面：道具は名前つき（写真・メンション・落書�
     if ((await page.getByRole("button", { name, exact: true }).filter({ visible: true }).count()) !== 1) throw new Error(`「そのほか」に「${name}」がない`);
   // 閲覧注意を選ぶと、一覧が閉じて札が出る。「そのほか」に数が付く
   await page.getByRole("button", { name: "閲覧注意を付ける", exact: true }).filter({ visible: true }).first().click();
-  await until(async () => !(await visible(page, "投稿のそのほか")), "選んでも「そのほか」が閉じない");
+  await until(async () => !(await composeMoreOpen(page)), "選んでも「そのほか」が閉じない");
   await until(async () => (await page.getByRole("button", { name: "閲覧注意を付ける", exact: true }).filter({ visible: true }).count()) === 1, "選んだ閲覧注意が札で出ない");
   return page;
 });
@@ -4659,7 +4662,8 @@ test("タイムカプセル：封をした DM は、選んだ日に相手へ届�
   await page.goto(`${BASE}/dm/${peer.pk}`);
   await sleep(1000);
   await page.getByLabel("メッセージ", { exact: true }).fill("一か月後のあなたへ");
-  await page.getByLabel("あとで送る（予約・タイムカプセル）").click();
+  await page.getByLabel("そのほかの道具").click();
+  await page.getByText("あとで送る（予約・タイムカプセル）", { exact: true }).filter({ visible: true }).first().click();
   await page.getByText("タイムカプセル", { exact: true }).filter({ visible: true }).click();
   await page.getByText("この日に届ける").click();
   await until(() => visible(page, /予約 1 件/), "会話の下に予約が出ない");
@@ -5119,10 +5123,16 @@ test("けむりを上げる：選んだ人だけに封をして届け、地の�
   const pub = (await query({ kinds: [20], authors: [me.pk] })).find((e) => e.content === "これおすすめ");
   if (!pub.tags.some((t) => t[0] === "q" && t[1] === shared.id)) throw new Error(`紹介する投稿（q タグ）が付いていない：${JSON.stringify(pub.tags)}`);
   if (Number(pub.tags.find((t) => t[0] === "expiration")[1]) - pub.created_at !== 6 * 3600) throw new Error("6 時間で消えるようになっていない");
-  // 記録に両方が残り、開くと見せた人の数が出る
+  // 記録に両方が残り、開くと見せた人の数が出る。アプリが記録に書き終えてから移る（読み込み直すと、書く前の処理が消える）
+  await page.waitForFunction(
+    ({ owner, id }) => (JSON.parse(localStorage.getItem(`noroshi.stories.archive.${owner}`) ?? "[]")).some((s) => s.id === id),
+    { owner: me.pk, id: pub.id },
+    { timeout: 15_000 },
+  );
   await page.goto(`${BASE}/story-archive`);
   await until(async () => (await page.getByLabel(/の Kemuri：選んだ二人へ（いま出ている）/).count()) > 0, "記録に選んだ人だけの Kemuri がない", 15_000);
-  if ((await page.getByLabel(/の Kemuri：これおすすめ（いま出ている）/).count()) === 0) throw new Error("記録に紹介の Kemuri がない");
+  // 公開の Kemuri は、リレーが受け取ったあとに記録へ入るので、少し待つ
+  await until(async () => (await page.getByLabel(/の Kemuri：これおすすめ（いま出ている）/).count()) > 0, "記録に紹介の Kemuri がない", 10_000);
   await page.getByLabel(/の Kemuri：選んだ二人へ/).first().click();
   await until(() => visible(page, "選んだ人だけ（2 人）"), "記録の Kemuri に見せた人が出ない");
   await until(async () => (await page.getByRole("button", { name: /見せた人 2/ }).count()) > 0, "見せた人の数が出ない");
@@ -5716,7 +5726,7 @@ test("広場：ホームの「日本語」のとなりのタブ。フォロー�
   // a を押すと札（リアクションと「話す」）。「話す」で、自分が a のそばまで歩いていき、着いたら会話が開く
   await page.getByLabel("e2e-plaza-a（押すとリアクション・話しかける）").click();
   await page.getByRole("button", { name: "e2e-plaza-aと話す", exact: true }).click();
-  await until(() => visible(page, "近づいて話しかけています"), "近づいても会話が開かない", 10_000);
+  await until(() => visible(page, "公開の返信になります（ほかの人にも見えます）"), "近づいても会話が開かない", 10_000);
   await sleep(400);
   const center = async (label) => {
     const box = await page.getByLabel(label).boundingBox();
@@ -5813,7 +5823,7 @@ test("広場：だれもフォローしていなくても開け、案内が出�
   const page2 = await open(me, { prefs: { lastFeed: "plaza" } });
   await page2.getByLabel("e2e-plaza-friend（押すとリアクション・話しかける）").click();
   await page2.getByRole("button", { name: "e2e-plaza-friendと話す", exact: true }).click();
-  await until(() => visible(page2, "近づいて話しかけています"), "会話が開かない", 10_000);
+  await until(() => visible(page2, "公開の返信になります（ほかの人にも見えます）"), "会話が開かない", 10_000);
   // 会話のパネルの ＋ を長押しすると、すぐ ❤️（いつもの投稿の操作と同じ）
   await page2.getByLabel(/^リアクション \d+件。押すと絵文字/).filter({ visible: true }).first().click({ delay: 800 });
   await until(async () => (await query({ kinds: [7], authors: [me.pk] })).length > 0, "リアクションがリレーに届かない");
@@ -6506,6 +6516,7 @@ test("ラジオたいそうのカード：日本時間の朝（5〜10 時）に�
   await page.goto(`${BASE}/user/${early.pk}`);
   if (expected > 0) {
     await page.getByLabel(new RegExp(`ラジオたいそうのカード：ハンコ ${expected} こ`)).waitFor({ timeout: 15_000 });
+    await page.getByTestId("radio-taiso").getByRole("button", { name: /を開く$/ }).click();
     if ((await page.getByLabel(/日：ハンコ$/).count()) !== expected) throw new Error("ハンコの数がカードの日の数と合わない");
   }
   await page.goto(`${BASE}/user/${late.pk}`);
@@ -6533,15 +6544,20 @@ test("ラジオたいそう皆勤賞：自分のカードに「あと何日」�
 
   const page = await open(me);
   await goInApp(page, `/user/${me.pk}`);
+  await page.getByTestId("radio-taiso").getByRole("button", { name: /を開く$/ }).click();
   await until(() => visible(page, /皆勤賞のバッジ/), "自分のカードに皆勤賞の案内が出ない", 15_000);
   await until(() => visible(page, "参加するには、Noroshi の公式アカウントをフォローします"), "公式をフォローしていないのに参加の案内が出ない");
   await goInApp(page, `/user/${friend.pk}`);
+  await page.getByTestId("radio-taiso").getByRole("button", { name: /を開く$/ }).click();
   await until(() => visible(page, "ラジオたいそう皆勤賞"), "公式が贈った人に皆勤賞の印が出ない", 15_000);
   await until(() => visible(page, /にもらいました/), "もらった日が出ない");
   await goInApp(page, `/user/${other.pk}`);
   // 日本時間の月はじめ（1 日の 5:30 より前）は、昨日の朝の投稿が今月のカードに入らず、カードが出ない
   const jstMonth = (sec) => new Date(sec * 1000 + 9 * 3600_000).getUTCMonth();
-  if (jstMonth(morning) === jstMonth(now())) await until(() => visible(page, /皆勤賞のバッジ/), "ほかの人のカードが出ない", 15_000);
+  if (jstMonth(morning) === jstMonth(now())) {
+    await page.getByTestId("radio-taiso").getByRole("button", { name: /を開く$/ }).click();
+    await until(() => visible(page, /皆勤賞のバッジ/), "ほかの人のカードが出ない", 15_000);
+  }
   else await until(() => visible(page, other.name), "ほかの人のプロフィールが開かない", 15_000);
   await sleep(1500);
   if (await visible(page, /にもらいました/)) throw new Error("公式でない人の偽の贈りもので皆勤賞の印を出した");
@@ -6549,6 +6565,7 @@ test("ラジオたいそう皆勤賞：自分のカードに「あと何日」�
   // 公式アカウント：皆勤賞の人の一覧と Zap
   const official = await open(TAISO_OFFICIAL);
   await goInApp(official, `/user/${TAISO_OFFICIAL.pk}`);
+  await official.getByTestId("radio-taiso").getByRole("button", { name: /を開く$/ }).click();
   await until(() => visible(official, "皆勤賞の人（おめでとう Zap）"), "公式アカウントのカードに皆勤賞の人への入り口がない", 15_000);
   await goInApp(official, "/taiso-awards");
   await until(async () => (await official.getByLabel("おめでとうの Zap を送る").count()) === 1, "皆勤賞の人が 1 人並ばない", 15_000);
@@ -7738,7 +7755,7 @@ test("Amethyst・動画と写真：写真を添付して「写真として出す
   // 添付がないあいだは選べない
   await sleep(500);
   await page.getByLabel("そのほかの道具").filter({ visible: true }).first().click();
-  await until(() => visible(page, "投稿のそのほか"), "「そのほか」が開かない");
+  await until(() => composeMoreOpen(page), "「そのほか」が開かない");
   if ((await page.getByRole("button", { name: "写真として出す", exact: true }).count()) > 0) throw new Error("添付がないのに「写真として出す」が出ている");
   await page.locator("textarea").first().fill("丘の上の写真 #のろし");
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("画像・動画を添付").click()]);
@@ -8151,7 +8168,8 @@ test("手書き DM：描いたメモは送る前の欄に置き、送信で暗�
   await page.goto(`${BASE}/dm/${peer.pk}`);
   await sleep(1000);
   const before = blobs.size;
-  await page.getByLabel("手書きメモを送る（暗号化）").click();
+  await page.getByLabel("そのほかの道具").click();
+  await page.getByText("手書きメモを送る（暗号化）", { exact: true }).filter({ visible: true }).first().click();
   let box = await doodlePaper(page);
   await until(() => visible(page, "手書きメモ"), "手書きメモの見出しが出ない");
   await page.getByLabel("筆の色：朱").click();
@@ -8160,7 +8178,8 @@ test("手書き DM：描いたメモは送る前の欄に置き、送信で暗�
   // 誤って閉じても、この会話の描きかけは残る
   await page.getByLabel("落書きを閉じる").click();
   await until(async () => (await page.getByLabel(/^落書きの紙/).filter({ visible: true }).count()) === 0, "手書きメモが閉じない");
-  await page.getByLabel("手書きメモを送る（暗号化）").click();
+  await page.getByLabel("そのほかの道具").click();
+  await page.getByText("手書きメモを送る（暗号化）", { exact: true }).filter({ visible: true }).first().click();
   box = await doodlePaper(page);
   await until(() => visible(page, "描きかけを戻しました"), "手書きメモの描きかけが戻らない");
   await doodleStroke(page, box, [0.15, 0.7], [0.85, 0.65]);
@@ -8199,7 +8218,8 @@ test("手書き DM：描いたメモは送る前の欄に置き、送信で暗�
   // 送った側の画面に、絵で出る
   await until(async () => (await page.getByLabel(/暗号化された写真/).filter({ visible: true }).count()) > 0, "送ったメモが吹き出しに出ない", 10_000);
   // 送ったあとは、描きかけを残さない
-  await page.getByLabel("手書きメモを送る（暗号化）").click();
+  await page.getByLabel("そのほかの道具").click();
+  await page.getByText("手書きメモを送る（暗号化）", { exact: true }).filter({ visible: true }).first().click();
   await doodlePaper(page);
   if (await visible(page, "描きかけを戻しました")) throw new Error("送ったメモが、描きかけとして残っている");
   await page.context().close();
@@ -10174,7 +10194,7 @@ test("設定：メニューのマス目から開け、一覧はまとまりご�
     if ((await page.getByTestId(`settings-group-${id}`).count()) === 0) throw new Error(`設定の一覧に、まとまり「${id}」のカードがない`);
   for (const title of ["見た目と操作", "通知", "安全とプライバシー", "リレーとサーバー"]) if (!(await visible(page, title))) throw new Error(`まとまりの見出し「${title}」がない`);
   await until(async () => (await page.getByRole("button", { name: /^アカウント：e2e-settings-ui-me/ }).filter({ visible: true }).count()) > 0, "いちばん上にいまのアカウントのカードがない");
-  for (const label of ["見た目", "通知", "ミュート", "リレー"])
+  for (const label of ["見た目", "通知の出し方", "ミュート", "リレー"])
     if ((await page.getByRole("button", { name: `${label}（よく使う設定）`, exact: true }).filter({ visible: true }).count()) === 0) throw new Error(`よく使う設定に「${label}」がない`);
   // 行の右にいまの値（見た目はテーマ、プライバシーロックはオフ）。一覧には説明を並べない
   const lookRow = page.getByRole("button", { name: "見た目の設定", exact: true });
@@ -10211,7 +10231,7 @@ test("設定：メニューのマス目から開け、一覧はまとまりご�
 
   // よく使う設定の「通知」から、通知の出し方へ
   await goInApp(page, "/settings");
-  await page.getByRole("button", { name: "通知（よく使う設定）", exact: true }).filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: "通知の出し方（よく使う設定）", exact: true }).filter({ visible: true }).first().click();
   await until(async () => (await page.getByRole("switch", { name: "おやすみ時間" }).filter({ visible: true }).count()) > 0, "よく使う設定の「通知」で、通知の出し方が開かない");
 
   // パソコンの左のメニュー：上の並びに設定があるので、「もっと見る」に重ねて出さない
@@ -11273,7 +11293,9 @@ test("ホームのフィード：英語の画面では、はじめのタブが F
   // 足す画面も同じ並び（English を外せる・言葉のタブはその言葉の名前で並ぶ）
   await page.getByLabel("Add or reorder feeds").click();
   await until(async () => (await page.getByLabel("Remove English from Home").count()) > 0, "足す画面に English が並ばない");
-  if ((await page.getByLabel("Add 中文 to Home").count()) === 0) throw new Error("足す画面に「中文」がない");
+  // ほかの言葉のフィードは、はじめはたたんである
+  await page.getByRole("button", { name: /^Other language feeds/ }).click();
+  await until(async () => (await page.getByLabel("Add 中文 to Home").count()) > 0, "足す画面に「中文」がない");
   return page;
 });
 
@@ -11917,10 +11939,10 @@ test("メニュー：まとまりごとの一覧カード（名前とひとこ�
   const page = await open(me);
   await goInApp(page, "/me");
   await until(async () => (await page.getByRole("button", { name: "ブックマーク", exact: true }).filter({ visible: true }).count()) > 0, "メニューの一覧が出ない", 15_000);
-  for (const label of ["設定", "コミュニティ", "グループ", "チャンネル", "バッジ", "使い方", "安全（スパム対策）", "ホームの並び", "アカウントの切り替え"])
+  for (const label of ["設定", "コミュニティ", "グループ", "チャンネル", "バッジ", "使い方", "安全（スパム対策）", "ホームのフィード", "アカウントの切り替え"])
     if ((await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) === 0) throw new Error(`メニューに「${label}」がない`);
   for (const label of ["おみくじ", "御朱印帳", "大喜利"]) if ((await page.getByRole("button", { name: label, exact: true }).count()) > 0) throw new Error(`外した「${label}」がメニューに残っている`);
-  for (const text of ["みんなで話すチャットの部屋", "テーマごとの掲示板", "だれでも読めて書ける、公開のおしゃべり"]) if (!(await visible(page, text))) throw new Error(`メニューの一覧に「${text}」の説明がない`);
+  for (const text of ["参加して話す、リレーごとのチャットの部屋", "テーマごとの掲示板（投稿と返信）", "だれでもすぐ書ける、公開のチャット"]) if (!(await visible(page, text))) throw new Error(`メニューの一覧に「${text}」の説明がない`);
   // さがす：打った言葉に合うものだけ
   await page.getByLabel("機能をさがす").fill("チャット");
   await until(async () => (await page.getByRole("button", { name: "グループ", exact: true }).filter({ visible: true }).count()) > 0, "さがしても、合う機能が残らない");
@@ -13314,6 +13336,8 @@ test("グループチャット（Marmot）：注意書きが出て、写真を�
 
     // 写真：選ぶと送る前の欄に置き、ひとことと一緒に送る。管理者なので、写真を使えるようにしてから送る
     const file = path.join(ROOT, "assets/icon/icon-192.png");
+    // 置き場（blobs）はほかの確認と共有で、同じ画像を平文で置く確認がある。この確認のあいだに増えたものだけを見る
+    const blobsBefore = new Set(blobs.keys());
     const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("写真・動画を添える").click()]);
     await chooser.setFiles(file);
     await until(async () => (await page.getByTestId("marmot-staged").filter({ visible: true }).count()) === 1, "選んだ写真が、送る前の欄に置かれない");
@@ -13325,7 +13349,8 @@ test("グループチャット（Marmot）：注意書きが出て、写真を�
     const got = await peer.media(id, photo);
     const original = new Uint8Array(fs.readFileSync(file));
     if (bytesToHex(sha256(got.data)) !== bytesToHex(sha256(original))) throw new Error("相手が復号した写真が、送った写真と違う");
-    if (blobs.has(bytesToHex(sha256(original)))) throw new Error("Blossom に、暗号化していない写真が置かれた");
+    const plainHash = bytesToHex(sha256(original));
+    if (blobs.has(plainHash) && !blobsBefore.has(plainHash)) throw new Error("Blossom に、暗号化していない写真が置かれた");
     await until(async () => (await page.getByLabel(/暗号化された写真/).filter({ visible: true }).count()) > 0, "送った写真が、アプリの吹き出しに出ない", 20_000);
     await shot("1-photo");
 
@@ -15767,8 +15792,8 @@ test("反応・燃える投稿（初期オン）：反応の数でくすぶり�
   await until(() => visible(page, "大炎上の投稿"), "投稿が出ない", 20_000);
   const level = (n) => page.getByTestId(`burn-level-${n}`).filter({ visible: true });
   await until(async () => (await level(1).count()) === 1 && (await level(2).count()) === 1 && (await level(3).count()) === 1, "3 つの段階（くすぶり中・のろし中・大炎上）が出ない", 20_000);
-  if (!(await visible(page, /^大炎上 · 3\d 件の反応$/))) throw new Error("大炎上の札の文が違う");
-  if (!(await visible(page, /^くすぶり中 · [5-9] 件の反応$/))) throw new Error("くすぶり中の札の文が違う");
+  if ((await level(3).innerText()) !== "大炎上") throw new Error("大炎上の札の文が違う");
+  if ((await level(1).innerText()) !== "くすぶり中") throw new Error("くすぶり中の札の文が違う");
   // 一覧の行の札に、ずっと動くもの（CSS のアニメーション）を置かない
   const anim = await page.evaluate(() => [...document.querySelectorAll('[data-testid^="burn-level-"]')].some((el) => getComputedStyle(el).animationName !== "none"));
   if (anim) throw new Error("炎の段階の札が動き続けている");
@@ -16838,7 +16863,7 @@ test("音声ルーム：部屋を作るとホストになり、手を挙げた�
   const page = await open(me, { width: 375, height: 760 });
   await noWebCodecs(page);
   await page.goto(`${BASE}/audio-rooms`);
-  await page.getByText("部屋を作る", { exact: true }).first().click();
+  await page.getByRole("button", { name: "部屋を作る" }).first().click();
   await until(() => page.url().includes("/audio-room-new"), "部屋を作る画面が開かない");
   await page.getByLabel("部屋の名前").fill("夜のノード雑談");
   await page.getByLabel("部屋の説明").fill("のんびり");
@@ -16889,7 +16914,7 @@ test("音声ルーム：英語の画面・いつもの着せ替え（もちも�
   await noWebCodecs(page);
   await page.goto(`${BASE}/audio-rooms`);
   await until(() => visible(page, "Audio rooms"), "英語の画面で、音声ルームの見出しが英語でない", 15_000);
-  await until(() => visible(page, "Create a room"), "英語の画面で「部屋を作る」が英語でない");
+  await until(async () => (await page.getByRole("button", { name: "Create a room" }).count()) > 0, "英語の画面で「部屋を作る」が英語でない");
   await until(() => visible(page, "Morning sats talk"), "もちもちの着せ替えで、部屋が一覧に出ない", 15_000);
   await shotIf(page, "audio-rooms-classic-en");
   await page.getByLabel(/^Audio room: Morning sats talk/).filter({ visible: true }).first().click();

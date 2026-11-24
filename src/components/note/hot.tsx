@@ -3,7 +3,7 @@ import type { NDKEvent } from "@nostr-dev-kit/ndk";
 
 import { usePlay } from "@/lib/play/flags";
 import { burnLevel, legacyHot, type BurnLevel } from "@/lib/play/reactMath";
-import { useNoteStats, useStatsStore } from "@/nostr/stats";
+import { useStatsStore } from "@/nostr/stats";
 
 /** いまの時刻（秒）。描き直しを呼ばない（useNow は 1 分ごとに描き直す） */
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -37,10 +37,4 @@ export function useHeat(event: NDKEvent): BurnLevel {
     const n = s.likes + s.reposts + s.replies;
     return staged ? burnLevel(n, age) : legacyHot(n, age);
   });
-}
-
-/** 「のろし中 · N 件の反応」の数（ここだけが反応のたびに描き直される） */
-export function HotCount({ id }: { id: string }) {
-  const s = useNoteStats(id);
-  return <>{s.likes + s.reposts + s.replies}</>;
 }

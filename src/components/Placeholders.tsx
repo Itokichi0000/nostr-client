@@ -127,6 +127,7 @@ export function EmptyState({
   children,
   scene,
 }: {
+  /** 見出し。改行を入れると、2 行目からは補足（body）として小さく出す（題しか渡せない呼び出しでも、長い 1 文の太字にしないため） */
   title: string;
   body?: string;
   action?: { label: string; icon?: IconName; onPress: () => void };
@@ -136,21 +137,24 @@ export function EmptyState({
 }) {
   const mascot = useMascotOn();
   const say = useSay();
+  const [head, ...rest] = title.split("\n");
+  const sub = body ?? (rest.length > 0 ? rest.join("\n") : undefined);
   return (
     <Enter playKey="empty">
     <View className="items-center gap-[8px] px-[24px] py-[32px]">
       {mascot ? <MascotEmpty scene={scene ?? sceneOfTitle(title)} /> : <QuietHills />}
       <Txt round className="text-center text-[16px]">
-        {say(title)}
+        {say(head)}
       </Txt>
-      {body ? (
+      {sub ? (
         <Txt tone="sub" className="text-center text-[13px] leading-[20px]">
-          {say(body)}
+          {say(sub)}
         </Txt>
       ) : null}
       {action ? (
-        <View className="pt-[6px]">
-          <Button label={action.label} icon={action.icon} variant="accent" onPress={action.onPress} />
+        <View className="pt-[6px]" style={{ alignSelf: "center" }}>
+          {/* 縦に並ぶ中の Button には alignSelf を渡す（iPhone で縦に伸びた。CLAUDE.md 10-103 章） */}
+          <Button label={action.label} icon={action.icon} variant="accent" onPress={action.onPress} style={{ alignSelf: "center" }} />
         </View>
       ) : null}
       {children}

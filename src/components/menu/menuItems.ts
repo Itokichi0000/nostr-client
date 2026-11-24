@@ -38,7 +38,7 @@ const tr = (ja: string) => ja;
 // ほかの場所から開けるものは並べない（重ねて出さない）：
 //   さがす・ハイライト … ホームの上（パソコンは左のメニュー）／下書き・予約送信 … 投稿画面／スタンプ … 絵文字の一覧／
 //   けむり・親しい友達 … ホームのけむりの列／いいね … プロフィールの「いいね」タブ／
-//   使い方 … 左上の Noroshi と、メニューのいちばん下の札／安全（スパム対策）・ホームの並び・アカウントの切り替え … いちばん下の札（設定・マイページからも）
+//   使い方 … 左上の Noroshi と、メニューのいちばん下の札／安全（スパム対策）・ホームのフィード・アカウントの切り替え … いちばん下の札（設定・マイページからも）
 // 設定は、マス目のいちばん初め（2026-11-02 にメニューへ戻した。マイページの右上からも開ける）
 export const MENU_SECTIONS: MenuSection[] = [
   {
@@ -47,7 +47,7 @@ export const MENU_SECTIONS: MenuSection[] = [
     items: [
       // 2026-11-02 本人の依頼「設定の項目はメニューに入れるべき」。マイページの右上の歯車からも開ける。
       // パソコンの左のメニューは上の並びに「設定」があるので、「もっと見る」には重ねて出さない（WideFrame が除く）
-      { path: "/settings", label: tr("設定"), tag: tr("見た目・通知など"), icon: "gear", desc: tr("見た目・通知・アカウント・リレーなどを変える"), color: "#64748b" },
+      { path: "/settings", label: tr("設定"), tag: tr("見た目・通知など"), icon: "gear", desc: tr("見た目・通知・アカウント・リレーなど"), color: "#64748b" },
       { path: "/saved", label: tr("ブックマーク"), tag: tr("取っておいた"), icon: "bookmark", desc: tr("あとで読むために取っておいた投稿"), color: "#ff9f0a", sign: true },
       { path: "/footprints", label: tr("足あと"), tag: tr("見に来た人"), icon: "footprints", desc: tr("プロフィールを見に来た人"), color: "#ff6b8a", sign: true, badge: "footprints" },
       // Amethyst・リスト：人のリスト（NIP-51 kind 30000）
@@ -60,12 +60,12 @@ export const MENU_SECTIONS: MenuSection[] = [
     title: tr("みんなで話す"),
     color: "#17b26a",
     items: [
-      { path: "/communities", label: tr("コミュニティ"), shortEn: "Community", tag: tr("テーマの掲示板"), icon: "users", desc: tr("テーマごとの掲示板"), color: "#17b26a" },
-      { path: "/groups", label: tr("グループ"), tag: tr("チャットの部屋"), icon: "hash", desc: tr("みんなで話すチャットの部屋"), color: "#0f9d8a" },
+      { path: "/communities", label: tr("コミュニティ"), shortEn: "Community", tag: tr("テーマの掲示板"), icon: "list", desc: tr("テーマごとの掲示板（投稿と返信）"), color: "#17b26a" },
+      { path: "/groups", label: tr("グループ"), tag: tr("チャットの部屋"), icon: "hash", desc: tr("参加して話す、リレーごとのチャットの部屋"), color: "#0f9d8a" },
       // Marmot（MLS を Nostr の上で使う、端から端まで暗号化したグループチャット。White Noise などと話せる）
-      { path: "/marmot", label: tr("グループチャット"), tag: tr("暗号化"), icon: "shield", desc: tr("暗号化したグループ（Marmot 対応アプリの人と）"), color: "#6d5bd0" },
+      { path: "/marmot", label: tr("グループチャット"), tag: tr("暗号化"), icon: "shield", desc: tr("招待した人と暗号化して話す（Marmot 対応）"), color: "#6d5bd0" },
       // 公開のチャンネル（NIP-28。Amethyst・絵文字とフィード）
-      { path: "/channels", label: tr("チャンネル"), tag: tr("公開のおしゃべり"), icon: "megaphone", desc: tr("だれでも読めて書ける、公開のおしゃべり"), color: "#3a7bd5" },
+      { path: "/channels", label: tr("チャンネル"), tag: tr("公開のおしゃべり"), icon: "megaphone", desc: tr("だれでもすぐ書ける、公開のチャット"), color: "#3a7bd5" },
       { path: "/events", label: tr("イベント"), tag: tr("集まりの予定"), icon: "calendar", desc: tr("集まり・勉強会などの予定"), color: "#f2545b" },
       // 音声ルーム（声で話す部屋。Nostr Nests と同じ形の kind 30312）
       { path: "/audio-rooms", label: tr("音声ルーム"), shortEn: "Audio", tag: tr("声で話す部屋"), icon: "mic", desc: tr("声で話す部屋（Nostr Nests の部屋も並ぶ）"), color: "#d6409f" },

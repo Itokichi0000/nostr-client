@@ -48,6 +48,7 @@ export function BadgeTile({
   size = 58,
   width = 66,
   showIssuer,
+  nameLines,
   extra,
   label,
 }: {
@@ -56,6 +57,8 @@ export function BadgeTile({
   width?: number;
   /** 名前の下に作った人の名前 */
   showIssuer?: boolean;
+  /** 名前の行数の上限（渡さなければ、作った人を出すとき 2 行・ほかは 1 行） */
+  nameLines?: number;
   /** 名前の下に足すもの（もらった人の数など） */
   extra?: ReactNode;
   label?: string;
@@ -71,7 +74,7 @@ export function BadgeTile({
     >
       <BadgeArt badge={badge} size={size} />
       <View className="items-center gap-[1px]" style={{ width }}>
-        <Txt className="text-center text-[11px] font-bold" numberOfLines={showIssuer ? 2 : 1} style={{ width }}>
+        <Txt className={`text-center text-[11px] font-bold ${nameLines && nameLines > 1 ? "leading-[14px]" : ""}`} numberOfLines={nameLines ?? (showIssuer ? 2 : 1)} style={{ width }}>
           {badge.name}
         </Txt>
         {showIssuer ? <IssuerName pubkey={badge.issuer} className="text-center text-[10.5px]" /> : null}

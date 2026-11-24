@@ -3,6 +3,8 @@ import type { Dict } from "../index";
 import { plural } from "../plural";
 
 const profile: Dict = {
+  "{title}を開く": "Expand {title}",
+  "{title}を閉じる": "Collapse {title}",
   // バッジ（app/badges.tsx・app/badge/[naddr].tsx・components/badges）
   "npub の人に贈る": "Give to these npubs",
   "npub の形で入れてください": "Enter an npub",
@@ -255,7 +257,14 @@ const profile: Dict = {
   "改行・リンク・#タグ・絵文字がそのまま出ます（「見え方」で確かめられます）": "Line breaks, links, #tags and emoji show as-is (check in Preview)",
   "Web サイト": "Website",
   "https:// は付けなくてもかまいません": "No need to type https://",
-  "確認と支払い": "Verification & payments",
+  "本人確認と Zap の受け取り": "Verification & Zaps",
+  "本人確認のアドレス（NIP-05）": "Verified address (NIP-05)",
+  "例：のろし": "e.g. Noroshi",
+  "例：noroshi": "e.g. noroshi",
+  "空のときは、ユーザー名が表示されます": "If empty, your username is shown",
+  "保存中…": "Saving…",
+  "写真を置き終わるまでお待ちください": "Wait for the photo to finish uploading",
+  "{label}をもう一度確かめる": "Check {label} again",
   "ライトニングアドレス": "Lightning address",
   "誕生日": "Birthday",
   "誕生日を消す": "Clear birthday",
@@ -332,7 +341,8 @@ const profile: Dict = {
   "フォロワーを見る": "See followers",
   "足あと（新しく {n} 人）を見る": "See footprints ({n} new)",
   "足あとを見る": "See footprints",
-  "Lightning アドレス {address}": "Lightning address {address}",
+  "Lightning アドレス {address} をコピー": "Copy Lightning address {address}",
+  "Lightning アドレスをコピーしました": "Lightning address copied",
   "誕生日 {date}": "Birthday {date}",
   "名刺を交換した日 {date}": "Met on {date}",
   "npub をコピー": "Copy npub",
@@ -345,7 +355,6 @@ const profile: Dict = {
   // 親しい友達（app/close-friends.tsx）
   "親しい友達から外す": "Remove from close friends",
   "親しい友達に入れる": "Add to close friends",
-  "親しい友達だけの Kemuri を見せる人（{n} / {max} 人）。一覧は自分あてに暗号化して保存するので、ほかの人にはわかりません": "People who see your close-friends Kemuri ({n} / {max}). The list is saved encrypted to yourself, so no one else can see it",
   // 下書き（app/drafts.tsx）
   "ほかの端末の下書きを {n} 件足しました": (v) => `Added ${plural(v.n, "draft", "drafts")} from other devices`,
   "ほかの端末の下書きを読んでいます…": "Loading drafts from other devices…",
@@ -358,7 +367,10 @@ const profile: Dict = {
   "フォロワー {n}": "Followers {n}",
   // 足あと（app/footprints.tsx）
   "この 90 日で {n} 人": (v) => `${plural(v.n, "person", "people")} in the last 90 days`,
-  "だれかがあなたのプロフィールを見ると、ここに並びます": "When someone views your profile, they'll show up here",
+  "足あとを残す設定にしている Noroshi の人があなたのプロフィールを見ると、ここに並びます": "When a Noroshi user who has footprints turned on views your profile, they'll show up here",
+  "いまのログインのしかたでは足あとを残せません（秘密鍵を端末に保存したログインのときだけ）": "You can't leave footprints with this login method (only when your secret key is saved on this device)",
+  "足あとを残しません": "Footprints off",
+  "足あとを残します": "Footprints on",
   "まだ足あとはありません": "No footprints yet",
   "Noroshi を使っている人があなたのプロフィールを見ると、ここに残ります。届くのはあなたにだけで（DM と同じ暗号化）、ほかの人にはわかりません": "When a Noroshi user views your profile, it's recorded here. Only you receive it (encrypted like DMs); no one else can see it",
   "自分も足あとを残す": "Leave my footprints too",
@@ -385,16 +397,25 @@ const profile: Dict = {
   "色：{color}（押すと変わる）": "Color: {color} (tap to change)",
   "名刺を交換": "Swap cards",
   "ふつうの QR": "Plain QR",
-  "会った人に、スマホのカメラで読んでもらう。Noroshi が開き、フォローと会った日を残せます。地を押すと色が変わります": "Have people you meet scan this with their phone camera. Noroshi opens so they can follow you and save the date. Tap the background to change color",
-  "ほかの Nostr アプリのカメラ（QR 読み取り）で読むと、このプロフィールが開きます。地を押すと色が変わります": "Scan with another Nostr app's QR reader to open this profile. Tap the background to change color",
-  "色を変える（いまは {color}）": "Change color (now {color})",
+  "会った人に、スマホのカメラで読んでもらう。Noroshi が開き、フォローと会った日を残せます": "Have people you meet scan this with their phone camera. Noroshi opens so they can follow you and save the date",
+  "ほかの Nostr アプリのカメラ（QR 読み取り）で読むと、このプロフィールが開きます": "Scan with another Nostr app's QR reader to open this profile",
   // 予約送信（app/scheduled.tsx）
   "（封をしています。届くまで相手には見えません）\n": "(Sealed. They can't see it until it's delivered)\n",
   "予約送信": "Scheduled",
   "予約は署名を済ませてこの Mac に置いてあります。Noroshi を閉じても裏で動き続け、時刻が来たら送ります（終了すると、次に開いたときに送ります）": "Scheduled items are already signed and stored on this Mac. Noroshi keeps running in the background when closed and sends them on time (if you quit, they're sent the next time you open it)",
   "予約は署名を済ませてこの端末に置いてあります。時刻が来たとき Noroshi を開いていれば送ります。閉じていたら、次に開いたときに送ります": "Scheduled items are already signed and stored on this device. They're sent on time if Noroshi is open, otherwise the next time you open it",
   "予約はありません": "Nothing scheduled",
-  "投稿画面の時計のボタンや、DM の時計のボタンから予約できます": "Schedule from the clock button in the compose screen or in DMs",
+  "投稿画面の「そのほか」→「予約して送る」や、DM の時計のボタンから予約できます": "Schedule from More → Schedule in the compose screen, or from the clock button in DMs",
+  "投稿を書く": "Write a post",
+  "予約の時刻を過ぎていたので外しました": "The scheduled time had passed, so it was removed",
+  "（写真だけ）": "(Photos only)",
+  "、写真 {n} 枚": (v) => `, ${plural(v.n, "photo", "photos")}`,
+  "写真 {n} 枚": (v) => plural(v.n, "photo", "photos"),
+  "{label}を見る": "View {label}",
+  "予約を見る": "View scheduled",
+  "下書きを見る": "View drafts",
+  "この画面を離れます（下書きは残ります）": "Leaves this screen (your draft is kept)",
+  "かざる・あそぶ": "Decorate & play",
   "宛先：{name}": "To: {name}",
   "連投 {n} つ": (v) => `Thread of ${v.n}`,
   "いま送る": "Send now",
@@ -627,6 +648,11 @@ const profile: Dict = {
   "読み取りました": "Read",
   "Noroshi の名刺のカードではありませんでした": "That isn't a Noroshi card",
   "読み取れませんでした。もう一度かざしてください": "Couldn't read it. Tap again.",
+  // ── UI・UX の直し（親しい友達）
+  "親しい友達だけの Kemuri を見せる人を選びます": "Choose who sees your close-friends Kemuri",
+  "{n} / {max} 人": "{n} / {max}",
+  "一覧は自分あてに暗号化して保存するので、ほかの人にはわかりません": "The list is saved encrypted to yourself, so no one else can see it",
+  "フォローしている人の名前で探せます": "Search by the names of people you follow",
 };
 
 void plural;

@@ -58,16 +58,16 @@ export function ProfileBadges({ pubkey }: { pubkey: string }) {
         accessibilityLabel={t("バッジ {n} 個", { n: list.length })}
       >
         {list.slice(0, PREVIEW).map((b) => (
-          <BadgeTile key={b.coord} badge={b} />
+          <BadgeTile key={b.coord} badge={b} width={76} nameLines={2} />
         ))}
         {list.length > PREVIEW ? (
-          <Pressable accessibilityRole="link" accessibilityLabel={t("ほかのバッジ {n} 個を見る", { n: list.length - PREVIEW })} onPress={seeAll} className="items-center gap-[5px]" style={{ width: 66 }}>
+          <Pressable accessibilityRole="link" accessibilityLabel={t("ほかのバッジ {n} 個を見る", { n: list.length - PREVIEW })} onPress={seeAll} className="items-center gap-[5px]" style={{ width: 76 }}>
             <View className="h-[58px] w-[58px] items-center justify-center rounded-[17px] bg-chip">
               <Txt tone="sub" className="text-[13px] font-bold">
                 +{list.length - PREVIEW}
               </Txt>
             </View>
-            <Txt tone="sub" className="text-center text-[11px]" numberOfLines={1} style={{ width: 66 }}>
+            <Txt tone="sub" className="text-center text-[11px]" numberOfLines={1} style={{ width: 76 }}>
               {t("すべて見る")}
             </Txt>
           </Pressable>

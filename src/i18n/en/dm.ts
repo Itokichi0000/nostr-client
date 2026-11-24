@@ -3,6 +3,9 @@ import type { Dict } from "../index";
 import { plural } from "../plural";
 
 const dm: Dict = {
+  "メッセージを読み込み中（{n}件）": "Loading messages ({n})",
+  "メッセージの読み込みに時間がかかっています": "Messages are taking longer to load",
+  "リレーや署名アプリの返事を待っています": "Waiting for the relays or signer app to respond",
   // ── チャンネル・部屋・話題（nostr）
   "名前のないチャンネル": "Untitled channel",
   "署名方式でログインすると書けます": "Log in with a signing method to post",
@@ -185,8 +188,6 @@ const dm: Dict = {
   "{year}年は{eto}年（{yomi}どし）。Noroshi ではこのカードで、ほかのアプリでは文として届きます":
     (v) => `${v.year} is the Year of the ${v.animal}. Noroshi shows this card; other apps receive it as text`,
   // ── グループを作る
-  "暗号化したまま数人で話せます（NIP-17）。本文は参加者にしか読めません。参加者を後から増やすと別のグループになります":
-    "Chat with a few people, end-to-end encrypted (NIP-17). Only members can read messages. Adding people later makes a new group",
   "グループの名前（なくてもよい）": "Group name (optional)",
   "例：週末ののろし会": "e.g. Weekend meetup",
   "グループの名前": "Group name",
@@ -274,13 +275,10 @@ const dm: Dict = {
   "部屋の名前": "Room name",
   "どんな部屋か（なくてもよい）": "What's this room about? (optional)",
   "部屋の説明": "Room description",
-  "リレーが持つ、話題ごとの部屋（NIP-29）。Discord のチャンネルのように話せます。部屋の発言は、その部屋のリレーにだけ届きます":
-    "Topic rooms hosted by relays (NIP-29). Chat like in Discord channels. Messages go only to the room's relay",
   "入っている部屋": "Your rooms",
   "部屋をさがす": "Find rooms",
   "このリレーに部屋を作る": "Create a room on this relay",
   "部屋が見つかりません": "No rooms found",
-  "{host} に部屋がないか、つながりません": "{host} has no rooms, or can't be reached",
   // ── 部屋（NIP-29）の会話
   "{name} が参加を申請しました": "{name} asked to join",
   "{name} が退出を申請しました": "{name} asked to leave",
@@ -485,14 +483,11 @@ const dm: Dict = {
   "グループがありません": "No group",
   "このグループは、この端末にありません": "This group isn't on this device",
   "抜けた・消した、またはほかの端末で参加したグループです": "You left or deleted it, or joined it on another device",
-  "このグループから外されました。これより後のひとことは読めません": "You were removed from this group. You can't read later messages",
   "このグループは解散しました": "This group was disbanded",
   "古い形のグループなので、読み書きできません（作り直す必要があります）": "This group uses an old format, so you can't read or write (it needs to be recreated)",
   "{n} 人 · MLS で暗号化": (v) => `${plural(v.n, "member", "members")} · MLS encrypted`,
   "に、招待がまだ届いていません": "hasn't received the invite yet",
   "読み込んでいます…": "Loading…",
-  "まだひとこともありません": "No messages yet",
-  "参加する前のひとことは読めません。最初のひとことをどうぞ": "Messages from before you joined can't be read. Say something first",
   "グループに書く": "Write to the group",
   "グループを開けません": "Can't open group",
   "グループの番号が正しくありません": "Invalid group ID",
@@ -667,7 +662,6 @@ const dm: Dict = {
   "通知サーバー用の番号をコピー": "Copy ID for notification server",
   "長押しでリアクション・返信・コピー": "Long-press to react, reply, or copy",
   "暗号化されたグループ": "Encrypted group",
-  "{name} は DM を受け取るリレーを公開していません。代わりに相手がふだん読んでいるリレーへ送りますが、相手のアプリによっては届いたことに気づけません": "{name} hasn't published relays for receiving DMs. Messages go to the relays they usually read instead, but some apps may not notice them.",
   "招待を受け取れるようになりました": "You can receive invites now",
   "まだ出せませんでした": "Still couldn't publish",
   "まだ招待を受け取れません": "You can't receive invites yet",
@@ -689,8 +683,6 @@ const dm: Dict = {
   "招待を送っています（{done}/{total}）…": "Sending invites ({done}/{total})…",
   "招待できるか確かめています…": "Checking whether they can be invited…",
   "ひとりではじめる（あとで招待できます）": "Start on your own (invite people later)",
-  "グループは作れましたが、{n} 人を招待できませんでした（グループの設定から招待し直せます）": (v) =>
-    `The group was created, but ${plural(v.n, "person", "people")} couldn't be invited (you can invite them again from the group settings)`,
   "グループチャットをはじめると作れます": "Start group chats to create one",
   "はじめると、ほかの人から招待を受け取れるようになり、グループも作れます": "Once you start, others can invite you and you can create groups",
   "はじめています…": "Starting…",
@@ -702,6 +694,28 @@ const dm: Dict = {
   "フォローしている人の中には見つかりませんでした。下の欄に npub・name@domain を入れると、ほかの人も招待できます":
     "None of the people you follow use it yet. Enter an npub or name@domain below to invite someone else",
   "見つかった人は、もう選んであります": "Everyone found is already selected",
+  // ── UI・UX の直し（DM・グループチャット）
+  "届かないことがあります": "May not be delivered",
+  "{name} は DM を受け取るリレーを公開していません": "{name} hasn't published relays for receiving DMs",
+  "代わりに相手がふだん読んでいるリレーへ送りますが、相手のアプリによっては届いたことに気づけません":
+    "Messages go to the relays they usually read instead, but some apps may not notice them",
+  "暗号化したまま数人で話せます。本文は参加者にしか読めません": "Chat with a few people, end-to-end encrypted. Only members can read messages",
+  "参加者を後から増やすと別のグループになります": "Adding people later makes a new group",
+  "グループチャットをはじめると読めます": "Start group chats to read this",
+  "はじめると、この端末で参加したグループを読めるようになります": "Once started, you can read the groups you joined on this device",
+  "このグループから外されました。これより後のメッセージは読めません": "You were removed from this group. You can't read messages after this point",
+  "読み込めませんでした：{reason}": "Couldn't load: {reason}",
+  "まだメッセージがありません": "No messages yet",
+  "参加する前のメッセージは読めません。最初のメッセージをどうぞ": "You can't read messages from before you joined. Send the first one",
+  "メンバーを招待する": "Invite members",
+  "グループチャットをやめて、この端末から消す…": "Stop group chats and erase them from this device…",
+  "{n} 人を招待できませんでした": (v) => `Couldn't invite ${plural(v.n, "person", "people")}`,
+  "グループは作れています。グループの設定から招待し直せます": "The group was created. You can invite them again from the group settings",
+  "招待し直す": "Invite again",
+  "あぶない操作": "Danger zone",
+  "この端末から、グループと履歴が消えます": "The group and its history are erased from this device",
+  "自分だけが抜けます。この端末から履歴も消えます": "Only you leave. The history is also erased from this device",
+  "みんなが書けなくなります。取り消せません": "No one can write anymore. This can't be undone",
 };
 
 export default dm;

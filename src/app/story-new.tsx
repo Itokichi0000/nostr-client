@@ -3,8 +3,8 @@
 // 見せる人：みんな／親しい友達だけ／このけむりだけ選んだ人（封をして 1 人ずつ届ける）。消えるまで：6・12・24 時間
 import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 
 import { Button } from "@/components/Button";
 import { Icon, type IconName } from "@/components/icons/Icon";
@@ -73,10 +73,12 @@ function Chip({ label, on, onPress, a11y }: { label: string; on: boolean; onPres
 }
 
 function AudienceOption({ icon, label, hint, on, onPress }: { icon: IconName; label: string; hint: string; on: boolean; onPress: () => void }) {
+  const { colors } = useTheme();
   return (
     <Pressable
       accessibilityRole="radio"
       accessibilityState={{ checked: on }}
+      aria-checked={on}
       accessibilityLabel={label}
       onPress={onPress}
       className={`flex-row items-center gap-[10px] rounded-[16px] px-[14px] py-[11px] ${on ? "border-accent/60 bg-soft" : "border-transparent bg-chip"}`}
@@ -91,7 +93,21 @@ function AudienceOption({ icon, label, hint, on, onPress }: { icon: IconName; la
           {hint}
         </Txt>
       </View>
-      <Icon name={on ? "check" : "plus"} size={15} tone={on ? "accent" : "line"} />
+      {/* 3 つから 1 つを選ぶ印（丸）。選んでいない行に「＋」（足す）を出さない */}
+      <View
+        style={{
+          width: 20,
+          height: 20,
+          borderRadius: 10,
+          borderWidth: on ? 0 : 1.5,
+          borderColor: colors.sub,
+          backgroundColor: on ? colors.accent : "transparent",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        {on ? <Icon name="check" size={12} tone="panel" weight={2.8} /> : null}
+      </View>
     </Pressable>
   );
 }
@@ -113,6 +129,11 @@ export default function StoryNewScreen() {
   const [bg, setBg] = useState(DEFAULT_STORY_BG);
   const [size, setSize] = useState<StoryTextSize>("m");
   const [audience, setAudience] = useState<Audience>("public");
+  // 「選んだ人だけ」を選ぶ前の見せる人。人を選ぶ画面を取り消したとき、だまって「みんな」にしないで、ここへ戻す
+  const prevAudience = useRef<Audience>("public");
+  const { height: screenH } = useWindowDimensions();
+  // 見本の高さ：ふつうの iPhone では、見せる人まで 1 画面に近づくよう低めに（広い画面では 420 のまま）
+  const previewH = Math.round(Math.min(420, Math.max(260, screenH * 0.36)));
   const [chosen, setChosen] = useState<string[]>(() => (me ? lastChosen(me) : []));
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -164,6 +185,7 @@ export default function StoryNewScreen() {
       return;
     }
     if (audience === "chosen" && recipients.length === 0) {
+      prevAudience.current = "public";
       setPicking(true);
       return;
     }
@@ -172,6 +194,8 @@ export default function StoryNewScreen() {
     if (stopIfSecret(...entries.map((e) => e.text))) return;
     const opt: StoryOptions = { bg, size, hours, quote: quote ? { id: quote, author: quoted?.pubkey } : undefined };
     let posted = 0;
+    // 封をして届けるとき、どれか 1 枚でも届かなかった人（写真ごとに届かなかった人がちがうことがある）
+    const missed = new Set<string>();
     try {
       for (const [k, entry] of entries.entries()) {
         const step = entries.length > 1 ? t("（{k} / {n}）", { k: k + 1, n: entries.length }) : "";
@@ -196,17 +220,21 @@ export default function StoryNewScreen() {
           const failures = await sendPrivateStory(rumor, recipients);
           if (failures.size === recipients.length) throw new Error([...failures.values()][0] ?? t("届けられませんでした"));
           rememberOwnPrivateStory(me, rumor, recipients.filter((p) => !failures.has(p)));
-          if (failures.size > 0) toast(t("{n} 人には届きませんでした", { n: failures.size }), "error");
+          for (const p of failures.keys()) missed.add(p);
         }
         posted++;
       }
       if (audience === "chosen") rememberChosen(me, chosen);
       feedback.sent();
-      toast(posted > 1 ? t("Kemuri を {n} つ上げました", { n: posted }) : t("Kemuri を上げました。{h} 時間で消えます", { h: hours }));
+      // 一部の人に届かなかったときは、成功と失敗の知らせを続けて出さず、1 つにまとめる
+      if (missed.size > 0) toast(t("{ok} 人に届きました。{ng} 人には届きませんでした", { ok: recipients.length - missed.size, ng: missed.size }), "error");
+      else toast(posted > 1 ? t("Kemuri を {n} つ上げました", { n: posted }) : t("Kemuri を上げました。{h} 時間で消えます", { h: hours }));
       goBack();
     } catch (e) {
       feedback.error();
       toast(e instanceof Error ? e.message : String(e), "error");
+      // それまでの写真で届かなかった人がいたら、それも知らせる（やり直しの対象から外れるため）
+      if (missed.size > 0) toast(t("{ok} 人に届きました。{ng} 人には届きませんでした", { ok: recipients.length - missed.size, ng: missed.size }), "error");
       // 上がったものは外して、残りだけをやり直せるように
       if (posted > 0 && items.length > 0) {
         setItems(items.slice(posted));
@@ -245,7 +273,7 @@ export default function StoryNewScreen() {
       >
         <ScrollView contentContainerStyle={{ padding: 16, gap: 16, width: "100%", maxWidth: 560, alignSelf: "center" }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
           <View className="items-center gap-[10px]">
-            <View accessibilityLabel={t("Kemuri の見本")} className="overflow-hidden rounded-[22px] bg-black" style={{ height: 420, aspectRatio: 9 / 16, maxWidth: "100%" }}>
+            <View accessibilityLabel={t("Kemuri の見本")} className="overflow-hidden rounded-[22px] bg-black" style={{ height: previewH, aspectRatio: 9 / 16, maxWidth: "100%" }}>
               <StoryBody story={preview} />
               {empty ? (
                 <Pressable
@@ -319,6 +347,10 @@ export default function StoryNewScreen() {
                 </Txt>
               </Pressable>
             ) : null}
+            {/* ひとこと・紹介を先に用意した人にも、写真を選ぶ入り口を残す（見本の上の大きな入り口は、何もないときだけ） */}
+            {!empty && items.length === 0 ? (
+              <Button size="sm" variant="accent" icon="image-plus" label={t("写真を選ぶ")} onPress={() => void pick()} style={{ alignSelf: "center" }} />
+            ) : null}
           </View>
 
           <TextField
@@ -330,6 +362,63 @@ export default function StoryNewScreen() {
             accessibilityLabel={t("Kemuri のひとこと")}
             className="min-h-[64px]"
           />
+
+          <Section title={t("見せる人")}>
+            <View className="gap-[8px]">
+              <AudienceOption icon="globe" label={t("みんな")} hint={t("だれでも見られます（フォローの人の Kemuri の列に出ます）")} on={audience === "public"} onPress={() => setAudience("public")} />
+              <AudienceOption
+                icon="heart"
+                label={closeFriends === null ? t("親しい友達だけ（読み込み中）") : t("親しい友達だけ（{n} 人）", { n: closeFriends.length })}
+                hint={closeFriends !== null && closeFriends.length === 0 ? t("まだいません。押して選びます") : t("いつもの親しい友達に。輪が緑になります")}
+                on={audience === "close"}
+                onPress={() => {
+                  // 0 人のまま選ばせて、上げる段でエラーにしない（読み込み中の null は 0 人と扱わない）
+                  if (closeFriends !== null && closeFriends.length === 0) {
+                    // 選んで戻ってきたときも「親しい友達だけ」のままにする（だまって「みんな」で上げない）
+                    setAudience("close");
+                    toast(t("先に親しい友達を選びます"));
+                    router.push("/close-friends");
+                    return;
+                  }
+                  setAudience("close");
+                }}
+              />
+              <AudienceOption
+                icon="user-plus"
+                label={t("選んだ人だけ（{n} 人）", { n: chosen.length })}
+                hint={chosen.length > 0 ? t("この Kemuri だけ、選んだ人に見せます") : t("この Kemuri だけ見せる人を選びます")}
+                on={audience === "chosen"}
+                onPress={() => {
+                  // まだだれも選んでいないときは、選び終えてから「選んだ人だけ」にする（取り消したら前のまま）
+                  if (chosen.length === 0) {
+                    prevAudience.current = audience === "chosen" ? "public" : audience;
+                    setPicking(true);
+                    return;
+                  }
+                  setAudience("chosen");
+                }}
+              />
+            </View>
+            <View className="flex-row flex-wrap gap-x-[16px]">
+              <Pressable accessibilityRole="link" accessibilityLabel={t("親しい友達を選ぶ")} hitSlop={8} onPress={() => router.push("/close-friends")} className="min-h-[32px] justify-center">
+                <Txt tone="accent" className="text-[12.5px] font-bold">
+                  {t("親しい友達を選ぶ →")}
+                </Txt>
+              </Pressable>
+              {audience === "chosen" ? (
+                <Pressable accessibilityRole="button" accessibilityLabel={t("見せる人を選び直す")} hitSlop={8} onPress={() => setPicking(true)} className="min-h-[32px] justify-center">
+                  <Txt tone="accent" className="text-[12.5px] font-bold">
+                    {t("見せる人を選び直す →")}
+                  </Txt>
+                </Pressable>
+              ) : null}
+            </View>
+            {audience !== "public" ? (
+              <Txt tone="sub" className="text-[11.5px] leading-[17px]">
+                {t("1 人ずつ封をして（NIP-59）届けるので、リレーにも、ほかの人にも、だれに見せたかはわかりません。写真も暗号化して置きます。署名アプリでは人数分の確認が出ることがあります")}
+              </Txt>
+            ) : null}
+          </Section>
 
           {textOnly ? (
             <Section title={t("地の色・文字")}>
@@ -370,48 +459,12 @@ export default function StoryNewScreen() {
             </View>
           </Section>
 
-          <Section title={t("見せる人")}>
-            <View className="gap-[8px]">
-              <AudienceOption icon="globe" label={t("みんな")} hint={t("だれでも見られます（フォローの人の Kemuri の列に出ます）")} on={audience === "public"} onPress={() => setAudience("public")} />
-              <AudienceOption
-                icon="heart"
-                label={closeFriends === null ? t("親しい友達だけ（読み込み中）") : t("親しい友達だけ（{n} 人）", { n: closeFriends.length })}
-                hint={t("いつもの親しい友達に。輪が緑になります")}
-                on={audience === "close"}
-                onPress={() => setAudience("close")}
-              />
-              <AudienceOption
-                icon="user-plus"
-                label={t("選んだ人だけ（{n} 人）", { n: chosen.length })}
-                hint={chosen.length > 0 ? t("この Kemuri だけ、選んだ人に見せます") : t("この Kemuri だけ見せる人を選びます")}
-                on={audience === "chosen"}
-                onPress={() => {
-                  setAudience("chosen");
-                  if (chosen.length === 0) setPicking(true);
-                }}
-              />
-            </View>
-            <View className="flex-row flex-wrap gap-x-[16px]">
-              <Pressable accessibilityRole="link" accessibilityLabel={t("親しい友達を選ぶ")} onPress={() => router.push("/close-friends")} className="py-[4px]">
-                <Txt tone="accent" className="text-[12.5px] font-bold">
-                  {t("親しい友達を選ぶ →")}
-                </Txt>
-              </Pressable>
-              {audience === "chosen" ? (
-                <Pressable accessibilityRole="button" accessibilityLabel={t("見せる人を選び直す")} onPress={() => setPicking(true)} className="py-[4px]">
-                  <Txt tone="accent" className="text-[12.5px] font-bold">
-                    {t("見せる人を選び直す →")}
-                  </Txt>
-                </Pressable>
-              ) : null}
-            </View>
-            {audience !== "public" ? (
-              <Txt tone="sub" className="text-[11.5px] leading-[17px]">
-                {t("1 人ずつ封をして（NIP-59）届けるので、リレーにも、ほかの人にも、だれに見せたかはわかりません。写真も暗号化して置きます。署名アプリでは人数分の確認が出ることがあります")}
-              </Txt>
-            ) : null}
-          </Section>
-
+          <Txt tone="sub" className="text-center text-[12px]">
+            {t("見せる人：{who} ・ {h} 時間で消える", {
+              who: audience === "public" ? t("みんな") : audience === "close" ? t("親しい友達 {n} 人", { n: closeFriends?.length ?? 0 }) : t("選んだ {n} 人", { n: chosen.length }),
+              h: hours,
+            })}
+          </Txt>
           <Button
             variant="primary"
             icon="flame"
@@ -426,11 +479,13 @@ export default function StoryNewScreen() {
         initial={chosen}
         onClose={() => {
           setPicking(false);
-          if (chosen.length === 0 && audience === "chosen") setAudience("public");
+          // だれも選ばずに取り消したら、選ぶ前の見せる人に戻す（だまって「みんな」にしない）
+          if (chosen.length === 0 && audience === "chosen") setAudience(prevAudience.current);
         }}
         onDone={(people) => {
           setChosen(people);
-          setAudience("chosen");
+          if (people.length > 0) setAudience("chosen");
+          else if (audience === "chosen") setAudience(prevAudience.current);
           setPicking(false);
         }}
       />

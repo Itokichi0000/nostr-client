@@ -6,14 +6,16 @@ import { useMemo, useState } from "react";
 import type { NDKEvent } from "@nostr-dev-kit/ndk";
 import { FlatList, Pressable, View } from "react-native";
 
+import { DirectoryState } from "@/components/DirectoryState";
+import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
 import { CalendarCard } from "@/components/note/AddressableCards";
 import { explainReadonly } from "@/components/note/noteMenu";
-import { EmptyState, SkeletonRows } from "@/components/Placeholders";
+import { EmptyState } from "@/components/Placeholders";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
-import { dayKey, eventDays, monthGrid, shiftMonth } from "@/lib/calendarMonth";
+import { dayKey, eventDays, monthGrid, shiftMonth, shiftPicked } from "@/lib/calendarMonth";
 import { useNow } from "@/lib/clock";
 import { goBack } from "@/lib/nav";
 import { useAccount, useCanSign } from "@/nostr/account";
@@ -35,7 +37,12 @@ function MonthView({ items, going }: { items: { e: NDKEvent; info: CalendarInfo 
   const todayKey = dayKey(today);
   const onDay = (days.get(picked) ?? []).map((i) => items[i]).sort((a, b) => a.info.start - b.info.start);
   const title = getLang() === "en" ? `${new Date(ym.year, ym.month, 1).toLocaleString("en", { month: "long" })} ${ym.year}` : `${ym.year}年 ${ym.month + 1}月`; // i18n-ignore
-  const go = (by: number) => setYm((cur) => shiftMonth(cur.year, cur.month, by));
+  // 月を移したら、選んだ日も同じ日付で移す（表は次の月なのに、下が前の月の予定のままにならないように）
+  const go = (by: number) => {
+    const next = shiftMonth(ym.year, ym.month, by);
+    setYm(next);
+    setPicked(shiftPicked(picked, next.year, next.month));
+  };
   return (
     <View className="gap-[10px]">
       <View className="flex-row items-center gap-[8px]">
@@ -101,7 +108,7 @@ export default function EventsScreen() {
     [authors, me],
   );
   // 自分で作った・書き直した予定がすぐ出るよう、開いているあいだ聞き続ける
-  const { events: all, loading } = useAddressables(authors.length > 0 ? filters : null, `events:${authors.length}`, true);
+  const { events: all, loading, failed, reload } = useAddressables(authors.length > 0 ? filters : null, `events:${me}:${authors.join(",")}`, true);
   const events = useWithoutCancelled(all);
   const now = useNow();
   const upcoming = useMemo(
@@ -128,18 +135,7 @@ export default function EventsScreen() {
         title={t("イベント")}
         onClose={goBack}
         right={
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("予定を作る")}
-            hitSlop={8}
-            onPress={canSign ? () => router.push("/event-new") : explainReadonly}
-            className="h-[32px] flex-row items-center gap-[4px] rounded-full bg-accent px-[10px]"
-          >
-            <Icon name="plus" size={14} tone="panel" weight={2.4} />
-            <Txt tone="panel" className="text-[12.5px] font-bold">
-              {t("作る")}
-            </Txt>
-          </Pressable>
+          <Button size="sm" variant="primary" icon="plus" label={t("作る")} accessibilityLabel={t("予定を作る")} hitSlop={6} onPress={canSign ? () => router.push("/event-new") : explainReadonly} />
         }
       >
         <View className="flex-row gap-[6px] px-[14px] pt-[10px]">
@@ -159,7 +155,7 @@ export default function EventsScreen() {
           ))}
         </View>
         {view === "month" ? (
-          <FlatList data={[0]} keyExtractor={() => "month"} contentContainerStyle={{ padding: 14 }} renderItem={() => <MonthView items={dated} going={going} />} />
+          <FlatList data={[0]} keyExtractor={() => "month"} contentContainerStyle={{ padding: 14 }} renderItem={() => dated.length > 0 ? <MonthView items={dated} going={going} /> : <DirectoryState loading={loading} failed={failed} reload={reload}><MonthView items={dated} going={going} /></DirectoryState>} />
         ) : (
         <FlatList
           data={upcoming}
@@ -169,21 +165,19 @@ export default function EventsScreen() {
             <View className="flex-row items-start gap-[8px] pb-[2px]">
               <Icon name="calendar" size={14} tone="sub" />
               <Txt tone="sub" className="flex-1 text-[12px] leading-[18px]">
-                {t("フォローの人の予定と、あなたが招かれた予定（NIP-52）。参加にすると、始まる前に「通知」で知らせます")}
+                {t("フォローの人の予定と、あなたが招かれた予定。参加にすると、始まる前に「通知」で知らせます")}
               </Txt>
             </View>
           }
           renderItem={({ item }) => <CalendarCard event={item} going={going.get(coordOf(item))} />}
           ListEmptyComponent={
-            loading && authors.length > 0 ? (
-              <SkeletonRows count={3} />
-            ) : (
+            <DirectoryState loading={loading} failed={failed} reload={reload}>
               <EmptyState
                 title={t("これからの予定はありません")}
                 body={t("フォローの人が予定を作ると、ここに出ます。勉強会・集まりの予定を、自分で作ることもできます")}
                 action={{ label: t("予定を作る"), icon: "plus", onPress: canSign ? () => router.push("/event-new") : explainReadonly }}
               />
-            )
+            </DirectoryState>
           }
         />
         )}
