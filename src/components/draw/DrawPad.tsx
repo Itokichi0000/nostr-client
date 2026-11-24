@@ -512,7 +512,7 @@ function Pad({ onClose, onDone, target, owner }: Required<Omit<Props, "visible">
         <Txt round className="flex-1 text-[17px]" numberOfLines={1}>
           {title}
         </Txt>
-        {ready ? <Button label={doneLabel} icon={stamp ? "smile" : "image-plus"} variant="primary" size="sm" disabled={busy} onPress={() => void done()} /> : null}
+        {ready ? <Button label={doneLabel} icon={stamp ? "smile" : "image-plus"} variant="primary" size="sm" disabled={busy} hitSlop={6} style={strokes.length === 0 && !busy ? { opacity: 0.5 } : undefined} onPress={() => void done()} /> : null}
       </View>
 
       {scene.stage === "pick" && source ? (
@@ -585,8 +585,8 @@ function Pad({ onClose, onDone, target, owner }: Required<Omit<Props, "visible">
 
           {/* 道具は 1 枚のパネルにまとめる */}
           <View className="mx-[10px] mb-[6px] rounded-[22px] border border-line bg-panel pt-[2px]">
-            {/* 筆の色 */}
-            <View className="flex-row flex-wrap justify-center gap-[8px] px-[12px] pt-[10px]" accessibilityRole="radiogroup" accessibilityLabel={t("筆の色")}>
+            {/* 筆の色。消しゴムのあいだは淡くする（押せば、消しゴムを外してその色で描く） */}
+            <View className="flex-row flex-wrap justify-center gap-[8px] px-[12px] pt-[10px]" style={eraser ? { opacity: 0.4 } : undefined} accessibilityRole="radiogroup" accessibilityLabel={t("筆の色")}>
               {INKS.map((c) => {
                 const on = !eraser && ink === c.color;
                 return (
@@ -643,9 +643,10 @@ function Pad({ onClose, onDone, target, owner }: Required<Omit<Props, "visible">
                   feedback.tap();
                   setEraser((v) => !v);
                 }}
-                className={`h-[36px] flex-row items-center gap-[4px] rounded-full px-[10px] ${eraser ? "bg-accent" : "bg-chip"}`}
+                // 選んだ印は、となりの太さと同じ淡い地
+                className={`h-[36px] flex-row items-center gap-[4px] rounded-full px-[10px] ${eraser ? "bg-soft" : "bg-chip"}`}
               >
-                <Txt tone={eraser ? "panel" : "fg"} className="text-[12.5px] font-bold">
+                <Txt tone={eraser ? "accent" : "fg"} className="text-[12.5px] font-bold">
                   {t("消しゴム")}
                 </Txt>
               </Pressable>

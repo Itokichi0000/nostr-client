@@ -687,8 +687,6 @@ const screens: Dict = {
   "押すまで中身を隠す": "Hide the content until tapped",
   "選択肢をつけて聞く": "Ask with choices",
   "ライブ配信のお知らせ": "Live stream notice",
-  "配信の URL を知らせる": "Share the URL of your stream",
-  "投稿のそのほか": "More post options",
   "そのほかの道具": "More tools",
   "send|上げる": "Post",
   "このフィードを読み込みますか？": "Load this feed?",

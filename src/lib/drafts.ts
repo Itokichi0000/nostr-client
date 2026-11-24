@@ -8,6 +8,45 @@ import { create } from "zustand";
 import { kv } from "./kv";
 import { findSecret } from "./secretText";
 
+/**
+ * 投稿の設定（閲覧注意・消える・投票・予約の時刻）。この端末の下書きにだけ残す（ほかの端末へはそろえない）。
+ * 読むのは readDraftOpts だけ（形・長さを確かめる）
+ */
+export type DraftOpts = {
+  /** 閲覧注意のわけ（空でもよい） */
+  warning?: string;
+  /** 消えるまでの秒 */
+  expireSec?: number;
+  poll?: { options: string[]; multiple: boolean; ends: number | null };
+  /** 予約の時刻（秒） */
+  sendAt?: number;
+};
+
+const MAX_POLL_OPTIONS = 6;
+const MAX_POLL_TEXT = 80;
+
+/** 保存してあった投稿の設定を読む（形のちがうもの・知らない値は捨てる） */
+export function readDraftOpts(raw: unknown): DraftOpts {
+  if (!raw || typeof raw !== "object") return {};
+  const r = raw as Record<string, unknown>;
+  const out: DraftOpts = {};
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined);
+  if (typeof r.warning === "string") out.warning = r.warning.slice(0, 200);
+  const expire = num(r.expireSec);
+  if (expire) out.expireSec = expire;
+  const sendAt = num(r.sendAt);
+  if (sendAt) out.sendAt = Math.floor(sendAt);
+  if (r.poll && typeof r.poll === "object") {
+    const p = r.poll as Record<string, unknown>;
+    if (Array.isArray(p.options)) {
+      const options = p.options.filter((o): o is string => typeof o === "string").slice(0, MAX_POLL_OPTIONS).map((o) => o.slice(0, MAX_POLL_TEXT));
+      while (options.length < 2) options.push("");
+      out.poll = { options, multiple: p.multiple === true, ends: p.ends === null ? null : (num(p.ends) ?? 86400) };
+    }
+  }
+  return out;
+}
+
 export type Draft = {
   id: string;
   /** 投稿するアカウント（前の版の下書きにはない） */
@@ -20,6 +59,8 @@ export type Draft = {
   community?: string;
   /** 置き終わった添付（写真・動画） */
   media?: import("./upload").UploadedMedia[];
+  /** 投稿の設定（閲覧注意・消える・投票・予約の時刻） */
+  opts?: DraftOpts;
 };
 
 const KEY = "noroshi.drafts.v1";
@@ -74,14 +115,19 @@ export function getDraft(id: string, owner: string | null | undefined): Draft | 
   return all.find((d) => d.id === id && !!owner && d.owner === owner) ?? all.find((d) => d.id === id && !d.owner);
 }
 
-/** 秘密鍵（nsec1…・ncryptsec1…）が入っている下書きか（本文・画像の説明） */
-export const draftHasSecret = (d: Pick<Draft, "text" | "media">) => !!findSecret(d.text) || (d.media ?? []).some((m) => !!findSecret(m.alt));
+/** 秘密鍵（nsec1…・ncryptsec1…）が入っている下書きか（本文・画像の説明・閲覧注意のわけ・投票の選択肢） */
+export const draftHasSecret = (d: Pick<Draft, "text" | "media" | "opts">) =>
+  !!findSecret(d.text) ||
+  (d.media ?? []).some((m) => !!findSecret(m.alt)) ||
+  !!findSecret(d.opts?.warning) ||
+  (d.opts?.poll?.options ?? []).some((o) => !!findSecret(o));
 
-/** 書き途中を保存する（空なら消す）。秘密鍵が入っていたら書かない（前に書いた版を残す） */
+/** 書き途中を保存する（本文も添付もなければ消す）。秘密鍵が入っていたら書かない（前に書いた版を残す） */
 export function saveDraft(d: Omit<Draft, "updatedAt">) {
   if (draftHasSecret(d)) return;
   const rest = useDrafts.getState().drafts.filter((x) => !sameDraft(x, d.id, d.owner));
-  if (!d.text.trim()) {
+  // 写真・落書きだけの下書きも残す（「下書き保存済み」と出すのに、閉じると何も残らなかった）
+  if (!d.text.trim() && !(d.media?.length) && !(d.opts?.poll?.options ?? []).some((o) => o.trim())) {
     if (rest.length !== useDrafts.getState().drafts.length) persist(rest);
     return;
   }
