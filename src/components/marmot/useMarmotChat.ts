@@ -26,6 +26,13 @@ export function useMarmotChat(groupId: string, focused: boolean) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const ids = useRef(new Set<string>());
+  /** 読み直すたびに増える（履歴を読めなかったときの「もう一度読み込む」） */
+  const [attempt, setAttempt] = useState(0);
+  const reload = useCallback(() => {
+    setError(null);
+    setLoading(true);
+    setAttempt((n) => n + 1);
+  }, []);
 
   const add = useCallback(
     (rumor: ChatLine) => {
@@ -33,7 +40,8 @@ export function useMarmotChat(groupId: string, focused: boolean) {
       ids.current.add(rumor.id);
       arrival.current.set(rumor.id, arrival.current.size + 1);
       const order = arrival.current;
-      setLines((list) => [...list, rumor].sort((a, b) => a.created_at - b.created_at || (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0) || byTime(a, b)));
+      // 読み直しのあいだに、もう画面にある行が届き直しても 2 つ並べない
+      setLines((list) => (list.some((l) => l.id === rumor.id) ? list : [...list, rumor]).sort((a, b) => a.created_at - b.created_at || (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0) || byTime(a, b)));
     },
     [],
   );
@@ -76,7 +84,7 @@ export function useMarmotChat(groupId: string, focused: boolean) {
       alive = false;
       stop?.();
     };
-  }, [groupId, ready, add]);
+  }, [groupId, ready, add, attempt]);
 
-  return { lines, loading: loading || !ready, error };
+  return { lines, loading: loading || !ready, error, reload };
 }

@@ -4226,7 +4226,8 @@ test("写真の全画面：下へはらうと閉じる・少しだけなら元�
 
 test("DM の一覧：ピン留めで上に固定・通知を切る・一覧から外す（新しいメッセージでまた出る）", async () => {
   const me = user("e2e-dmlist-me");
-  const people = ["e2e-dmlist-a", "e2e-dmlist-b", "e2e-dmlist-c", "e2e-dmlist-d"].map(user);
+  // 検索欄は、会話が 8 つからは一覧の上に出る
+  const people = ["e2e-dmlist-a", "e2e-dmlist-b", "e2e-dmlist-c", "e2e-dmlist-d", "e2e-dmlist-e", "e2e-dmlist-f", "e2e-dmlist-g", "e2e-dmlist-h"].map(user);
   for (const [i, p] of people.entries()) {
     await profile(p);
     await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() - 600 + i * 60, content: `${p.name} から`, tags: [["p", me.pk]] }, p.sk, me.pk));
@@ -4659,7 +4660,8 @@ test("タイムカプセル：封をした DM は、選んだ日に相手へ届�
   await page.goto(`${BASE}/dm/${peer.pk}`);
   await sleep(1000);
   await page.getByLabel("メッセージ", { exact: true }).fill("一か月後のあなたへ");
-  await page.getByLabel("あとで送る（予約・タイムカプセル）").click();
+  await page.getByLabel("そのほかの道具").click();
+  await page.getByText("あとで送る（予約・タイムカプセル）", { exact: true }).filter({ visible: true }).first().click();
   await page.getByText("タイムカプセル", { exact: true }).filter({ visible: true }).click();
   await page.getByText("この日に届ける").click();
   await until(() => visible(page, /予約 1 件/), "会話の下に予約が出ない");
@@ -8151,7 +8153,8 @@ test("手書き DM：描いたメモは送る前の欄に置き、送信で暗�
   await page.goto(`${BASE}/dm/${peer.pk}`);
   await sleep(1000);
   const before = blobs.size;
-  await page.getByLabel("手書きメモを送る（暗号化）").click();
+  await page.getByLabel("そのほかの道具").click();
+  await page.getByText("手書きメモを送る（暗号化）", { exact: true }).filter({ visible: true }).first().click();
   let box = await doodlePaper(page);
   await until(() => visible(page, "手書きメモ"), "手書きメモの見出しが出ない");
   await page.getByLabel("筆の色：朱").click();
@@ -8160,7 +8163,8 @@ test("手書き DM：描いたメモは送る前の欄に置き、送信で暗�
   // 誤って閉じても、この会話の描きかけは残る
   await page.getByLabel("落書きを閉じる").click();
   await until(async () => (await page.getByLabel(/^落書きの紙/).filter({ visible: true }).count()) === 0, "手書きメモが閉じない");
-  await page.getByLabel("手書きメモを送る（暗号化）").click();
+  await page.getByLabel("そのほかの道具").click();
+  await page.getByText("手書きメモを送る（暗号化）", { exact: true }).filter({ visible: true }).first().click();
   box = await doodlePaper(page);
   await until(() => visible(page, "描きかけを戻しました"), "手書きメモの描きかけが戻らない");
   await doodleStroke(page, box, [0.15, 0.7], [0.85, 0.65]);
@@ -8199,7 +8203,8 @@ test("手書き DM：描いたメモは送る前の欄に置き、送信で暗�
   // 送った側の画面に、絵で出る
   await until(async () => (await page.getByLabel(/暗号化された写真/).filter({ visible: true }).count()) > 0, "送ったメモが吹き出しに出ない", 10_000);
   // 送ったあとは、描きかけを残さない
-  await page.getByLabel("手書きメモを送る（暗号化）").click();
+  await page.getByLabel("そのほかの道具").click();
+  await page.getByText("手書きメモを送る（暗号化）", { exact: true }).filter({ visible: true }).first().click();
   await doodlePaper(page);
   if (await visible(page, "描きかけを戻しました")) throw new Error("送ったメモが、描きかけとして残っている");
   await page.context().close();

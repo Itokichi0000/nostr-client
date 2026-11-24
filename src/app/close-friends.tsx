@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { FlatList, Pressable, View } from "react-native";
 
 import { Icon } from "@/components/icons/Icon";
+import { ONLINE_GREEN } from "@/components/dm/PresenceBar";
 import { PersonRow } from "@/components/PersonRow";
 import { toast } from "@/components/overlay/Toast";
 import { EmptyState, SkeletonRows } from "@/components/Placeholders";
@@ -24,6 +25,7 @@ function Toggle({ pubkey, on }: { pubkey: string; on: boolean }) {
     <Pressable
       accessibilityRole="switch"
       accessibilityState={{ checked: on, busy }}
+      aria-checked={on}
       accessibilityLabel={on ? t("親しい友達から外す") : t("親しい友達に入れる")}
       disabled={busy}
       onPress={async () => {
@@ -37,10 +39,16 @@ function Toggle({ pubkey, on }: { pubkey: string; on: boolean }) {
           setBusy(false);
         }
       }}
-      className={`h-[32px] w-[32px] items-center justify-center rounded-full ${on ? "bg-hot" : "bg-chip"}`}
-      style={{ opacity: busy ? 0.5 : 1 }}
+      hitSlop={8}
+      style={({ pressed }) => ({ opacity: busy ? 0.5 : pressed ? 0.7 : 1 })}
     >
-      <Icon name={on ? "heart-filled" : "heart"} size={16} tone={on ? "panel" : "sub"} />
+      {/* いいねと同じハートの丸でなく、名前つきの札に（地の色は中の View に。親しい友達の緑は Kemuri の輪と同じ意味の色） */}
+      <View className={`h-[32px] flex-row items-center gap-[4px] rounded-full px-[11px] ${on ? "" : "bg-chip"}`} style={on ? { backgroundColor: ONLINE_GREEN } : undefined}>
+        <Icon name={on ? "check" : "plus"} size={13} color={on ? "#ffffff" : undefined} tone="sub" weight={2.6} />
+        <Txt tone={on ? "fg" : "sub"} className="text-[12.5px] font-bold" style={on ? { color: "#ffffff" } : undefined} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+          {on ? t("親しい友達") : t("入れる")}
+        </Txt>
+      </View>
     </Pressable>
   );
 }
@@ -70,15 +78,21 @@ export default function CloseFriendsScreen() {
           keyExtractor={(p) => p}
           keyboardShouldPersistTaps="handled"
           ListHeaderComponent={
-            <View className="gap-[10px] px-[14px] pb-[6px] pt-[14px]">
-              <Txt tone="sub" className="text-[12.5px] leading-[19px]">
-                {t("親しい友達だけの Kemuri を見せる人（{n} / {max} 人）。一覧は自分あてに暗号化して保存するので、ほかの人にはわかりません", { n: set.size, max: MAX_CLOSE_FRIENDS })}
+            <View className="gap-[8px] px-[14px] pb-[6px] pt-[14px]">
+              <View className="flex-row items-baseline gap-[8px]">
+                <Txt className="min-w-0 flex-1 text-[13px] leading-[19px]">{t("親しい友達だけの Kemuri を見せる人を選びます")}</Txt>
+                <Txt className="text-[13px] font-bold" testID="close-friends-count">
+                  {t("{n} / {max} 人", { n: set.size, max: MAX_CLOSE_FRIENDS })}
+                </Txt>
+              </View>
+              <Txt tone="sub" className="text-[11.5px] leading-[17px]">
+                {t("一覧は自分あてに暗号化して保存するので、ほかの人にはわかりません")}
               </Txt>
               <TextField value={q} onChangeText={setQ} placeholder={t("名前でさがす")} accessibilityLabel={t("名前でさがす")} />
             </View>
           }
           renderItem={({ item }) => <PersonRow pubkey={item} right={<Toggle pubkey={item} on={set.has(item)} />} />}
-          ListEmptyComponent={friends === null ? <SkeletonRows count={4} /> : <EmptyState title={t("まだだれもフォローしていません")} body={t("フォローしている人から選べます")} />}
+          ListEmptyComponent={friends === null ? <SkeletonRows count={4} /> : q.trim() ? <EmptyState title={t("見つかりませんでした")} body={t("フォローしている人の名前で探せます")} /> : <EmptyState title={t("まだだれもフォローしていません")} body={t("フォローしている人から選べます")} />}
         />
       </Window>
     </ScreenFrame>

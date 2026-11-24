@@ -49,9 +49,10 @@ export function LoadOlderDms({ compact = false }: { compact?: boolean }) {
           onPress={confirmReread}
           hitSlop={6}
           style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-          className="mt-[10px] px-[10px] py-[4px]"
+          // 取り戻しのための入り口なので残すが、主ボタン（メッセージを書く・もっと前の DM を読む）と並んで迷わせないよう、離して小さく
+          className={`${hasAny ? "mt-[10px]" : "mt-[36px]"} px-[10px] py-[4px]`}
         >
-          <Txt tone="sub" className="text-[12px] underline">
+          <Txt tone="sub" className="text-center text-[11.5px]">
             {t("前の DM が見つからないとき：最初から読み直す")}
           </Txt>
         </Pressable>
@@ -60,7 +61,8 @@ export function LoadOlderDms({ compact = false }: { compact?: boolean }) {
   );
 }
 
-function confirmReread() {
+/** 「DM を最初から読み直す」の確かめ（ほかの画面からも呼べる） */
+export function confirmReread() {
   Alert.alert(
     t("DM を最初から読み直す"),
     t("届いている DM をすべてもう一度開きます。署名アプリ・ブラウザ拡張に、DM の数だけ復号の確認が出ることがあります。読めている DM はそのまま残ります。"),

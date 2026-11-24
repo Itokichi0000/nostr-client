@@ -24,7 +24,7 @@ export function MarmotEntry() {
       accessibilityRole="link"
       accessibilityLabel={t("グループチャット") + (unread > 0 ? t("（新着 {n} 件）", { n: unread }) : "")}
       onPress={() => router.push("/marmot")}
-      className="flex-row items-center gap-[12px] border-b border-line px-[16px] py-[10px]"
+      className="flex-row items-center gap-[12px] px-[16px] py-[10px]"
     >
       <View className="h-[40px] w-[40px] items-center justify-center rounded-[14px] bg-soft">
         <Icon name="shield" size={19} tone="accent" />

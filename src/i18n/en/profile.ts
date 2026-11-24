@@ -345,7 +345,6 @@ const profile: Dict = {
   // 親しい友達（app/close-friends.tsx）
   "親しい友達から外す": "Remove from close friends",
   "親しい友達に入れる": "Add to close friends",
-  "親しい友達だけの Kemuri を見せる人（{n} / {max} 人）。一覧は自分あてに暗号化して保存するので、ほかの人にはわかりません": "People who see your close-friends Kemuri ({n} / {max}). The list is saved encrypted to yourself, so no one else can see it",
   // 下書き（app/drafts.tsx）
   "ほかの端末の下書きを {n} 件足しました": (v) => `Added ${plural(v.n, "draft", "drafts")} from other devices`,
   "ほかの端末の下書きを読んでいます…": "Loading drafts from other devices…",
@@ -627,6 +626,11 @@ const profile: Dict = {
   "読み取りました": "Read",
   "Noroshi の名刺のカードではありませんでした": "That isn't a Noroshi card",
   "読み取れませんでした。もう一度かざしてください": "Couldn't read it. Tap again.",
+  // ── UI・UX の直し（親しい友達）
+  "親しい友達だけの Kemuri を見せる人を選びます": "Choose who sees your close-friends Kemuri",
+  "{n} / {max} 人": "{n} / {max}",
+  "一覧は自分あてに暗号化して保存するので、ほかの人にはわかりません": "The list is saved encrypted to yourself, so no one else can see it",
+  "フォローしている人の名前で探せます": "Search by the names of people you follow",
 };
 
 void plural;
