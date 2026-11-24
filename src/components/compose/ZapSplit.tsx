@@ -70,7 +70,7 @@ export function ZapSplitChip({ split, author }: { split: ZapSplitState; author: 
         accessibilityState={{ selected: active }}
         onPress={onPress}
       >
-        <View className={`h-[32px] flex-row items-center gap-[5px] rounded-full border px-[11px] ${active ? "border-accent bg-soft" : "border-line bg-panel"}`}>
+        <View className={`h-[32px] flex-row items-center gap-[5px] rounded-full border px-[11px] ${active ? "border-accent bg-soft" : "border-transparent bg-chip"}`}>
           <Icon name="zap" size={14} tone={active ? "accent" : "sub"} />
           <Txt tone={active ? "accent" : "fg"} className="text-[12.5px] font-bold" numberOfLines={1}>
             {active ? t("Zap を {n} 人で分ける", { n: split.people.length }) : t("Zap を分ける")}
