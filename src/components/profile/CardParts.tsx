@@ -57,7 +57,8 @@ export function CardBox({
       <View
         accessibilityLabel={label}
         testID={testID}
-        className="gap-[12px] rounded-[22px] bg-panel px-[14px] py-[13px]"
+        // たたんだカードは、押せる見出し（44）だけが残るので、上下の空きを詰める
+        className={`gap-[12px] rounded-[22px] bg-panel px-[14px] ${collapsible && !expanded ? "py-[6px]" : "py-[13px]"}`}
         // ぷっくり：淡いふちと、下の厚み（ぼかした影はやめた。投稿の「もちもち」と同じ形）
         style={{ borderWidth: 1.5, borderColor: colors.line, borderBottomWidth: 4, borderBottomColor: mixColor(colors.line, tint, light ? 0.35 : 0.4) }}
       >
@@ -99,7 +100,7 @@ export function CardBox({
 }
 
 /** 3 よく話すこと：最近の投稿のタグから 4 つ。押すと、その人のそのタグの投稿 */
-export function TopicTags({ pubkey, events }: { pubkey: string; events: NDKEvent[] }) {
+export function TopicTags({ pubkey, events, align = "center" }: { pubkey: string; events: NDKEvent[]; align?: "center" | "left" }) {
   const tags = useMemo(() => {
     const count = new Map<string, { n: number; shown: string }>();
     for (const e of events) {
@@ -123,7 +124,8 @@ export function TopicTags({ pubkey, events }: { pubkey: string; events: NDKEvent
   }, [events, pubkey]);
   if (tags.length === 0) return null;
   return (
-    <View className="flex-row flex-wrap justify-center gap-[6px]" accessibilityLabel={t("よく話すこと")}>
+    // 上の空きはここで持つ（ないときに空きだけ残さない）。寄せは名刺の形（本文）と同じ
+    <View className={`mt-[10px] flex-row flex-wrap gap-[6px] ${align === "center" ? "justify-center" : ""}`} accessibilityLabel={t("よく話すこと")}>
       {tags.map((tag) => (
         <Pressable
           key={tag.shown}
@@ -174,11 +176,11 @@ function IdentityChip({ identity, pubkey }: { identity: Identity; pubkey: string
 }
 
 /** 2 本人の確かめ（NIP-39）。確かめられたものに ✓、確かめようのないものは申告として */
-export function Identities({ pubkey }: { pubkey: string }) {
+export function Identities({ pubkey, align = "center" }: { pubkey: string; align?: "center" | "left" }) {
   const list = useIdentities(pubkey);
   if (!list || list.length === 0) return null;
   return (
-    <View className="flex-row flex-wrap justify-center gap-[6px]" accessibilityLabel={t("ほかのサービスのアカウント")}>
+    <View className={`mt-[10px] flex-row flex-wrap gap-[6px] ${align === "center" ? "justify-center" : ""}`} accessibilityLabel={t("ほかのサービスのアカウント")}>
       {list.map((i) => (
         <IdentityChip key={`${i.platform}:${i.identity}`} identity={i} pubkey={pubkey} />
       ))}

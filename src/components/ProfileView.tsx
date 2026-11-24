@@ -36,7 +36,7 @@ import { cardColorOf } from "@/lib/cardColor";
 import { ProfileLayout, type ProfileModel, type StatItem } from "./profile/ProfileLayouts";
 import { usePrefs } from "@/lib/prefs";
 import { profileLayoutOf, resolveProfileLayout, type ProfileLayoutId } from "@/lib/profileLayout";
-import { Identities, NoroshiRecord, ProfileIntro, TopicTags } from "./profile/CardParts";
+import { CardBox, Identities, NoroshiRecord, ProfileIntro, TopicTags } from "./profile/CardParts";
 import { Avatar } from "./Avatar";
 import { Enter } from "./Enter";
 import { Loading } from "./Cursor";
@@ -248,7 +248,7 @@ function PersonNoteCard({ pubkey }: { pubkey: string }) {
 }
 
 /** 「〇〇、〇〇 ほか N 人がフォローしています」（自分のフォローの人のうち、この人をフォローしている人）。押すとフォロワーの一覧 */
-function KnownFollowers({ pubkey }: { pubkey: string }) {
+function KnownFollowers({ pubkey, align }: { pubkey: string; align: "center" | "left" }) {
   const intro = useContext(ProfileIntro);
   const me = useAccount((s) => s.pubkey);
   const follows = useFollows();
@@ -264,27 +264,30 @@ function KnownFollowers({ pubkey }: { pubkey: string }) {
   const text = t("{who} がフォローしています", { who });
   return (
     // 調べ終わって出てきたときに、ふわっと（あとから届いて、ぱっと割り込まない）
-    <Enter playKey={intro ? "known" : null} kind="fade">
-      <Pressable
-        accessibilityRole="link"
-        accessibilityLabel={t("あなたがフォローしている {text}。フォロワーを見る", { text })}
-        onPress={() => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "followers" } })}
-        className="max-w-full flex-row items-center justify-center gap-[8px]"
-        style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-      >
-        <View className="flex-row" style={{ width: 22 + (shown.length - 1) * 14 }}>
-          {shown.map((p, i) => (
-            <View key={p} className="absolute rounded-full border-2 border-panel" style={{ left: i * 14 }}>
-              <Avatar pubkey={p} size={22} />
-            </View>
-          ))}
-          <View style={{ height: 26 }} />
-        </View>
-        <Txt tone="sub" className="shrink text-[12.5px] leading-[17px]" numberOfLines={2}>
-          {text}
-        </Txt>
-      </Pressable>
-    </Enter>
+    // 上の空きはここで持つ（いないときに空きだけ残さない）
+    <View className={`mt-[12px] w-full ${align === "center" ? "items-center" : "items-start"}`}>
+      <Enter playKey={intro ? "known" : null} kind="fade">
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel={t("あなたがフォローしている {text}。フォロワーを見る", { text })}
+          onPress={() => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "followers" } })}
+          className="max-w-full flex-row items-center justify-center gap-[8px]"
+          style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+        >
+          <View className="flex-row" style={{ width: 22 + (shown.length - 1) * 14 }}>
+            {shown.map((p, i) => (
+              <View key={p} className="absolute rounded-full border-2 border-panel" style={{ left: i * 14 }}>
+                <Avatar pubkey={p} size={22} />
+              </View>
+            ))}
+            <View style={{ height: 26 }} />
+          </View>
+          <Txt tone="sub" className="shrink text-[12.5px] leading-[17px]" numberOfLines={2}>
+            {text}
+          </Txt>
+        </Pressable>
+      </Enter>
+    </View>
   );
 }
 
@@ -473,10 +476,10 @@ function ProfileHeader({
           </View>
         ) : null}
 
-        {/* 3 よく話すこと・2 ほかのサービスのアカウント（NIP-39） */}
-        <View className="mt-[10px] w-full gap-[8px]">
-          <TopicTags pubkey={pubkey} events={events} />
-          <Identities pubkey={pubkey} />
+        {/* 3 よく話すこと・2 ほかのサービスのアカウント（NIP-39）。上の空きはそれぞれが持つ（ないときに空きを残さない） */}
+        <View className="w-full">
+          <TopicTags pubkey={pubkey} events={events} align={align} />
+          <Identities pubkey={pubkey} align={align} />
         </View>
 
         {/* ウェブサイト・Lightning・誕生日・名刺を交換した日・npub */}
@@ -498,11 +501,7 @@ function ProfileHeader({
         </View>
 
         {/* フォローしている人のうち、この人をフォローしている人（Instagram の「〇〇さんがフォロー中」） */}
-        {isMe ? null : (
-          <View className={`mt-[12px] w-full ${center ? "items-center" : "items-start"}`}>
-            <KnownFollowers pubkey={pubkey} />
-          </View>
-        )}
+        {isMe ? null : <KnownFollowers pubkey={pubkey} align={align} />}
       </>
     );
   };
@@ -593,18 +592,15 @@ function PinnedNotes({ pubkey }: { pubkey: string }) {
     [pins],
   );
   if (ids.length === 0) return null;
+  // ほかのカード（バッジ・のろしの記録）と同じ見出しの形に
   return (
-    <View className="gap-[6px]">
-      <View className="flex-row items-center gap-[6px]">
-        <Icon name="pin" size={16} tone="accent" />
-        <Txt tone="accent" className="text-[12.5px] font-bold">
-          {t("ピン留め")}
-        </Txt>
+    <CardBox title={t("ピン留め")} icon="pin">
+      <View className="gap-[6px]">
+        {ids.map((id) => (
+          <QuoteCard key={id} id={id} depth={0} />
+        ))}
       </View>
-      {ids.map((id) => (
-        <QuoteCard key={id} id={id} depth={0} />
-      ))}
-    </View>
+    </CardBox>
   );
 }
 

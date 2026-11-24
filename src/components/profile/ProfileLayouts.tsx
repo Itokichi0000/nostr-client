@@ -134,7 +134,7 @@ function StatCell({ s, variant }: { s: StatItem; variant: "soft" | "plain" }) {
     >
       <SquishView style={squish.style}>
         <View className={`items-center gap-[2px] ${variant === "soft" ? "py-[9px]" : "py-[4px]"}`} style={tile}>
-        <View className="h-[24px] flex-row items-center gap-[4px]">
+        <View className="min-h-[24px] flex-row items-center gap-[4px]">
           {typeof s.value === "string" ? (
             <Txt round className="text-[19px] leading-[24px]">
               {s.value}
