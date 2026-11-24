@@ -455,7 +455,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
   const canSign = useCanSign();
   const quick = usePrefs((p) => p.quickReaction);
   const oneTap = usePrefs((p) => p.oneTapZap);
-  const { action: look, reaction: reactionLook } = usePostLook();
+  const look = usePostLook().action;
   // Zap は、払っているあいだ淡く、払えたら（zappedByMe）弾んで濃くなる
   const zapping = useZapPending(event.id);
   // 払えた直後なら、⚡ から「+21」を浮かべる
@@ -467,7 +467,6 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
   const mine = myLabels(s);
   const quickShown = quick.label === "+" ? "❤️" : quick.label;
   const flat = look === "flat";
-  const chipsShown = hasReactionChips(reactionLook, Object.keys(s.emojis).filter((label) => s.emojis[label] > 0));
   // 飾りなし：ハートのボタン（X・Bluesky と同じ）。押すと設定のリアクション（初めは ❤️）を付ける・外す、長押しで絵文字・スタンプを選ぶ。
   // ハートでないものを付けていたら、ハートの代わりにそれを出す
   const otherMine = mine.filter((l) => !isHeart(l));
@@ -529,7 +528,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         icon={flat ? (s.likedByMe ? "heart-filled" : "heart") : "plus"}
         glyph={reactGlyph}
         bump={s.likedByMe && justReacted(event.id)}
-        count={(flat || !chipsShown) && s.likes ? compactNumber(s.likes) : undefined}
+        count={s.likes ? compactNumber(s.likes) : undefined}
         active={s.likedByMe}
         kick={{ fire: failFire(failed, "react"), kind: "shake" }}
         a11y={
