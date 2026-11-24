@@ -3,6 +3,8 @@ import type { Dict } from "../index";
 import { plural } from "../plural";
 
 const settings: Dict = {
+  "アプリの名前を付けると、どのアプリを使っているかがほかの人にわかります（初めはオフ）。": "Adding the app name lets others see which app you use (off by default).",
+  "ほかの人のアプリに「via Noroshi」と出ます": "Other apps show \"via Noroshi\"",
   // ── 色と投稿の見た目（look.tsx）
   "人のプロフィールの形": "Profile layout for others",
   "色と投稿の見た目": "Colors & post style",
@@ -139,7 +141,6 @@ const settings: Dict = {
   "投稿を 5 秒待ってから上げる": "Wait 5 seconds before posting",
   "「取り消す」で下書きに戻せます": "Tap \"Undo\" to turn it back into a draft",
   "アプリの名前を付ける": "Add the app name",
-  "ほかの人のアプリに「via Noroshi」と出ます（初めはオフ）": "Other apps show \"via Noroshi\" (off by default)",
   "書き直すとき": "When editing",
   "初めの出し方": "Default method",
   "書き直すときの初めの出し方": "Default way to publish edits",

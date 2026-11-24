@@ -1,6 +1,7 @@
 // 深夜タイムライン（遊び機能 midnightTL。初期オフ）：ホームのフィードの札に「深夜」を出し、0〜4 時（端末の時刻）だけ開く。
 // 中身は、フォローの人と自分の、その日の 0 時からの投稿。閉じているあいだは、開くまでの時間を出す。
 // そこで書く投稿を朝 5 時に消すのは、投稿画面の札「朝までで消す」（components/compose/play/live8.tsx）
+import { playSettingsParams } from "@/lib/play/features";
 import { router } from "expo-router";
 
 import { EmptyState } from "@/components/Placeholders";
@@ -26,7 +27,7 @@ export function MidnightClosed({ opensIn, off }: { opensIn: number; off: boolean
       <EmptyState
         title={t("深夜タイムラインはオフになっています")}
         body={t("設定 →「遊び機能」でオンにすると、ここで使えます")}
-        action={{ label: t("遊び機能の設定を開く"), icon: "gear", onPress: () => router.push({ pathname: "/settings", params: { section: "play" } }) }}
+        action={{ label: t("遊び機能の設定を開く"), icon: "gear", onPress: () => router.push({ pathname: "/settings", params: playSettingsParams("midnightTL") }) }}
       />
     );
   }

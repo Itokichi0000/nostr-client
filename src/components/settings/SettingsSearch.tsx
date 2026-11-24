@@ -8,6 +8,7 @@ import type { IconName } from "@/components/icons/Icon";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { getLang, t } from "@/i18n";
+import { PLAY_FEATURES } from "@/lib/play/features";
 import { Card, Row } from "./parts";
 
 export type SettingsSectionInfo = {
@@ -27,7 +28,7 @@ export type SettingsSectionInfo = {
 export const SETTING_KEYWORDS: Record<string, string[]> = {
   look: ["テーマ", "ライト", "ダーク", "ダークモード", "端末に合わせる", "画面の明るさ", "色と投稿の見た目", "メインの色", "アクセントの色", "色", "投稿の見た目", "投稿の並べ方", "投稿のボタン", "区切り線のリスト", "カード", "プロフィールの形", "列の幅", "元の幅に戻す", "文字の大きさ", "文字サイズ", "フォント", "明るさ", "言語", "表示する言葉", "日本語", "English", "Language", "翻訳", "翻訳する", "自動で訳す", "Translate"], // i18n-ignore
   display: ["表示", "ワンタップで付けるリアクション", "＋ の長押しで送るもの", "いつものリアクション", "ハートで付けるスタンプ", "リンクのプレビュー", "足あとを残す", "Kemuri を見たことを知らせる", "フォローの TL に返信も出す", "返信を隠す", "画像を押すまで読まない", "動画を押すまで読まない", "通信を減らす", "ギガ"], // i18n-ignore
-  posting: ["投稿を 5 秒待ってから上げる", "送信の取り消し", "取り消す", "書き直しの出し方", "編集として出す", "消して出し直す", "下書きをほかの端末とそろえる", "投稿にアプリの名前（Noroshi）を付ける", "client タグ", "via Noroshi"], // i18n-ignore
+  posting: ["投稿を 5 秒待ってから上げる", "送信の取り消し", "取り消す", "書き直しの出し方", "編集として出す", "消して出し直す", "下書きをほかの端末とそろえる", "アプリの名前を付ける", "投稿にアプリの名前（Noroshi）を付ける", "client タグ", "via Noroshi"], // i18n-ignore
   effects: ["効果音", "音", "触覚", "振動", "バイブ", "Zap で空に花火", "新しいブロックで流れ星"], // i18n-ignore
   play: ["音・演出・遊び", "効果音", "音", "触覚", "振動", "バイブ", "遊び機能", "機能フラグ", "演出を出す", "演出オフ", "演出をためす", "煙", "火", "紙吹雪", "絵文字の雨", "コイン", "この端末の記録", "連続投稿", "Zap で空に花火", "新しいブロックで流れ星", "自分へのメモ", "リマインダーを端末の通知でも", "聴いている曲", "薪をくべる", "ショート動画", "ブックマークのフォルダ", "フォルダ", "合言葉投稿", "合言葉", "俳句モード", "俳句", "川柳", "語尾フィルター", "口調", "酔っ払いガード", "計算問題", "タイプライター音", "打鍵", "投稿ルーレット", "ルーレット", "使い捨て投稿", "使い捨て", "スクラッチ投稿", "手紙モード", "サイコロ投稿", "おみくじ投稿", "効果音付き投稿", "絵文字だけ投稿", "21 文字チャレンジ", "ブロック高の時刻表示", "ブロック高", "新ブロックの区切り線", "価格で天気が変わる", "天気", "時間帯で景色が変わる", "空の色", "半減期カウントダウン", "半減期", "ドット絵", "手描きアイコン", "署名", "署名を描く", "写真フレームとステッカー", "ステッカー", "投稿を画像にして共有", "表示モード", "Instagram モード", "Hacker News モード", "2 ちゃんねるモード", "2ch", "LINE モード", "パソコン通信モード", "ターミナルモード", "RPG モード", "朝刊モード", "新聞", "実績バッジ", "実績", "今日のお題", "お題", "絵文字図鑑", "図鑑", "年間まとめ", "フォローおみくじ", "はじめましてボタン", "あいさつ", "穴に叫ぶ", "下書き供養", "供養", "相性チェック", "相性", "去年の今日", "風の便り", "ラジオモード", "読み上げ", "壁紙", "模様", "起動音", "季節フレーム", "季節", "消える投稿の煙", "狼煙ボタン", "狼煙", "合図", "Kemuri のハイライト", "ハイライト", "mixi モード", "マイミク", "Discord モード", "チャンネル", "回覧板モード", "回覧板", "ハンコ", "草モード", "草", "早送りモード", "早送り", "星空モード", "星空", "水槽モード", "水槽", "デスクトップモード", "ウィンドウ", "文通モード", "文通", "手紙", "燃える投稿", "大炎上", "リアクションの雨", "Zap コメントの吹き出し", "連打リアクション", "連打", "合いの手", "伝書鳩", "鳩", "Zap の着信音と振動", "着信音", "今日の焚き火", "割り勘 Zap", "割り勘", "投げ銭の瓶", "Zap ゴール", "みんなで遊ぶ", "焚き火部屋", "乾杯ボタン", "乾杯", "絵しりとり", "しりとり", "リレー小説・連歌", "リレー小説", "連歌", "じゃんけん", "深夜タイムライン", "深夜", "一斉投稿モード", "一斉投稿", "会場チェックイン", "チェックイン"], // i18n-ignore
   character: ["のろしくんを出す", "アプリの口調", "関西弁", "武士", "ギャル", "ゆるキャラ"], // i18n-ignore
@@ -38,7 +39,7 @@ export const SETTING_KEYWORDS: Record<string, string[]> = {
   dm: ["既読", "既読を送る・見る", "入力中", "入力中を送る・見る", "DM", "メッセージ", "既読をつけない", "オンライン", "オンラインを出す", "今ひま", "ステータス"], // i18n-ignore
   keyword: ["キーワード通知", "言葉を通知", "通知する言葉"], // i18n-ignore
   mute: ["ミュートする言葉", "ミュートした人", "リポストを非表示にした人", "ミュート一覧をそろえる", "ほかの端末・クライアントとそろえる", "非公開で書く", "ブロック"], // i18n-ignore
-  lists: ["ブックマークを、はじめから非公開にする", "非公開のブックマーク", "人のリスト", "非公開の項目を読む"], // i18n-ignore
+  lists: ["新しいブックマークを非公開に", "ブックマークを、はじめから非公開にする", "非公開のブックマーク", "人のリスト", "非公開の項目を読む"], // i18n-ignore
   safety: ["安全（スパム・荒らし対策）", "荒らし", "スパム", "知らない人の返信・通知", "スパムらしい投稿をたたむ", "知らない人の DM をリクエストに分ける", "フォローしている人の通報", "籠城モード", "城門", "PoW", "ミュート一覧を借りる", "この人は大丈夫"], // i18n-ignore
   privacy: ["プライバシーロック", "開くときに確かめる", "DM を開くとき", "パスコード", "Face ID", "Touch ID", "指紋", "確かめ直すまで"], // i18n-ignore
   relays: ["リレー（このアプリ）", "いつもつなぐリレー", "リレーを足す", "初期値に戻す", "公開リレー", "開発リレー", "つなぎ直す", "自分のリレー一覧（NIP-65）も使う", "おすすめの組", "日本向け", "世界向け"], // i18n-ignore
@@ -113,10 +114,24 @@ export function searchSettings(sections: SettingsSectionInfo[], query: string): 
   return [...strong, ...weak];
 }
 
-const openSection = (id: string) => router.push({ pathname: "/settings", params: { section: id } });
+/**
+ * 遊び機能のスイッチは、まとまりごとにたたんである。検索した言葉に当たる機能があれば、そのまとまりを開いて見せる
+ * （/settings?section=play&group=<id>）。当たらなければ、いままでどおりまとまりの画面だけ
+ */
+function playGroupFor(query: string): string | undefined {
+  const q = foldSearch(query);
+  if (!q) return undefined;
+  const hit = PLAY_FEATURES.find((f) => foldSearch(f.label).includes(q) || foldSearch(t(f.label)).includes(q));
+  return hit?.group;
+}
+
+const openSection = (id: string, query?: string) => {
+  const group = id === "play" && query ? playGroupFor(query) : undefined;
+  router.push({ pathname: "/settings", params: group ? { section: id, group } : { section: id } });
+};
 
 /** まとまりへの 1 行（色の四角・名前・いまの値・＞）。読み上げの名前は「<名前>の設定」（自動の確認もこれで探す） */
-export function SectionRow({ section, hint, right, valueText }: { section: SettingsSectionInfo; hint?: ReactNode; right?: ReactNode; valueText?: string }) {
+export function SectionRow({ section, hint, right, valueText, query }: { section: SettingsSectionInfo; hint?: ReactNode; right?: ReactNode; valueText?: string; query?: string }) {
   return (
     <Row
       icon={section.icon}
@@ -127,7 +142,7 @@ export function SectionRow({ section, hint, right, valueText }: { section: Setti
       accessibilityLabel={t("{title}の設定", { title: section.title })}
       // 右のいまの値は、名前に入れずに値として読ませる（名前は自動の確認が探している）
       accessibilityValue={valueText ? { text: valueText } : undefined}
-      onPress={() => openSection(section.id)}
+      onPress={() => openSection(section.id, query)}
     />
   );
 }
@@ -151,7 +166,7 @@ export function SettingsSearch({ sections, children, initialQuery }: { sections:
           returnKeyType="search"
           clearButtonMode="while-editing"
           onSubmitEditing={() => {
-            if (hits.length > 0) openSection(hits[0].section.id);
+            if (hits.length > 0) openSection(hits[0].section.id, query);
           }}
         />
       </View>
@@ -166,6 +181,7 @@ export function SettingsSearch({ sections, children, initialQuery }: { sections:
               <SectionRow
                 key={section.id}
                 section={section}
+                query={query}
                 hint={
                   <Txt tone={matched.length > 0 ? "accent" : "sub"} className="text-[12.5px] leading-[17px]" numberOfLines={1}>
                     {matched.length > 0 ? matched.slice(0, 3).join(t("・")) : section.hint}

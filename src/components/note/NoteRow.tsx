@@ -252,6 +252,7 @@ function Action({
   look,
   overlay,
   kick,
+  fluid = false,
 }: {
   kind: ActionKind;
   icon: IconName;
@@ -269,6 +270,8 @@ function Action({
   a11y: string;
   /** ボタンの形（設定 → 見た目） */
   look: ActionStyleId;
+  /** もちもち：中身の幅で枠を決める（数の長い札があって、等幅の枠からはみ出す投稿だけ） */
+  fluid?: boolean;
   /** ボタンの上に重ねる演出（Zap が払えたときの「+21」など） */
   overlay?: ReactNode;
   /**
@@ -281,13 +284,13 @@ function Action({
   const [hover, setHover] = useState(false);
   // 押すとぎゅっと縮み、離すとばねで弾んで戻る（押せる範囲は縮まない）
   const squish = useSquish(MOTION.pressIcon);
-  // もちもちは 4 つの枠の左に置き、余った幅を 4 つで等しく分ける。枠の幅のもとはボタンの中身（flexBasis auto）。
-  // 前は等幅（flex: 1＝もと 0）で、数の長い札（スタンプ＋数・⚡ 2.1k）が枠からはみ出し、375 の幅でとなりの札に重なっていた。「⋯」は縮めない
+  // もちもちは 4 つの等幅枠の左に置く（数の有無で位置をずらさない）。
+  // 数の長い札（スタンプ＋数・⚡ 2.1k）がある投稿だけは、等幅だと 375 の幅でとなりに重なるので、中身の幅をもとに分ける（fluid）。「⋯」は縮めない
   return (
     <View style={[
       look === "flat"
         ? { flexShrink: kind === "more" ? 0 : 1 }
-        : kind === "more" ? { flexShrink: 0, alignItems: "flex-end" } : { flexGrow: 1, flexShrink: 1, flexBasis: "auto", alignItems: "flex-start" },
+        : kind === "more" ? { flexShrink: 0, alignItems: "flex-end" } : fluid ? { flexGrow: 1, flexShrink: 1, flexBasis: "auto", alignItems: "flex-start" } : { flex: 1, alignItems: "flex-start" },
       overlay ? { zIndex: 5 } : null,
     ]}>
       <Pressable
@@ -476,7 +479,9 @@ export function NoteActions({ event, name, hideCounts = false }: { event: NDKEve
   const otherMine = mine.filter((l) => !isHeart(l));
   // 飾りなしのハートの数は、ハートだけを数える（ほかのスタンプは札に数が出るので、二重に数えない）。読み上げの数は今までどおり全体
   const hearts = flat ? Object.entries(s.emojis).reduce((n, [l, c]) => (isHeart(l) && c > 0 ? n + c : n), 0) : 0;
-  const reactCount = flat ? hearts : s.likes;
+  // ハートの代わりに自分のスタンプ・ワンタップのものを出しているときは、そのアイコンにハートの数を添えると食い違うので、全体の数
+  const flatHeartIcon = flat && otherMine.length === 0 && isHeartQuick(quick.label);
+  const reactCount = flatHeartIcon ? hearts : s.likes;
   // ワンタップで付けるものをハートでないもの（スタンプなど）にしていたら、まだ付けていないあいだは、それを淡く出す（押すと何が付くかわかるように）
   const flatGlyph = !flat ? undefined : otherMine.length > 0 ? (
     <Pending on={!s.mine[otherMine.at(-1)!]?.id}>
@@ -502,6 +507,10 @@ export function NoteActions({ event, name, hideCounts = false }: { event: NDKEve
     ) : undefined;
 
   // 詰めて、間を均等にあける（狭い iPhone のスレッドの返信でもはみ出さない）
+  // もちもちで、等幅の枠に入りきらない札（3 文字からの数・自分のスタンプ＋数）がある投稿だけ、中身の幅で枠を分ける
+  const shown = hideCounts ? [] : [s.replies, s.reposts, reactCount, s.zapSats].filter((n) => n > 0).map((n) => compactNumber(n));
+  const fluid = !flat && (shown.some((c) => c.length >= 3) || (mine.length > 0 && !hideCounts && reactCount > 0));
+
   return (
     <RollScope.Provider value={event.id}>
     <View
@@ -510,6 +519,7 @@ export function NoteActions({ event, name, hideCounts = false }: { event: NDKEve
     >
       <Action
         look={look}
+        fluid={fluid}
         kind="reply"
         icon="reply"
         count={!hideCounts && s.replies ? compactNumber(s.replies) : undefined}
@@ -520,6 +530,7 @@ export function NoteActions({ event, name, hideCounts = false }: { event: NDKEve
       />
       <Action
         look={look}
+        fluid={fluid}
         kind="repost"
         icon="repost"
         count={!hideCounts && s.reposts ? compactNumber(s.reposts) : undefined}
@@ -532,6 +543,7 @@ export function NoteActions({ event, name, hideCounts = false }: { event: NDKEve
       />
       <Action
         look={look}
+        fluid={fluid}
         kind="react"
         icon={flat ? (s.likedByMe ? "heart-filled" : "heart") : "plus"}
         glyph={reactGlyph}
@@ -553,6 +565,7 @@ export function NoteActions({ event, name, hideCounts = false }: { event: NDKEve
       />
       <Action
         look={look}
+        fluid={fluid}
         kind="zap"
         icon={s.zappedByMe ? "zap-filled" : "zap"}
         count={!hideCounts && s.zapSats ? compactNumber(s.zapSats) : undefined}

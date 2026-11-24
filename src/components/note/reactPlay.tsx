@@ -3,6 +3,7 @@
 //   並びは 設定 →「遊び機能」の細かい設定で変えられる（lib/play/opts.ts の chimeIn.list）。送るのはふつうの kind 7（中身がその文字）
 // - 連打リアクション（rapidReact。初期オフ）：投稿の「⋯」→「そのほか」→「連打する」。押した回数を数え、1 つの kind 7 に
 //   独自タグ ["noroshi-count", 回数]（1〜100。lib/play/reactMath.ts）を付けて送る。ほかのアプリでは、ふつうの 1 つのリアクション
+import { playSettingsParams } from "@/lib/play/features";
 import type { NDKEvent } from "@nostr-dev-kit/ndk";
 import { router } from "expo-router";
 import { useState } from "react";
@@ -82,7 +83,7 @@ export function ChimeRow({ selected, onPick }: { selected: string[]; onPick: (te
         to={MOTION.pressIcon}
         onPress={() => {
           closeSheet();
-          router.push({ pathname: "/settings", params: { section: "play" } });
+          router.push({ pathname: "/settings", params: playSettingsParams("chimeIn") });
         }}
       >
         {/* 押せる部品とわかるよう、丸い地に載せる（並びを変える設定へ移る） */}

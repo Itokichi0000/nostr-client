@@ -217,3 +217,13 @@ export function pickMode(available: string[], chosen: string | undefined): strin
   if (chosen && available.includes(chosen)) return chosen;
   return available[0] ?? "timeline";
 }
+
+/**
+ * 設定の「音・演出・遊び」を、その機能のまとまりを開いた形で開くための引数（/settings?section=play&group=<id>）。
+ * 遊び機能のスイッチはまとまりごとにたたんであるので、まとまりを渡さないと目的のスイッチが見えない。
+ * key は機能の id か、日本語の名前（オフの画面は名前しか持っていないことがある）
+ */
+export function playSettingsParams(key?: string): { section: "play"; group?: string } {
+  const f = key ? PLAY_FEATURES.find((x) => x.id === key || x.label === key) : undefined;
+  return f ? { section: "play", group: f.group } : { section: "play" };
+}

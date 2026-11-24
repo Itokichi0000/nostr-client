@@ -5,6 +5,7 @@
 // - 再生を始めたときの並びで読む（読んでいるあいだに新着が来ても、順番がずれない）
 // - 画面を離れたら止める
 // iPhone・Android は読み上げのネイティブの部品（expo-speech）が要るので、今回は出さない（features.ts の platforms）
+import { playSettingsParams } from "@/lib/play/features";
 import { useUserProfilesStore } from "@nostr-dev-kit/react";
 import type { NDKEvent } from "@nostr-dev-kit/ndk";
 import { router, useFocusEffect } from "expo-router";
@@ -88,7 +89,7 @@ export default function RadioScreen() {
           <EmptyState
             title={t("ラジオモードはオフになっています")}
             body={t("設定 →「遊び機能」でオンにすると、ここで聴けます（パソコン・ブラウザだけ）")}
-            action={{ label: t("遊び機能の設定を開く"), icon: "gear", onPress: () => router.push({ pathname: "/settings", params: { section: "play" } }) }}
+            action={{ label: t("遊び機能の設定を開く"), icon: "gear", onPress: () => router.push({ pathname: "/settings", params: playSettingsParams("radioMode") }) }}
           />
         )}
       </Window>
