@@ -8,8 +8,36 @@ import { BodyText, Txt } from "@/components/Txt";
 import { t } from "@/i18n";
 import { feedback } from "@/lib/feedback";
 import { formatNumber } from "@/lib/format";
+import { usePrefs, type HapticLevel } from "@/lib/prefs";
 import { cleanZapPresets, DEFAULT_ZAP_PRESETS, MAX_ZAP_PRESETS, MAX_ZAP_SATS, TEXT_SCALES, useUxPrefs } from "@/lib/uxPrefs";
 import { Block, Card, ChoiceRow } from "./parts";
+
+/** 訳す文の印（ここでは訳さず、出すところで t() を通す） */
+const tr = (ja: string) => ja;
+
+/** 触覚の強さ（iPhone・Android だけ。Web・Mac は触覚がない）。選ぶと、その強さで試しに震わせる */
+const HAPTIC_CHOICES: { id: HapticLevel; label: string; desc: string }[] = [
+  { id: "off", label: tr("オフ"), desc: tr("震わせません（通知の振動は端末の設定に従います）") },
+  { id: "gentle", label: tr("ひかえめ"), desc: tr("いいね・長押し・送れたときだけ、そっと震えます") },
+  { id: "normal", label: tr("ふつう"), desc: tr("タブやスイッチの切り替えにも、軽い手ごたえを返します") },
+  { id: "strong", label: tr("しっかり"), desc: tr("どれも一段強く震えます") },
+];
+
+export function HapticChoice() {
+  const level = usePrefs((s) => s.haptics);
+  const setLevel = usePrefs((s) => s.setHaptics);
+  return (
+    <ChoiceRow
+      label={t("触覚")}
+      options={HAPTIC_CHOICES.map((c) => ({ ...c, label: t(c.label), desc: t(c.desc) }))}
+      value={level}
+      onChange={(id) => {
+        setLevel(id);
+        feedback.preview();
+      }}
+    />
+  );
+}
 
 /** 文字の大きさ（小・ふつう・大・特大）。選ぶと、下の見本がその大きさになる。投稿・DM・自己紹介の文に効く */
 export function TextSizeChoice() {

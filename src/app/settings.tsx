@@ -13,7 +13,6 @@ import { useLookName } from "@/components/settings/LookPickers";
 import { useWide } from "@/hooks/useWide";
 import { openQuickReactionChooser } from "@/components/note/quickReaction";
 import { Icon, type IconName } from "@/components/icons/Icon";
-import { MOTION, Squish } from "@/components/motion";
 import { SafetySettings, useFortressLeft } from "@/components/settings/SafetySettings";
 import { ReactionGlyph } from "@/components/note/NoteRow";
 import { openSheet } from "@/components/overlay/ActionSheet";
@@ -24,7 +23,7 @@ import { Diagnostics } from "@/components/settings/Diagnostics";
 import { CharacterSettings } from "@/components/settings/CharacterSettings";
 import { PlaySettings } from "@/components/settings/PlaySettings";
 import { PostingSettings } from "@/components/settings/PostingSettings";
-import { Block, ButtonRow, Card, ChoiceRow, Footnote, GroupTitle, IconTile, isRelayUrl, RelayRow, Row, RowLine, SwitchRow, useIsConnected } from "@/components/settings/parts";
+import { Block, ButtonRow, Card, ChoiceRow, Footnote, GroupTitle, isRelayUrl, RelayRow, Row, RowLine, SwitchRow, useIsConnected } from "@/components/settings/parts";
 import { RelayListEditor, type EditableRelay } from "@/components/settings/RelayListEditor";
 import { RelayPresetsCard } from "@/components/settings/RelayPresets";
 import { TextField } from "@/components/TextField";
@@ -40,7 +39,7 @@ import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber, npubOf } from "@/lib/format";
 import { openUrl } from "@/lib/openUrl";
 import { usePlayFlags } from "@/lib/play/flags";
-import { DEFAULT_LAYOUT, MAX_ALERT_WORDS, NOTIFY_TYPES, usePrefs, type HapticLevel, type NotifyType } from "@/lib/prefs";
+import { DEFAULT_LAYOUT, MAX_ALERT_WORDS, NOTIFY_TYPES, usePrefs, type NotifyType } from "@/lib/prefs";
 import { usePrivacyLock } from "@/lib/privacyLock";
 import { APP_TONES } from "@/lib/tone";
 import { publishDmRelayList, publishRelayList } from "@/nostr/actions";
@@ -56,7 +55,6 @@ import { pushConfigured, unregisterPush } from "@/nostr/push";
 import { connectWallet, disconnectWallet, loadWallet, useWallet } from "@/nostr/wallet";
 // ワンタップでつなぐ・最近の出入り（Amethyst・お金）
 import { WalletHistory, WalletPairButton } from "@/components/settings/WalletExtras";
-import { useTheme } from "@/theme/ThemeProvider";
 import { t, useLang, tc } from "@/i18n";
 import { TranslateSettings } from "@/components/note/TranslateSettings";
 import { THEME_MODES } from "@/theme/themes";
@@ -71,7 +69,7 @@ import { forgetAccountData, forgetDeviceData } from "@/nostr/forgetAccount";
 import { UnlockDeclinedError } from "@/nostr/keyUnlock";
 // Amethyst・細かい動き（書く）：設定の中を探す・文字の大きさ・Zap の金額の並び
 import { SectionRow, SettingsSearch, type SettingsSectionInfo } from "@/components/settings/SettingsSearch";
-import { TextSizeChoice, ZapPresetEditor } from "@/components/settings/UxSettings";
+import { HapticChoice, TextSizeChoice, ZapPresetEditor } from "@/components/settings/UxSettings";
 import { useUxPrefs } from "@/lib/uxPrefs";
 import { stripTrailingSlashes } from "@/lib/urlParts";
 
@@ -106,22 +104,22 @@ function BootLog() {
   const connected = useConnectedRelays().length;
   const config = Constants.expoConfig;
   const rows: [string, string][] = [
-    ["app", `${config?.name ?? "?"} ${config?.version ?? "?"}`],
+    [t("アプリ"), `${config?.name ?? "?"} ${config?.version ?? "?"}`],
     // 作ったときのコード（Mac アプリは desktop/build-web.mjs、iPhone は scripts/iphone.sh、EAS Build は app.config.js が入れる）。更新できたかをここで見分ける
-    ["build", process.env.EXPO_PUBLIC_BUILD_ID ?? (config?.extra as { buildId?: string } | undefined)?.buildId ?? "—"],
+    [t("ビルド"), process.env.EXPO_PUBLIC_BUILD_ID ?? (config?.extra as { buildId?: string } | undefined)?.buildId ?? "—"],
     // ビルドし直さずに届いた更新（EAS Update）。npm run update で送ったものが入っているかを見分ける
-    ["update", appUpdateLabel()],
-    ["expo sdk", config?.sdkVersion ?? "?"],
-    ["os", `${Platform.OS} ${Platform.Version}`],
-    ["runtime", runtimeLabel()],
-    ["relays", t("{mode} · {n} 接続中", { mode: relayMode === "dev" ? t("開発リレー") : t("公開リレー"), n: connected })],
+    [t("更新"), appUpdateLabel()],
+    ["Expo SDK", config?.sdkVersion ?? "?"],
+    ["OS", `${Platform.OS} ${Platform.Version}`],
+    [t("動いている環境"), runtimeLabel()],
+    [t("リレー"), t("{mode} · {n} 接続中", { mode: relayMode === "dev" ? t("開発リレー") : t("公開リレー"), n: connected })],
   ];
   return (
     <>
       {rows.map(([k, v]) => (
         <View key={k} className="min-h-[44px] flex-row items-center gap-[12px] px-[16px] py-[9px]">
           <RowLine />
-          <Txt className="w-[78px] text-[14.5px]">{k}</Txt>
+          <Txt className="w-[96px] text-[14.5px]">{k}</Txt>
           <Txt tone="sub" className="flex-1 text-right text-[13.5px]" selectable numberOfLines={2}>
             {v}
           </Txt>
@@ -139,30 +137,6 @@ const NOTIFY_LABEL: Record<NotifyType, string> = {
   zap: "Zap",
   dm: "DM",
 };
-
-/** 触覚の強さ（iPhone・Android だけ。Web・Mac は触覚がない）。選ぶと、その強さで試しに震わせる */
-const HAPTIC_CHOICES: { id: HapticLevel; label: string; desc: string }[] = [
-  { id: "off", label: tr("オフ"), desc: tr("震わせません（通知の振動は端末の設定に従います）") },
-  { id: "gentle", label: tr("ひかえめ"), desc: tr("いいね・長押し・送れたときだけ、そっと震えます") },
-  { id: "normal", label: tr("ふつう"), desc: tr("タブやスイッチの切り替えにも、軽い手ごたえを返します") },
-  { id: "strong", label: tr("しっかり"), desc: tr("どれも一段強く震えます") },
-];
-
-function HapticChoice() {
-  const level = usePrefs((s) => s.haptics);
-  const setLevel = usePrefs((s) => s.setHaptics);
-  return (
-    <ChoiceRow
-      label={t("触覚")}
-      options={HAPTIC_CHOICES.map((c) => ({ ...c, label: t(c.label), desc: t(c.desc) }))}
-      value={level}
-      onChange={(id) => {
-        setLevel(id);
-        feedback.preview();
-      }}
-    />
-  );
-}
 
 /** 画像・動画を置く Blossom サーバー。入力を確定したときだけ保存する */
 function MediaServerField() {
@@ -217,59 +191,55 @@ function MutedUser({ pubkey, onUnmute, what: whatProp }: { pubkey: string; onUnm
   );
 }
 
-type GroupId = "account" | "look" | "notify" | "safety" | "money" | "relay" | "other";
+/** hidden：一覧に出さないまとまり（親のまとまりの画面から開く。検索と /settings?section=<id> は今までどおり開ける） */
+type GroupId = "account" | "look" | "notify" | "safety" | "money" | "relay" | "other" | "hidden";
 
 /** 設定の一覧のまとまり（上から順に。アカウントは一覧のいちばん上のカード） */
-const GROUPS: { id: Exclude<GroupId, "account">; title: string }[] = [
+const GROUPS: { id: Exclude<GroupId, "account" | "hidden">; title: string }[] = [
   { id: "look", title: tr("見た目と操作") },
-  { id: "notify", title: tr("通知") },
+  { id: "notify", title: tr("通知と DM") },
   { id: "safety", title: tr("安全とプライバシー") },
   { id: "money", title: tr("ウォレットとリスト") },
   { id: "relay", title: tr("リレーとサーバー") },
   { id: "other", title: tr("そのほか") },
 ];
 
-type SectionDef = SettingsSectionInfo & { group: GroupId };
+/** parent：一覧に出さないまとまりを開く、親のまとまり。search：false なら設定の検索に出さない（中身がほかのまとまりにもあるもの） */
+type SectionDef = SettingsSectionInfo & { group: GroupId; parent?: string; search?: false };
 
 /**
  * 設定のまとまり。はじめは一覧だけを出し、押したまとまりだけを開く（1 画面に全部を並べると、長すぎて探せなかった）。
  * 一覧では名前と色の四角だけを出し（説明を並べると読みにくかった）、hint は探すときに使う。
- * color はまとまりごとに変える（同じ色のアイコンが 23 並ぶと見分けられなかった）
+ * color はまとまりごとに変える（同じ色のアイコンが 23 並ぶと見分けられなかった）。
+ * 2026-11-25 本人の「設定の項目が多すぎる」：一覧に出すのは 13 にしぼり、あまり触らないもの（リレーの細かい一覧・重さの記録など）は
+ * group "hidden" にして、親のまとまりの画面のいちばん下から開く（id は変えない。ほかの画面・通知・自動の確認がこの URL で開く）
  */
 const SECTIONS: SectionDef[] = [
   { id: "account", title: tr("アカウント"), icon: "user", color: "#5e5ce6", hint: tr("ログインのしかた・アカウントの切り替え・ログアウト"), group: "account" },
   { id: "look", title: tr("見た目"), icon: "eye", color: "#7c5cff", hint: isWeb ? tr("テーマ（ライト・ダーク）・色と投稿の見た目・文字の大きさ") : tr("テーマ（ライト・ダーク）・色と投稿の見た目"), group: "look" },
   { id: "display", title: tr("タイムラインと表示"), icon: "list", color: "#0a84ff", hint: tr("返信を出す・画像を押すまで読まない・リンクのプレビュー・足あと"), group: "look" },
   { id: "posting", title: tr("投稿"), icon: "edit", color: "#ff9f0a", hint: tr("送信の取り消し・書き直しの出し方・下書きをそろえる"), group: "look" },
-  { id: "effects", title: isWeb ? tr("音と演出") : tr("音・触覚・演出"), icon: "flame", color: "#ff375f", hint: isWeb ? tr("効果音・Zap の花火・流れ星") : tr("効果音・触覚の強さ・Zap の花火・流れ星"), group: "look" },
-  { id: "play", title: tr("遊び機能"), icon: "target", color: "#ff3d8b", hint: tr("演出・遊びの機能をひとつずつオン・オフ"), group: "look" },
-  { id: "character", title: tr("のろしくんと口調"), icon: "smile", color: "#e6a800", hint: tr("ゆるキャラを出す・アプリの口調（関西弁・武士・ギャル）"), group: "look" },
-  { id: "push", title: tr("プッシュ通知"), icon: "bell", color: "#ff3b30", hint: tr("アプリを閉じているあいだの通知"), group: "notify" },
-  { id: "alerts", title: tr("通知の出し方"), icon: "clock", color: "#af52de", hint: tr("おやすみ時間・フォロー中だけ・切った会話"), group: "notify" },
-  { id: "dm", title: tr("DM の既読と入力中"), icon: "mail", color: "#ff6b9a", hint: tr("既読・入力中…を送る・見る（1 対 1 の DM）"), group: "notify" },
-  { id: "keyword", title: tr("キーワード通知"), icon: "search", color: "#34c759", hint: tr("言葉を含む投稿を通知に出す"), group: "notify" },
+  { id: "play", title: tr("音・演出・遊び"), icon: "flame", color: "#ff3d8b", hint: isWeb ? tr("効果音・Zap の花火・流れ星・遊び機能") : tr("効果音・触覚・Zap の花火・流れ星・遊び機能"), group: "look" },
+  // 中身は「音・演出・遊び」の上にもある（前の版の URL で開けるように残す）
+  { id: "effects", title: isWeb ? tr("音と演出") : tr("音・触覚・演出"), icon: "flame", color: "#ff375f", hint: isWeb ? tr("効果音・Zap の花火・流れ星") : tr("効果音・触覚の強さ・Zap の花火・流れ星"), group: "hidden", parent: "play", search: false },
+  { id: "character", title: tr("のろしくんと口調"), icon: "smile", color: "#e6a800", hint: tr("ゆるキャラを出す・アプリの口調（関西弁・武士・ギャル）"), group: "hidden", parent: "play" },
+  { id: "alerts", title: tr("通知"), icon: "bell", color: "#af52de", hint: tr("おやすみ時間・フォロー中だけ・キーワード・プッシュ通知"), group: "notify" },
+  { id: "keyword", title: tr("キーワード通知"), icon: "search", color: "#34c759", hint: tr("言葉を含む投稿を通知に出す"), group: "hidden", parent: "alerts" },
+  { id: "push", title: tr("プッシュ通知"), icon: "bell", color: "#ff3b30", hint: tr("アプリを閉じているあいだの通知"), group: "hidden", parent: "alerts" },
+  { id: "dm", title: tr("DM"), icon: "mail", color: "#ff6b9a", hint: tr("既読・入力中・オンライン"), group: "notify" },
   { id: "safety", title: tr("安全（スパム対策）"), icon: "shield", color: "#30a46c", hint: tr("知らない人・スパム・通報・籠城モード"), group: "safety" },
   { id: "mute", title: tr("ミュート"), icon: "mute", color: "#7d8592", hint: tr("見たくない人・言葉"), group: "safety" },
   { id: "privacy", title: tr("プライバシーロック"), icon: "lock", color: "#3a7bd5", hint: tr("開くとき・DM を開くときに本人を確かめる"), group: "safety" },
   { id: "wallet", title: tr("ウォレット（NWC）"), icon: "zap", color: "#f7931a", hint: tr("Zap を払うウォレット・金額"), group: "money" },
   { id: "lists", title: tr("ブックマークとリスト"), icon: "bookmark", color: "#3d8bfd", hint: tr("非公開のブックマーク・人のリスト"), group: "money" },
-  { id: "relays", title: tr("リレー"), icon: "server", color: "#0f9d8a", hint: tr("このアプリがつなぐリレー"), group: "relay" },
-  { id: "nip65", title: tr("自分のリレー一覧"), icon: "globe", color: "#17a2b8", hint: tr("ほかのクライアントにも伝わる一覧（NIP-65）"), group: "relay" },
-  { id: "dmRelays", title: tr("DM を受け取るリレー"), icon: "mail", color: "#5856d6", hint: tr("相手が DM を送る先（kind 10050）"), group: "relay" },
-  { id: "searchRelays", title: tr("検索のリレー"), icon: "search", color: "#2f8cf0", hint: tr("さがす・キーワード通知に使うリレー（kind 10007）"), group: "relay" },
-  { id: "blockedRelays", title: tr("使わないリレー"), icon: "close", color: "#c2410c", hint: tr("これから新しくつながないリレー（NIP-51）"), group: "relay" },
+  { id: "relays", title: tr("リレー"), icon: "server", color: "#0f9d8a", hint: tr("つなぐリレー・自分のリレー一覧・DM 用・検索用"), group: "relay" },
+  { id: "nip65", title: tr("自分のリレー一覧"), icon: "globe", color: "#17a2b8", hint: tr("ほかのクライアントにも伝わる一覧（NIP-65）"), group: "hidden", parent: "relays" },
+  { id: "dmRelays", title: tr("DM を受け取るリレー"), icon: "mail", color: "#5856d6", hint: tr("相手が DM を送る先（kind 10050）"), group: "hidden", parent: "relays" },
+  { id: "searchRelays", title: tr("検索のリレー"), icon: "search", color: "#2f8cf0", hint: tr("さがす・キーワード通知に使うリレー（kind 10007）"), group: "hidden", parent: "relays" },
+  { id: "blockedRelays", title: tr("使わないリレー"), icon: "close", color: "#c2410c", hint: tr("これから新しくつながないリレー（NIP-51）"), group: "hidden", parent: "relays" },
   { id: "upload", title: tr("画像・動画のアップロード"), icon: "image", color: "#e85d75", hint: tr("写真・動画を置くサーバー（Blossom）"), group: "relay" },
-  { id: "perf", title: tr("重さの記録"), icon: "sliders", color: "#6b7280", hint: tr("重いと感じたときに送る記録"), group: "other" },
-  { id: "about", title: tr("アプリの情報"), icon: "article", color: "#8e8e93", hint: tr("版・動いている環境・利用規約"), group: "other" },
-];
-
-/** 一覧のいちばん上に並べる、よく使うまとまり（大きな四角で押しやすく） */
-/** en：英語の画面で四角に出す短い名前（四角が狭く、訳のままでは切れるもの） */
-const QUICK: { id: string; label: string; en?: string }[] = [
-  { id: "look", label: tr("見た目"), en: "Look" },
-  { id: "alerts", label: tr("通知の出し方"), en: "Alerts" },
-  { id: "mute", label: tr("ミュート") },
-  { id: "relays", label: tr("リレー") },
+  { id: "about", title: tr("アプリの情報"), icon: "article", color: "#8e8e93", hint: tr("版・動いている環境・利用規約・重さの記録"), group: "other" },
+  { id: "perf", title: tr("重さの記録"), icon: "sliders", color: "#6b7280", hint: tr("重いと感じたときに送る記録"), group: "hidden", parent: "about" },
 ];
 
 const openSection = (id: string) => router.push({ pathname: "/settings", params: { section: id } });
@@ -278,7 +248,7 @@ const openSection = (id: string) => router.push({ pathname: "/settings", params:
 function ValueText({ text }: { text: string | null | undefined }) {
   if (!text) return null;
   return (
-    <Txt tone="sub" className="shrink text-[14px]" numberOfLines={1} style={{ maxWidth: 150 }}>
+    <Txt tone="sub" className="shrink text-[14.5px]" numberOfLines={1} style={{ maxWidth: 150 }}>
       {text}
     </Txt>
   );
@@ -304,7 +274,8 @@ function AlertsValue({ section }: ValueProps) {
 function DmValue({ section }: ValueProps) {
   const read = usePrefs((s) => s.readReceipts);
   const typing = usePrefs((s) => s.typingIndicator);
-  return <ValueRow section={section} text={read && typing ? t("オン") : read || typing ? t("一部オン") : t("オフ")} />;
+  // 初め（どちらもオン）のときは出さない。変えたときだけ出す（ほかの行と同じ）
+  return <ValueRow section={section} text={read && typing ? null : read || typing ? t("一部オン") : t("オフ")} />;
 }
 function PlayValue({ section }: ValueProps) {
   const fxOff = usePlayFlags((s) => s.fxOff);
@@ -327,7 +298,7 @@ function CharacterValue({ section }: ValueProps) {
 }
 function PrivacyValue({ section }: ValueProps) {
   const lock = usePrivacyLock((s) => s.mode);
-  return <ValueRow section={section} text={lock === "app" ? t("開くとき") : lock === "dm" ? t("DM だけ") : t("オフ")} />;
+  return <ValueRow section={section} text={lock === "app" ? t("開くとき") : lock === "dm" ? t("DM だけ") : null} />;
 }
 function SafetyValue({ section }: ValueProps) {
   const fortress = useFortressLeft();
@@ -335,7 +306,7 @@ function SafetyValue({ section }: ValueProps) {
 }
 function WalletValue({ section }: ValueProps) {
   const wallet = useWallet();
-  return <ValueRow section={section} text={wallet.status === "ready" ? (wallet.alias ?? t("つないでいます")) : t("なし")} />;
+  return <ValueRow section={section} text={wallet.status === "ready" ? (wallet.alias ?? t("つないでいます")) : null} />;
 }
 function RelaysValue({ section }: ValueProps) {
   const relayMode = usePrefs((s) => s.relayMode);
@@ -390,60 +361,46 @@ function AccountCard() {
   );
 }
 
-const QUICK_TILE = { flex: 1, minWidth: 0 } as const;
+/** 訳した名前・説明のまとまり（一覧・検索・親の画面の行で使う） */
+const translated = (s: SectionDef): SectionDef => ({ ...s, title: t(s.title), hint: t(s.hint) });
 
-/** よく使うまとまり：横に 4 つ並べた大きな四角 */
-function QuickTiles() {
-  const { colors } = useTheme();
-  const english = useLang() === "en";
+/** いまの値つきのまとまりへの 1 行 */
+function SectionLink({ section }: { section: SectionDef }) {
+  const Value = SECTION_VALUES[section.id];
+  return Value ? <Value section={section} /> : <SectionRow section={section} />;
+}
+
+/** 親のまとまりの画面：一覧に出さない子のまとまりへの行（リレーの細かい一覧・重さの記録など） */
+function SubSections({ parent, title, footer }: { parent: string; title?: string; footer?: string }) {
+  const children = SECTIONS.filter((s) => s.parent === parent && s.search !== false).map(translated);
+  if (children.length === 0) return null;
   return (
-    <View className="mx-[16px] mb-[22px] flex-row gap-[6px]">
-      {QUICK.map((q) => {
-        const sec = SECTIONS.find((s) => s.id === q.id);
-        if (!sec) return null;
-        return (
-          <Squish
-            key={q.id}
-            accessibilityRole="button"
-            accessibilityLabel={t("{label}（よく使う設定）", { label: t(q.label) })}
-            onPress={() => {
-              feedback.tap();
-              openSection(q.id);
-            }}
-            to={MOTION.press}
-            style={QUICK_TILE}
-            faceStyle={{ alignItems: "center", gap: 7, paddingTop: 13, paddingBottom: 11, paddingHorizontal: 2, borderRadius: 16, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.panel }}
-          >
-            <IconTile icon={sec.icon} color={sec.color} size={38} />
-            <Txt className="text-center text-[12px] font-bold" numberOfLines={2} maxFontSizeMultiplier={1.3}>
-              {english && q.en ? q.en : t(q.label)}
-            </Txt>
-          </Squish>
-        );
-      })}
-    </View>
+    <Card title={title} footer={footer} testID={`settings-sub-${parent}`}>
+      {children.map((s) => (
+        <SectionLink key={s.id} section={s} />
+      ))}
+    </Card>
   );
 }
 
-/** 設定のはじめの画面：いまのアカウント・よく使うもの・まとまりごとのカード */
+/** 設定のはじめの画面：いまのアカウント・まとまりごとのカード（2026-11-25 によく使う 4 つの四角はやめた。すぐ下の行と同じだった） */
 function SettingsMenu({ initialQuery }: { initialQuery?: string }) {
   // 名前・説明はここで訳す（探すときも、訳した名前で当たるように）
-  const sections = useMemo(() => SECTIONS.map((s) => ({ ...s, title: t(s.title), hint: t(s.hint) })), []);
+  // 一覧に出さないまとまりも、探せば当たる（中身がほかにもあるものは除く）
+  const sections = useMemo(() => SECTIONS.filter((s) => s.search !== false).map(translated), []);
   return (
     <ScrollView className="bg-page" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingBottom: 32 }}>
       {/* 設定の中を探す：打っているあいだは、一覧の代わりに当たったまとまりを出す（components/settings/SettingsSearch.tsx） */}
       <SettingsSearch sections={sections} initialQuery={initialQuery}>
         <AccountCard />
-        <QuickTiles />
         {GROUPS.map((g) => (
           <Card key={g.id} title={t(g.title)} testID={`settings-group-${g.id}`}>
-            {sections.filter((s) => s.group === g.id).map((s) => {
-              const Value = SECTION_VALUES[s.id];
-              return Value ? <Value key={s.id} section={s} /> : <SectionRow key={s.id} section={s} />;
-            })}
+            {sections.filter((s) => s.group === g.id).map((s) => (
+              <SectionLink key={s.id} section={s} />
+            ))}
           </Card>
         ))}
-        <Txt tone="sub" className="px-[28px] text-center text-[11.5px]">
+        <Txt tone="sub" className="px-[32px] text-center text-[11.5px]">
           {`Noroshi ${Constants.expoConfig?.version ?? ""}`}
         </Txt>
       </SettingsSearch>
@@ -466,7 +423,7 @@ function loginNote(mode: SignerMode, persisted: boolean | undefined): string {
 }
 
 export default function SettingsScreen() {
-  const { section, q } = useLocalSearchParams<{ section?: string; q?: string | string[] }>();
+  const { section, q, group } = useLocalSearchParams<{ section?: string; q?: string | string[]; group?: string | string[] }>();
   const current = SECTIONS.find((s) => s.id === section);
   // メニューの「設定の中をさがす」から渡された言葉（同じ名前が 2 つ書かれると配列で届くので、文字列だけを使う）
   const initialQuery = typeof q === "string" ? q.slice(0, 60) : undefined;
@@ -730,23 +687,8 @@ export default function SettingsScreen() {
           <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive" className="bg-page" contentContainerStyle={{ paddingTop: 18, paddingBottom: 28 }}>
             {show("look") ? (
               <>
-                {/* 画面の言葉（src/i18n）。端末に合わせる・日本語・English */}
-                <Card title={t("言語")} footer={t("端末の言葉が日本語なら日本語、それ以外なら英語で出します")}>
-                  <ChoiceRow
-                    label={t("表示する言葉")}
-                    title={t("言語")}
-                    options={[
-                      { id: "auto", label: t("端末に合わせる") },
-                      { id: "ja", label: "日本語" }, // i18n-ignore（言葉の名前はその言葉で出す）
-                      { id: "en", label: "English" },
-                    ]}
-                    value={prefs.language}
-                    onChange={(id) => prefs.setLanguage(id)}
-                  />
-                </Card>
-                {/* 投稿の翻訳（本文の下の「翻訳する」・自動で訳す。components/note/TranslateSettings.tsx） */}
-                <TranslateSettings />
-                <Card>
+                {/* いちばんよく変える明るさと、色と投稿の見た目（見本を見ながら選ぶ画面 app/look.tsx）を上に */}
+                <Card footer={t("見本を見ながら、投稿の並べ方・ボタン・メインの色・プロフィールの形を選べます。")}>
                   <ChoiceRow
                     label={t("明るさ")}
                     title={t("テーマ")}
@@ -754,14 +696,9 @@ export default function SettingsScreen() {
                     value={prefs.themeMode}
                     onChange={(id) => prefs.setThemeMode(id)}
                   />
-                </Card>
-                {/* 色（明るさ・メインの色）と投稿の見た目は、見本を見ながら選ぶ画面（app/look.tsx）で */}
-                <Card title={t("色と投稿")} footer={t("見本を見ながら、投稿の並べ方・ボタン・明るさ・メインの色・プロフィールの形を選べます。")}>
                   <Row
                     icon="smile"
-                    iconColor="#ff7a2f"
                     label={t("色と投稿の見た目")}
-                    bold
                     value={lookName}
                     accessibilityLabel={t("色と投稿の見た目（いまは {name}）", { name: lookName })}
                     onPress={() => router.push("/look")}
@@ -783,15 +720,31 @@ export default function SettingsScreen() {
                     />
                   </Card>
                 ) : null}
+                {/* 画面の言葉（src/i18n）。端末に合わせる・日本語・English */}
+                <Card title={t("言語")} footer={t("端末の言葉が日本語なら日本語、それ以外なら英語で出します")}>
+                  <ChoiceRow
+                    label={t("表示する言葉")}
+                    title={t("言語")}
+                    options={[
+                      { id: "auto", label: t("端末に合わせる") },
+                      { id: "ja", label: "日本語" }, // i18n-ignore（言葉の名前はその言葉で出す）
+                      { id: "en", label: "English" },
+                    ]}
+                    value={prefs.language}
+                    onChange={(id) => prefs.setLanguage(id)}
+                  />
+                </Card>
+                {/* 投稿の翻訳（本文の下の「翻訳する」・自動で訳す。components/note/TranslateSettings.tsx） */}
+                <TranslateSettings />
               </>
             ) : null}
 
             {show("display") ? (
               <>
-                <Card title={t("リアクション")}>
+                <Card title={t("リアクション")} footer={t("枠つきのボタンでは、＋ の長押しで付きます。")}>
                   <Row
                     label={t("ワンタップで付けるリアクション")}
-                    hint={t("ハートを押したとき（枠つきのボタンでは ＋ の長押し）・写真のダブルタップで付くもの")}
+                    hint={t("ハート・写真のダブルタップで付くもの")}
                     onPress={openQuickReactionChooser}
                     right={
                       <View className="h-[34px] w-[34px] items-center justify-center rounded-full bg-chip">
@@ -829,7 +782,12 @@ export default function SettingsScreen() {
               </>
             ) : null}
 
-            {show("play") ? <PlaySettings /> : null}
+            {show("play") ? (
+              <PlaySettings
+                openGroup={typeof group === "string" ? group : undefined}
+                extra={<SubSections parent="play" />}
+              />
+            ) : null}
             {show("character") ? <CharacterSettings /> : null}
             {show("posting") ? <PostingSettings /> : null}
 
@@ -1012,7 +970,7 @@ export default function SettingsScreen() {
                     </>
                   ) : null}
                 </Card>
-                <Card title={t("通知に出す人")} footer={t("知らない人のいいね・返信・リポスト・メンションを出しません。Zap・キーワード・投稿の通知は出します。")}>
+                <Card title={t("通知に出す人")} footer={t("Zap・キーワード・投稿の通知は出します。会話ごとの通知は、投稿の「⋯」で切れます。")}>
                   <SwitchRow
                     label={t("フォローしている人からの通知だけ")}
                     hint={t("知らない人の反応を出しません")}
@@ -1020,11 +978,12 @@ export default function SettingsScreen() {
                     onChange={prefs.setAlertsFollowingOnly}
                   />
                 </Card>
-                <Card title={t("通知を切った会話")} footer={t("投稿の「⋯」・通知の長押しの「この会話の通知を切る」で切れます（この端末だけ）。")}>
-                  <Row
-                    label={t("通知を切った会話：{n} 件", { n: prefs.mutedThreads.length })}
-                    right={
-                      prefs.mutedThreads.length > 0 ? (
+                {/* 切った会話があるときだけ（0 件の、押しても何もできない行を出さない） */}
+                {prefs.mutedThreads.length > 0 ? (
+                  <Card title={t("通知を切った会話")} footer={t("投稿の「⋯」・通知の長押しの「この会話の通知を切る」で切れます（この端末だけ）。")}>
+                    <Row
+                      label={t("通知を切った会話：{n} 件", { n: prefs.mutedThreads.length })}
+                      right={
                         <Button
                           size="sm"
                           label={t("すべて戻す")}
@@ -1033,10 +992,11 @@ export default function SettingsScreen() {
                             toast(t("会話の通知をすべて戻しました"));
                           }}
                         />
-                      ) : null
-                    }
-                  />
-                </Card>
+                      }
+                    />
+                  </Card>
+                ) : null}
+                <SubSections parent="alerts" title={t("ほかの通知")} />
               </>
             ) : null}
 
@@ -1201,7 +1161,7 @@ export default function SettingsScreen() {
                     <RelayPresetsCard />
                     <Card
                       title={t("自分のリレー一覧（NIP-65）")}
-                      footer={nip65Extra.length > 0 ? t("上の一覧にないものも {n} 個つないでいます。編集は「自分のリレー一覧」で。", { n: nip65Extra.length }) : undefined}
+                      footer={nip65Extra.length > 0 ? t("上の一覧にないものも {n} 個つないでいます。編集は下の「自分のリレー一覧」で。", { n: nip65Extra.length }) : undefined}
                     >
                       <SwitchRow label={t("自分のリレー一覧（NIP-65）も使う")} hint={t("公開した一覧のリレーにもつなぎます")} value={prefs.useNip65Relays} onChange={prefs.setUseNip65Relays} />
                       {nip65Extra.map((url) => (
@@ -1210,6 +1170,8 @@ export default function SettingsScreen() {
                     </Card>
                   </>
                 )}
+                {/* あまり触らない一覧（ほかのクライアントとそろうもの）は、ここから開く */}
+                <SubSections parent="relays" title={t("くわしい設定")} />
               </>
             ) : null}
 
@@ -1297,6 +1259,7 @@ export default function SettingsScreen() {
                   <Row icon="article" label={t("利用規約")} onPress={() => router.push({ pathname: "/legal", params: { doc: "terms" } })} />
                   <Row icon="lock" label={t("プライバシーポリシー")} onPress={() => router.push({ pathname: "/legal", params: { doc: "privacy" } })} />
                 </Card>
+                <SubSections parent="about" />
               </>
             ) : null}
           </ScrollView>
