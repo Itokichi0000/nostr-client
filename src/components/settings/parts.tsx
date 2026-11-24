@@ -208,13 +208,15 @@ type RowProps = {
   bold?: boolean;
   accessibilityLabel?: string;
   accessibilityHint?: string;
+  /** 読み上げで名前のあとに読む、いまの値（名前は変えない） */
+  accessibilityValue?: { text: string };
   accessibilityRole?: "button" | "link";
   disabled?: boolean;
   testID?: string;
 };
 
 /** 設定の 1 行。左に名前、右にいまの値・部品・＞ */
-export function Row({ label, hint, icon, iconColor, lead: custom, leadSize = TILE, value, right, onPress, chevron, tone = "fg", bold, accessibilityLabel, accessibilityHint, accessibilityRole = "button", disabled, testID }: RowProps) {
+export function Row({ label, hint, icon, iconColor, lead: custom, leadSize = TILE, value, right, onPress, chevron, tone = "fg", bold, accessibilityLabel, accessibilityHint, accessibilityValue, accessibilityRole = "button", disabled, testID }: RowProps) {
   const { lead, inset } = useLead(icon, iconColor, tone, custom ? { node: custom, size: leadSize } : undefined);
   const body = (
     <>
@@ -243,6 +245,7 @@ export function Row({ label, hint, icon, iconColor, lead: custom, leadSize = TIL
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}
+      accessibilityValue={accessibilityValue}
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
       onPress={onPress}
