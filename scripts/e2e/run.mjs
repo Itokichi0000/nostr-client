@@ -13336,6 +13336,8 @@ test("グループチャット（Marmot）：注意書きが出て、写真を�
 
     // 写真：選ぶと送る前の欄に置き、ひとことと一緒に送る。管理者なので、写真を使えるようにしてから送る
     const file = path.join(ROOT, "assets/icon/icon-192.png");
+    // 置き場（blobs）はほかの確認と共有で、同じ画像を平文で置く確認がある。この確認のあいだに増えたものだけを見る
+    const blobsBefore = new Set(blobs.keys());
     const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("写真・動画を添える").click()]);
     await chooser.setFiles(file);
     await until(async () => (await page.getByTestId("marmot-staged").filter({ visible: true }).count()) === 1, "選んだ写真が、送る前の欄に置かれない");
@@ -13347,7 +13349,8 @@ test("グループチャット（Marmot）：注意書きが出て、写真を�
     const got = await peer.media(id, photo);
     const original = new Uint8Array(fs.readFileSync(file));
     if (bytesToHex(sha256(got.data)) !== bytesToHex(sha256(original))) throw new Error("相手が復号した写真が、送った写真と違う");
-    if (blobs.has(bytesToHex(sha256(original)))) throw new Error("Blossom に、暗号化していない写真が置かれた");
+    const plainHash = bytesToHex(sha256(original));
+    if (blobs.has(plainHash) && !blobsBefore.has(plainHash)) throw new Error("Blossom に、暗号化していない写真が置かれた");
     await until(async () => (await page.getByLabel(/暗号化された写真/).filter({ visible: true }).count()) > 0, "送った写真が、アプリの吹き出しに出ない", 20_000);
     await shot("1-photo");
 
