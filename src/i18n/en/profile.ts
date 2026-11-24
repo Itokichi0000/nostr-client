@@ -357,7 +357,10 @@ const profile: Dict = {
   "フォロワー {n}": "Followers {n}",
   // 足あと（app/footprints.tsx）
   "この 90 日で {n} 人": (v) => `${plural(v.n, "person", "people")} in the last 90 days`,
-  "だれかがあなたのプロフィールを見ると、ここに並びます": "When someone views your profile, they'll show up here",
+  "足あとを残す設定にしている Noroshi の人があなたのプロフィールを見ると、ここに並びます": "When a Noroshi user who has footprints turned on views your profile, they'll show up here",
+  "いまのログインのしかたでは足あとを残せません（秘密鍵を端末に保存したログインのときだけ）": "You can't leave footprints with this login method (only when your secret key is saved on this device)",
+  "足あとを残しません": "Footprints off",
+  "足あとを残します": "Footprints on",
   "まだ足あとはありません": "No footprints yet",
   "Noroshi を使っている人があなたのプロフィールを見ると、ここに残ります。届くのはあなたにだけで（DM と同じ暗号化）、ほかの人にはわかりません": "When a Noroshi user views your profile, it's recorded here. Only you receive it (encrypted like DMs); no one else can see it",
   "自分も足あとを残す": "Leave my footprints too",
