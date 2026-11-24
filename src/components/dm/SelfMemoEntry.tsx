@@ -23,18 +23,20 @@ export function SelfMemoEntry() {
       accessibilityRole="link"
       accessibilityLabel={t("自分へのメモを開く")}
       onPress={() => router.push(`/dm/${me}`)}
-      className="flex-row items-center gap-[12px] px-[16px] py-[10px]"
+      className="flex-row items-center gap-[12px] px-[16px] py-[9px]"
     >
-      <View className="h-[40px] w-[40px] items-center justify-center rounded-[14px] bg-soft">
-        <Icon name="draft" size={19} tone="accent" />
+      {/* 会話の行と同じ寸法（56 の丸・名前 16・ひとこと 14）。文字の左端を会話の名前とそろえる */}
+      <View className="h-[56px] w-[56px] items-center justify-center rounded-full bg-soft">
+        <Icon name="draft" size={24} tone="accent" />
       </View>
-      <View className="flex-1 gap-[1px]">
-        <Txt className="text-[14.5px] font-bold">{t("自分へのメモ")}</Txt>
-        <Txt tone="sub" className="text-[12px]" numberOfLines={1}>
+      <View className="min-w-0 flex-1 gap-[2px]">
+        <Txt className="text-[16px]" numberOfLines={1}>
+          {t("自分へのメモ")}
+        </Txt>
+        <Txt tone="sub" className="text-[14px]" numberOfLines={1}>
           {t("自分だけが読める、メモとリンクの置き場（暗号化）")}
         </Txt>
       </View>
-      <Icon name="chevron-right" size={18} tone="sub" />
     </RowPress>
   );
 }
