@@ -478,20 +478,22 @@ export default function FeedScreen() {
     [feed, fires],
   );
   const noFollows = follows.size === 0;
+  // はじめての人（フォロー 0 人）は、まず日本語のタイムラインを眺めて、気になる人を見つけられるように（すぐ結果の出るほうを主のボタンに）。
+  // 英語の画面では English のタイムラインを。フォローがいる人は「人を探す」だけ
   const emptyAction = useMemo(
-    () => (feed === "follow" ? { label: t("人を探す"), icon: "search" as const, onPress: () => router.push("/search") } : undefined),
-    [feed],
+    () =>
+      feed !== "follow"
+        ? undefined
+        : !noFollows
+          ? { label: t("人を探す"), icon: "search" as const, onPress: () => router.push("/search") }
+          : lang === "en"
+            ? { label: t("英語のタイムラインを見る"), icon: "globe" as const, onPress: () => setFeed("english") }
+            : { label: t("日本語のタイムラインを見る"), icon: "globe" as const, onPress: () => setFeed("japanese") },
+    [feed, noFollows, setFeed, lang],
   );
   const emptySecondary = useMemo(
-    () =>
-      // はじめての人は、まず日本語のタイムラインを眺めて、気になる人を見つけられるように
-      // 英語の画面では English のタイムラインを
-      feed === "follow" && noFollows
-        ? lang === "en"
-          ? { label: t("英語のタイムラインを見る"), icon: "globe" as const, onPress: () => setFeed("english") }
-          : { label: t("日本語のタイムラインを見る"), icon: "globe" as const, onPress: () => setFeed("japanese") }
-        : undefined,
-    [feed, noFollows, setFeed, lang],
+    () => (feed === "follow" && noFollows ? { label: t("人を探す"), icon: "search" as const, onPress: () => router.push("/search") } : undefined),
+    [feed, noFollows],
   );
 
   return (
@@ -558,7 +560,8 @@ export default function FeedScreen() {
           emptyText={
             feed === "follow"
               ? follows.size === 0
-                ? t("まだ誰もフォローしていません。人を探してフォローすると、ここに投稿が流れます")
+                ? // 改行のあとは、空の画面の補足として小さく出る（EmptyState）
+                  `${t("まだ誰もフォローしていません")}\n${t("気になる人をフォローすると、ここに投稿が流れます")}`
                 : t("フォロー中の人の投稿がまだありません")
               : feed === "relay"
                 ? t("{relay} に投稿がないか、つながりません", { relay: hostOf(globalRelay) })

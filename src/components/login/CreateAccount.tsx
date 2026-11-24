@@ -14,6 +14,7 @@ import { Txt } from "@/components/Txt";
 import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
 import { ndk } from "@/nostr/ndk";
 import { generateKey, publishStarterEvents, showStarterProfile, type NewKey } from "@/nostr/newAccount";
+import { ErrorText } from "./ErrorText";
 import { SeedWordsBackup } from "./SeedWords";
 import { t } from "@/i18n";
 
@@ -98,23 +99,14 @@ export function PasswordFields({
   );
 }
 
-function Problem({ text }: { text: string | null }) {
-  if (!text) return null;
-  return (
-    <Txt tone="hot" className="text-[12px] leading-[18px]" accessibilityLiveRegion="polite">
-      {text}
-    </Txt>
-  );
-}
-
-export const passwordReady = (keep: boolean, password: string, confirm: string) =>
-  !keep || (password.length >= MIN_PASSWORD && password === confirm);
-
 export function CreateAccount({
   busy,
   run,
   onCreated,
+  active = true,
 }: {
+  /** 見えているか。ほかの方式を開いているあいだは隠されるだけで、作りかけ（名前・鍵・チェック）は残る */
+  active?: boolean;
   busy: boolean;
   run: (fn: () => Promise<void>) => Promise<void>;
   onCreated: (signer: NDKBiometricKeySigner) => Promise<void>;
@@ -131,6 +123,17 @@ export function CreateAccount({
   const [status, setStatus] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [making, setMaking] = useState(false);
+
+  // 隠されたら、表示していた nsec・12 語を隠し直す（次に開いたとき、画面に出たままにしない）
+  const [wasActive, setWasActive] = useState(active);
+  const [hides, setHides] = useState(0);
+  if (wasActive !== active) {
+    setWasActive(active);
+    if (!active) {
+      setShown(false);
+      setHides(hides + 1);
+    }
+  }
 
   // 画面を離れたら、作った鍵を手元から消す
   useEffect(() => () => setKey(null), []);
@@ -164,7 +167,13 @@ export function CreateAccount({
   const start = () => {
     if (!key || busy) return;
     // 押せないボタンにすると、なぜ進まないのかがわからない。押したら足りないものを知らせる
-    if (!saved) return setProblem(t("nsec を控えたら、下の「nsec を安全な場所に控えました」にチェックを入れてください"));
+    if (!saved) {
+      return setProblem(
+        key.words
+          ? t("秘密鍵（nsec）か 12 語の言葉を控えたら、下の「…安全な場所に控えました」にチェックを入れてください")
+          : t("nsec を控えたら、下の「nsec を安全な場所に控えました」にチェックを入れてください"),
+      );
+    }
     if (withPassword && keep && password.length < MIN_PASSWORD) return setProblem(t("パスワードは {n} 文字以上にしてください", { n: MIN_PASSWORD }));
     if (withPassword && keep && password !== confirm) return setProblem(t("2 つのパスワードが合っていません"));
     setProblem(null);
@@ -200,7 +209,7 @@ export function CreateAccount({
         <View className="flex-row">
           <Button label={making ? t("作っています…") : t("鍵を作る")} icon="key" variant="primary" disabled={busy || making} onPress={makeKey} />
         </View>
-        <Problem text={problem} />
+        <ErrorText>{problem}</ErrorText>
       </View>
     );
   }
@@ -239,11 +248,12 @@ export function CreateAccount({
                 : t("この iPhone の中の安全な場所（Keychain）に保存し、アプリを開いたあと最初に使うときに Face ID で確かめます。")}
         </Txt>
       </View>
-      {key.words ? <SeedWordsBackup words={key.words} /> : null}
+      {key.words ? <SeedWordsBackup key={hides} words={key.words} /> : null}
       {withPassword ? (
         <PasswordFields password={password} setPassword={setPassword} confirm={confirm} setConfirm={setConfirm} keep={keep} setKeep={setKeep} />
       ) : null}
-      <Check checked={saved} onChange={setSaved} label={t("nsec を安全な場所に控えました")} />
+      {/* 12 語でも控えられる（どちらか片方でよい）と上で案内しているので、チェックの文も合わせる */}
+      <Check checked={saved} onChange={setSaved} label={key.words ? t("秘密鍵（nsec）か 12 語の言葉を、安全な場所に控えました") : t("nsec を安全な場所に控えました")} />
       <View className="flex-row flex-wrap gap-[6px]">
         <Button label={busy ? t("作っています…") : t("このアカウントで始める")} variant="primary" disabled={busy} onPress={start} />
         <Button label={t("作り直す")} disabled={busy} onPress={reset} />
@@ -253,7 +263,7 @@ export function CreateAccount({
           {status}
         </Txt>
       ) : null}
-      <Problem text={problem} />
+      <ErrorText>{problem}</ErrorText>
     </View>
   );
 }

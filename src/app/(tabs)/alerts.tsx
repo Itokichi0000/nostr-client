@@ -653,7 +653,7 @@ export default function AlertsScreen() {
                               ? t("Zap を受け取ると、ここに出ます")
                               : filter === "reply"
                                 ? t("返信・メンション・引用が届くと、ここに出ます")
-                                : t("いいね・返信・リポスト・Zap が届くと、ここに狼煙が上がります")
+                                : t("いいね・返信・リポスト・Zap が届くと、ここに並びます")
                     }
                     action={
                       filter === "keyword"

@@ -3,11 +3,13 @@ import { getLang, t } from "@/i18n";
 import type { AppTone } from "@/lib/tone";
 import type { MascotMood } from "./NoroshiKun";
 
-export type MascotScene = "empty" | "alerts" | "dm" | "search" | "loading";
+/** start は、まだだれもフォローしていない人のホーム（待っても何も来ないので、「待とう」とは言わない） */
+export type MascotScene = "empty" | "start" | "alerts" | "dm" | "search" | "loading";
 
 /** 場面ごとの表情（いくつかからランダム） */
 export const SCENE_MOODS: Record<MascotScene, MascotMood[]> = {
   empty: ["normal", "smile"],
+  start: ["flag", "smile"],
   alerts: ["sleepy", "normal"],
   dm: ["flag", "smile"],
   search: ["surprised"],
@@ -18,29 +20,33 @@ export const SCENE_MOODS: Record<MascotScene, MascotMood[]> = {
 const LINES: Record<AppTone, Record<MascotScene, string[]>> = {
   normal: {
     empty: ["ここはまだ静かだね", "のんびり待とうか", "けむりが上がるのを待ってるよ", "なにも無い日も、たまにはいいね"], // i18n-ignore
-    alerts: ["通知はまだ来てないよ", "静かだね…ふあぁ", "だれかの反応、待ってるね"], // i18n-ignore
-    dm: ["まだだれとも話してないね", "最初のひとこと、送ってみる？", "メッセージ、待ってるよ"], // i18n-ignore
+    start: ["気になる人、いるかな？", "だれかを探しにいこう", "まずはのぞいてみよう"], // i18n-ignore
+    alerts: ["投稿すると、反応が届くよ", "静かだね…ふあぁ", "だれかの反応、待ってるね"], // i18n-ignore
+    dm: ["最初のひとこと、送ってみる？", "メッセージ、待ってるよ", "だれかに話しかけてみる？"], // i18n-ignore
     search: ["見つからなかったみたい…", "別の言葉で探してみよう", "うーん、どこだろう？"], // i18n-ignore
-    loading: ["けむりを集めてるよ…", "リレーに聞いてるよ…", "のろしを上げてるよ…", "ちょっと待ってね…"], // i18n-ignore
+    loading: ["けむりを集めてるよ…", "リレーに聞いてるよ…", "投稿を読み込んでるよ…", "ちょっと待ってね…"], // i18n-ignore
   },
   kansai: {
     empty: ["ここはまだ静かやなあ", "のんびり待とか", "けむり上がるん待っとるで"], // i18n-ignore
-    alerts: ["通知はまだ来てへんで", "静かやなあ…ふあぁ", "だれか反応してくれへんかな"], // i18n-ignore
-    dm: ["まだだれとも話してへんな", "最初のひとこと、送ってみ？", "メッセージ待っとるで"], // i18n-ignore
+    start: ["気になる人、おるかな？", "だれか探しにいこか", "まずはのぞいてみよか"], // i18n-ignore
+    alerts: ["投稿したら、反応が届くで", "静かやなあ…ふあぁ", "だれか反応してくれへんかな"], // i18n-ignore
+    dm: ["最初のひとこと、送ってみ？", "メッセージ待っとるで", "だれかに話しかけてみ？"], // i18n-ignore
     search: ["見つからへんかったわ…", "ちゃう言葉で探してみよか", "うーん、どこ行ったんやろ"], // i18n-ignore
     loading: ["けむり集めとるで…", "リレーに聞いとるで…", "ちょっと待っててや…"], // i18n-ignore
   },
   bushi: {
     empty: ["ここはいまだ静かでござる", "しばし待たれよ", "のろしの上がるを待っておる"], // i18n-ignore
-    alerts: ["知らせはいまだ届かぬ", "静かな夜でござるな…", "誰ぞの返事を待っておる"], // i18n-ignore
-    dm: ["いまだ誰とも語らっておらぬ", "まずは一筆、したためられよ", "文を待っておるでござる"], // i18n-ignore
+    start: ["気になる御仁はおられるか", "誰ぞを探しに参ろう", "まずはのぞいてみられよ"], // i18n-ignore
+    alerts: ["のろしを上げれば、返事が届くでござる", "静かな夜でござるな…", "誰ぞの返事を待っておる"], // i18n-ignore
+    dm: ["まずは一筆、したためられよ", "文を待っておるでござる", "誰ぞに声をかけてみられよ"], // i18n-ignore
     search: ["見つからなんだ…", "別の言葉にて探されよ", "むむ、いずこへ…"], // i18n-ignore
     loading: ["けむりを集めておる…", "リレーに問うておる…", "しばし待たれよ…"], // i18n-ignore
   },
   gyaru: {
     empty: ["ここまだ静かじゃん", "のんびり待と〜", "けむり上がるの待ってる〜✨"], // i18n-ignore
-    alerts: ["通知まだ来てないよ〜", "静かすぎてねむ…", "だれか反応してほしい〜🥺"], // i18n-ignore
-    dm: ["まだだれとも話してないじゃん", "最初のひとこと送っちゃお〜💌", "メッセージ待ってる〜"], // i18n-ignore
+    start: ["気になる人いるかな〜？", "だれか探しにいこ〜✨", "まずのぞいてみよ〜"], // i18n-ignore
+    alerts: ["投稿したら反応くるよ〜✨", "静かすぎてねむ…", "だれか反応してほしい〜🥺"], // i18n-ignore
+    dm: ["最初のひとこと送っちゃお〜💌", "メッセージ待ってる〜", "だれかに話しかけちゃお〜"], // i18n-ignore
     search: ["見つかんなかった〜🥺", "ちがう言葉で探そ〜", "え、どこ〜？"], // i18n-ignore
     loading: ["けむり集め中〜💨", "リレーに聞いてる〜", "ちょい待ち〜✌️"], // i18n-ignore
   },
@@ -59,6 +65,8 @@ export function pickMascotLine(scene: MascotScene, tone: AppTone, seed: number):
 export function sceneOfTitle(title: string): MascotScene {
   // 英語の見出し（呼ぶ側で t() したもの）でも分ける
   if (/見つかり|見つから|探せ|not found|no results|couldn.t find|no matches/i.test(title)) return "search";
+  // まだだれもフォローしていない人のホーム：「待とう」ではなく、探しにいくひとことを
+  if (/誰もフォローしていません|not following anyone/i.test(title)) return "start";
   if (/通知|足あと|notification|footprint/i.test(title)) return "alerts";
   if (/メッセージ|DM|会話|message|conversation/i.test(title)) return "dm";
   return "empty";
