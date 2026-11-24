@@ -148,11 +148,13 @@ function FeedTabsView<T extends string>({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t("フィードを足す・並べ替える")}
-          hitSlop={6}
           onPress={() => router.push("/home-feeds")}
-          className="mx-[8px] h-[32px] w-[32px] items-center justify-center rounded-full border border-dashed border-line"
+          // 押せる範囲は 44 四方、見た目は見出しのボタンと同じ淡い地の丸（破線は iPhone で線が粗く出た）
+          className="mx-[2px] h-[44px] w-[44px] items-center justify-center"
         >
-          <Icon name="plus" size={15} tone="sub" weight={2.4} />
+          <View className="h-[30px] w-[30px] items-center justify-center rounded-full bg-chip">
+            <Icon name="plus" size={15} tone="sub" weight={2.4} />
+          </View>
         </Pressable>
       ) : null}
     </View>

@@ -5,6 +5,7 @@ import { Image } from "expo-image";
 import { useEffect, useState, type ReactNode } from "react";
 import { View } from "react-native";
 
+import { compactNumber } from "@/lib/format";
 import { justReacted } from "@/lib/reactionFx";
 import { stampByShortcode } from "@/nostr/stamps";
 import type { ReactionStyleId } from "@/theme/postLook";
@@ -175,9 +176,9 @@ function Mochis({ shown, eventId, onPress, drop }: LayoutProps) {
               borderBottomColor: it.mine ? mineLedge : ledge,
             }}
           >
-            <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 26 : 21} />
+            <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 22 : 20} />
             <Txt tone={it.mine ? "accent" : "fg"} className="text-[13.5px] font-bold" maxFontSizeMultiplier={1.2}>
-              {it.n}
+              {compactNumber(it.n)}
             </Txt>
             {it.rapid ? <RapidMark n={it.rapid} /> : null}
           </View>
@@ -212,9 +213,9 @@ function Flats({ shown, eventId, onPress, drop }: LayoutProps) {
                   backgroundColor: it.mine ? colors.soft : colors.chip,
                 }}
               >
-                <Glyph it={it} eventId={eventId} size={isImageLabel(it.label) ? 18 : 15} />
+                <Glyph it={it} eventId={eventId} size={16} />
                 <Txt tone={it.mine ? "accent" : "sub"} className="text-[12.5px] font-bold" maxFontSizeMultiplier={1.2}>
-                  {it.n}
+                  {compactNumber(it.n)}
                 </Txt>
                 {it.rapid ? <RapidMark n={it.rapid} /> : null}
               </View>

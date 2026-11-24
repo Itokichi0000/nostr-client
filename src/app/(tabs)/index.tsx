@@ -460,7 +460,7 @@ export default function FeedScreen() {
   const headerRight = useMemo(
     () => (
       <>
-        <RoundIconButton icon="search" label={t("さがす")} onPress={() => router.push("/search")} />
+        <RoundIconButton icon="search" size={30} label={t("さがす")} onPress={() => router.push("/search")} />
       </>
     ),
     [],

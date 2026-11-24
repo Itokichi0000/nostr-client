@@ -5,11 +5,10 @@ import { Fragment } from "react";
 import { Pressable, View } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
 
-import { useNow } from "@/lib/clock";
-import { relativeTime } from "@/lib/format";
 import { ACTION_COLORS, type RepostStyleId } from "@/theme/postLook";
 import { Avatar } from "../Avatar";
 import { Txt } from "../Txt";
+import { RelativeTime } from "./TimeStamp";
 import { t } from "@/i18n";
 
 const GREEN = ACTION_COLORS.repost;
@@ -28,13 +27,9 @@ export function RepostHead(props: Props) {
   return <SmokeHead {...props} />;
 }
 
-function Time({ at, tone = "sub" }: { at?: number; tone?: "sub" }) {
-  const now = useNow();
-  return (
-    <Txt tone={tone} className="ml-auto shrink-0 pl-[4px] text-[12px]">
-      {relativeTime(at, now)}
-    </Txt>
-  );
+/** リポストした時刻。1 分ごとに描き直すのは、この文字だけ（RelativeTime。一覧の行で useNow を使わない） */
+function Time({ at }: { at?: number }) {
+  return <RelativeTime at={at} className="ml-auto shrink-0 pl-[4px] text-[12px]" />;
 }
 
 /** 見出し全体を押すと広がりへ（名前・アイコンを押したときはプロフィールへ） */
@@ -56,7 +51,7 @@ function SpreadLink({ targetId, label, children, className = "" }: { targetId?: 
 
 function SmokeLine() {
   return (
-    <Svg width={28} height={14} viewBox="0 0 28 14">
+    <Svg width={20} height={10} viewBox="0 0 28 14">
       <Path d="M2 9 q3.5 -7 7 0 t7 0 t7 0" fill="none" stroke={GREEN} strokeWidth={2} strokeLinecap="round" strokeDasharray="1 4" />
       <Circle cx={25} cy={9} r={2} fill={GREEN} />
     </Svg>
@@ -75,10 +70,10 @@ function SmokeHead({ reposters, author, createdAt, targetId }: Props) {
         {hops.map((p, i) => (
           <Fragment key={`${p}:${i}`}>
             {i > 0 ? <SmokeLine /> : null}
-            <Avatar pubkey={p} size={24} />
+            <Avatar pubkey={p} size={20} />
           </Fragment>
         ))}
-        <Txt tone="sub" className="ml-[8px] shrink text-[11.5px] font-bold" numberOfLines={1}>
+        <Txt tone="sub" className="ml-[6px] shrink text-[12px] font-bold" numberOfLines={1}>
           {rest > 0 ? t("ほか {n} 人・", { n: rest }) : ""}
           <Txt inherit style={{ color: GREEN }}>
             {t("{n} つの丘", { n: chain.length })}
