@@ -25,6 +25,7 @@ import { useNoteFeed } from "@/nostr/useNoteFeed";
 import { useDeleted } from "@/nostr/hidden";
 import { useVerifiedOnly } from "@/nostr/verifyShown";
 import { useTheme } from "@/theme/ThemeProvider";
+import { usePostLook } from "@/theme/usePostLook";
 import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
@@ -122,13 +123,15 @@ function underFolded(tree: Row[], folded: ReadonlySet<string>): Set<string> {
 
 /** 一番下の「返信を書く」欄（押すと投稿作成へ）。読み取り専用のときは、押したら理由を知らせる */
 function ReplyBar({ targetId, canSign, label }: { targetId: string; canSign: boolean; label?: string }) {
+  // 左右の端は、開いた投稿の左端（シンプル 14・もちもち 16）にそろえる
+  const flat = usePostLook().layout === "flat";
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label ?? t("この投稿に返信する")}
       accessibilityHint={canSign ? undefined : t("署名方式でログインすると使えます")}
       onPress={canSign ? () => router.push({ pathname: "/compose", params: { reply: targetId } }) : explainReadonly}
-      className="border-t border-line p-[10px]"
+      className={`border-t border-line py-[10px] ${flat ? "px-[14px]" : "px-[16px]"}`}
       style={canSign ? undefined : { opacity: 0.6 }}
     >
       <View className="h-[44px] flex-row items-center gap-[8px] rounded-full bg-chip px-[14px]">
@@ -299,8 +302,8 @@ export default function ThreadScreen() {
         onClose={goBack}
         right={
           focusId && rows.length > 2 ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={t("会話マップで見る")} hitSlop={8} onPress={() => router.push(`/map/${focusId}`)} className="p-[4px]">
-              <Icon name="map" size={20} tone="accent" />
+            <Pressable accessibilityRole="button" accessibilityLabel={t("会話マップで見る")} hitSlop={8} onPress={() => router.push(`/map/${focusId}`)} className="h-[38px] w-[38px] items-center justify-center">
+              <Icon name="map" size={20} tone="fg" />
             </Pressable>
           ) : undefined
         }
@@ -342,7 +345,7 @@ export default function ThreadScreen() {
                     <Enter playKey={plan?.key ?? null} delay={plan?.delay ?? 0}>
                       <View style={{ paddingLeft: threadIndent(item.depth) }}>
                         <ThreadLines depth={item.depth} path={item.path} self={item.event.id} onPath={onPath} />
-                        <NoteRow event={item.event} highlight={isFocus} focus={isFocus} hideReplyContext={item.depth > 0} />
+                        <NoteRow event={item.event} focus={isFocus} hideReplyContext={item.depth > 0} />
                         {foldable ? <FoldChip count={n} folded={foldedIds.has(item.event.id)} onToggle={() => toggleFold(item.event.id)} /> : null}
                       </View>
                     </Enter>
