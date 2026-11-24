@@ -12,14 +12,14 @@ export type FeedChip = { id: string; label: string; about?: string; native?: boo
 export const BASE_FEEDS: FeedChip[] = [
   { id: "follow", label: "フォロー", about: "フォローしている人の投稿" }, // i18n-ignore
   // あなたへのおすすめ（components/home/ForYouFeed.tsx）。点数は端末の中だけで付ける
-  { id: "foryou", label: "おすすめ", about: "フォローのフォローと世界のリレーの投稿を、あなたのいいね・タグ・言葉から、この端末の中だけで選んで並べる" }, // i18n-ignore
-  { id: "highlights", label: "ハイライト", about: "フォローの人のこの 24 時間の投稿を、反応の多い順に 10 件" }, // i18n-ignore
+  { id: "foryou", label: "おすすめ", about: "あなたの好みに合う投稿を、この端末の中だけで選ぶ" }, // i18n-ignore
+  { id: "highlights", label: "ハイライト", about: "フォローの人の、この 24 時間の反応の多い 10 件" }, // i18n-ignore
   { id: "japanese", label: "日本語", native: true, about: "日本語のリレーに流れる、日本語の投稿" }, // i18n-ignore
   { id: "english", label: "English", native: true, about: "大きなリレーに流れる、英語の投稿" }, // i18n-ignore
-  { id: "plaza", label: "広場", about: "フォロー（または日本語のリレー）の人が集まって、投稿を吹き出しにして話す広場" }, // i18n-ignore
+  { id: "plaza", label: "広場", about: "アバターが集まって、投稿を吹き出しで話す広場" }, // i18n-ignore
   { id: "global", label: "グローバル", about: "大きなリレーに流れる、すべての言葉の投稿" }, // i18n-ignore
   { id: "popular", label: "人気", about: "大きなリレーの最近の投稿を、反応の多い順に" }, // i18n-ignore
-  { id: "newcomers", label: "はじめまして", about: "#introductions・#自己紹介 などの付いた、新しく来た人の投稿" }, // i18n-ignore
+  { id: "newcomers", label: "はじめまして", about: "自己紹介のタグが付いた、新しく来た人の投稿" }, // i18n-ignore
   { id: "photos", label: "写真", about: "フォローの人の写真を、タイルで並べる" }, // i18n-ignore
   { id: "trend", label: "トレンド", about: "この 24 時間によく反応された投稿（nostr.band）" }, // i18n-ignore
   { id: "relay", label: "リレー", about: "選んだ 1 つのリレーに流れる投稿" }, // i18n-ignore

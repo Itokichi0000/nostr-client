@@ -53,15 +53,18 @@ export function MainColorChoice() {
   const theme = useTheme();
   const skin = skinOf(skinId);
   const skinColor = (theme.light ? skin.light : skin.dark).accent;
+  // 前の版で選んだ色（いまの 6 つにないもの）を使っている人には、その色も並べる（実際の色と選んだ印を食い違わせない）
+  const legacy = !MAIN_COLORS.includes(value) && ACCENTS.some((x) => x.id === value);
+  const shownColors = legacy ? [...MAIN_COLORS, value] : MAIN_COLORS;
   return (
     <View className="gap-[10px] px-[16px] py-[12px]">
       <Txt className="text-[15px]">{t("メインの色")}</Txt>
-      <View className="flex-row flex-wrap" style={{ gap: 12 }}>
-        {MAIN_COLORS.map((id) => {
+      <View className="flex-row flex-wrap" style={{ gap: 10 }}>
+        {shownColors.map((id) => {
           const a = ACCENTS.find((x) => x.id === id);
           const color = id === "theme" ? skinColor : theme.light ? a!.light.accent : a!.dark.accent;
           const label = id === "theme" ? t("炎") : t(a!.label);
-          const on = value === id || (id === "theme" && !MAIN_COLORS.includes(value));
+          const on = value === id || (id === "theme" && !shownColors.includes(value));
           return (
             <Pressable
               key={id}
@@ -76,14 +79,13 @@ export function MainColorChoice() {
               hitSlop={6}
               className="items-center gap-[4px]"
             >
-              <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: color, borderWidth: on ? 3 : 0, borderColor: theme.colors.fg }}>
-                {id === "theme" ? (
-                  <View className="flex-1 items-center justify-center">
-                    <Icon name="flame" size={14} color="#ffffff" weight={2.4} />
-                  </View>
-                ) : null}
+              {/* 選んだ印は外側の輪（色の丸の大きさは変えない）と、中のチェック */}
+              <View style={{ width: 42, height: 42, borderRadius: 21, borderWidth: 2, borderColor: on ? theme.colors.accent : "transparent", padding: 2 }}>
+                <View className="flex-1 items-center justify-center" style={{ borderRadius: 17, backgroundColor: color }}>
+                  {id === "theme" ? <Icon name="flame" size={14} color="#ffffff" weight={2.4} /> : on ? <Icon name="check" size={15} color="#ffffff" weight={2.6} /> : null}
+                </View>
               </View>
-              <Txt tone={on ? "fg" : "sub"} className="text-[10.5px]" maxFontSizeMultiplier={1.2}>
+              <Txt tone={on ? "fg" : "sub"} className="text-[12px]" maxFontSizeMultiplier={1.2}>
                 {label}
               </Txt>
             </Pressable>

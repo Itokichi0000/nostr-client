@@ -10174,7 +10174,7 @@ test("設定：メニューのマス目から開け、一覧はまとまりご�
     if ((await page.getByTestId(`settings-group-${id}`).count()) === 0) throw new Error(`設定の一覧に、まとまり「${id}」のカードがない`);
   for (const title of ["見た目と操作", "通知", "安全とプライバシー", "リレーとサーバー"]) if (!(await visible(page, title))) throw new Error(`まとまりの見出し「${title}」がない`);
   await until(async () => (await page.getByRole("button", { name: /^アカウント：e2e-settings-ui-me/ }).filter({ visible: true }).count()) > 0, "いちばん上にいまのアカウントのカードがない");
-  for (const label of ["見た目", "通知", "ミュート", "リレー"])
+  for (const label of ["見た目", "通知の出し方", "ミュート", "リレー"])
     if ((await page.getByRole("button", { name: `${label}（よく使う設定）`, exact: true }).filter({ visible: true }).count()) === 0) throw new Error(`よく使う設定に「${label}」がない`);
   // 行の右にいまの値（見た目はテーマ、プライバシーロックはオフ）。一覧には説明を並べない
   const lookRow = page.getByRole("button", { name: "見た目の設定", exact: true });
@@ -10211,7 +10211,7 @@ test("設定：メニューのマス目から開け、一覧はまとまりご�
 
   // よく使う設定の「通知」から、通知の出し方へ
   await goInApp(page, "/settings");
-  await page.getByRole("button", { name: "通知（よく使う設定）", exact: true }).filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: "通知の出し方（よく使う設定）", exact: true }).filter({ visible: true }).first().click();
   await until(async () => (await page.getByRole("switch", { name: "おやすみ時間" }).filter({ visible: true }).count()) > 0, "よく使う設定の「通知」で、通知の出し方が開かない");
 
   // パソコンの左のメニュー：上の並びに設定があるので、「もっと見る」に重ねて出さない
@@ -11273,7 +11273,9 @@ test("ホームのフィード：英語の画面では、はじめのタブが F
   // 足す画面も同じ並び（English を外せる・言葉のタブはその言葉の名前で並ぶ）
   await page.getByLabel("Add or reorder feeds").click();
   await until(async () => (await page.getByLabel("Remove English from Home").count()) > 0, "足す画面に English が並ばない");
-  if ((await page.getByLabel("Add 中文 to Home").count()) === 0) throw new Error("足す画面に「中文」がない");
+  // ほかの言葉のフィードは、はじめはたたんである
+  await page.getByRole("button", { name: /^Other language feeds/ }).click();
+  await until(async () => (await page.getByLabel("Add 中文 to Home").count()) > 0, "足す画面に「中文」がない");
   return page;
 });
 
@@ -11917,10 +11919,10 @@ test("メニュー：まとまりごとの一覧カード（名前とひとこ�
   const page = await open(me);
   await goInApp(page, "/me");
   await until(async () => (await page.getByRole("button", { name: "ブックマーク", exact: true }).filter({ visible: true }).count()) > 0, "メニューの一覧が出ない", 15_000);
-  for (const label of ["設定", "コミュニティ", "グループ", "チャンネル", "バッジ", "使い方", "安全（スパム対策）", "ホームの並び", "アカウントの切り替え"])
+  for (const label of ["設定", "コミュニティ", "グループ", "チャンネル", "バッジ", "使い方", "安全（スパム対策）", "ホームのフィード", "アカウントの切り替え"])
     if ((await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) === 0) throw new Error(`メニューに「${label}」がない`);
   for (const label of ["おみくじ", "御朱印帳", "大喜利"]) if ((await page.getByRole("button", { name: label, exact: true }).count()) > 0) throw new Error(`外した「${label}」がメニューに残っている`);
-  for (const text of ["みんなで話すチャットの部屋", "テーマごとの掲示板", "だれでも読めて書ける、公開のおしゃべり"]) if (!(await visible(page, text))) throw new Error(`メニューの一覧に「${text}」の説明がない`);
+  for (const text of ["参加して話す、リレーごとのチャットの部屋", "テーマごとの掲示板（投稿と返信）", "だれでもすぐ書ける、公開のチャット"]) if (!(await visible(page, text))) throw new Error(`メニューの一覧に「${text}」の説明がない`);
   // さがす：打った言葉に合うものだけ
   await page.getByLabel("機能をさがす").fill("チャット");
   await until(async () => (await page.getByRole("button", { name: "グループ", exact: true }).filter({ visible: true }).count()) > 0, "さがしても、合う機能が残らない");

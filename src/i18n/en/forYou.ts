@@ -4,8 +4,7 @@ import type { Dict } from "../index";
 
 const forYou: Dict = {
   "foryou|おすすめ": "For you",
-  "フォローのフォローと世界のリレーの投稿を、あなたのいいね・タグ・言葉から、この端末の中だけで選んで並べる":
-    "Posts from people your follows follow and from global relays, picked on this device from your likes, tags and language",
+  "あなたの好みに合う投稿を、この端末の中だけで選ぶ": "Posts that match your taste, picked on this device only",
   // なぜ出たかの札
   よくいいねする人: "You often like them",
   よくやりとりする人: "You often talk with them",

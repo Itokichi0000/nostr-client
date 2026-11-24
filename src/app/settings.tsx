@@ -238,7 +238,7 @@ type SectionDef = SettingsSectionInfo & { group: GroupId };
  */
 const SECTIONS: SectionDef[] = [
   { id: "account", title: tr("アカウント"), icon: "user", color: "#5e5ce6", hint: tr("ログインのしかた・アカウントの切り替え・ログアウト"), group: "account" },
-  { id: "look", title: tr("見た目"), icon: "eye", color: "#7c5cff", hint: tr("テーマ（ライト・ダーク）・色と投稿の見た目・文字の大きさ"), group: "look" },
+  { id: "look", title: tr("見た目"), icon: "eye", color: "#7c5cff", hint: isWeb ? tr("テーマ（ライト・ダーク）・色と投稿の見た目・文字の大きさ") : tr("テーマ（ライト・ダーク）・色と投稿の見た目"), group: "look" },
   { id: "display", title: tr("タイムラインと表示"), icon: "list", color: "#0a84ff", hint: tr("返信を出す・画像を押すまで読まない・リンクのプレビュー・足あと"), group: "look" },
   { id: "posting", title: tr("投稿"), icon: "edit", color: "#ff9f0a", hint: tr("送信の取り消し・書き直しの出し方・下書きをそろえる"), group: "look" },
   { id: "effects", title: isWeb ? tr("音と演出") : tr("音・触覚・演出"), icon: "flame", color: "#ff375f", hint: isWeb ? tr("効果音・Zap の花火・流れ星") : tr("効果音・触覚の強さ・Zap の花火・流れ星"), group: "look" },
@@ -267,7 +267,7 @@ const SECTIONS: SectionDef[] = [
 /** en：英語の画面で四角に出す短い名前（四角が狭く、訳のままでは切れるもの） */
 const QUICK: { id: string; label: string; en?: string }[] = [
   { id: "look", label: tr("見た目"), en: "Look" },
-  { id: "alerts", label: tr("通知"), en: "Alerts" },
+  { id: "alerts", label: tr("通知の出し方"), en: "Alerts" },
   { id: "mute", label: tr("ミュート") },
   { id: "relays", label: tr("リレー") },
 ];
@@ -285,68 +285,73 @@ function ValueText({ text }: { text: string | null | undefined }) {
 }
 
 // まとまりごとの「いまの値」。行ごとに、要る置き場だけを見る（全部の行が全部の置き場を見ると、何か変わるたびに一覧ごと描き直す）
-function LookValue() {
+type ValueProps = { section: SettingsSectionInfo };
+/** いまの値つきの行：右に灰色の文字で出し、読み上げには値として渡す */
+function ValueRow({ section, text }: ValueProps & { text: string | null | undefined }) {
+  return <SectionRow section={section} right={<ValueText text={text} />} valueText={text ?? undefined} />;
+}
+function LookValue({ section }: ValueProps) {
   const mode = usePrefs((s) => s.themeMode);
   const label = THEME_MODES.find((m) => m.id === mode)?.label;
-  return <ValueText text={label ? t(label) : null} />;
+  return <ValueRow section={section} text={label ? t(label) : null} />;
 }
-function AlertsValue() {
+function AlertsValue({ section }: ValueProps) {
   const on = usePrefs((s) => s.quietHours.on);
   const from = usePrefs((s) => s.quietHours.from);
   const to = usePrefs((s) => s.quietHours.to);
-  return <ValueText text={on ? t("おやすみ {from}〜{to} 時", { from, to }) : null} />;
+  return <ValueRow section={section} text={on ? t("おやすみ {from}〜{to} 時", { from, to }) : null} />;
 }
-function DmValue() {
+function DmValue({ section }: ValueProps) {
   const read = usePrefs((s) => s.readReceipts);
   const typing = usePrefs((s) => s.typingIndicator);
-  return <ValueText text={read && typing ? t("オン") : read || typing ? t("一部オン") : t("オフ")} />;
+  return <ValueRow section={section} text={read && typing ? t("オン") : read || typing ? t("一部オン") : t("オフ")} />;
 }
-function PlayValue() {
+function PlayValue({ section }: ValueProps) {
   const fxOff = usePlayFlags((s) => s.fxOff);
-  return <ValueText text={fxOff ? t("演出オフ") : null} />;
+  return <ValueRow section={section} text={fxOff ? t("演出オフ") : null} />;
 }
-function KeywordValue() {
+function KeywordValue({ section }: ValueProps) {
   const n = usePrefs((s) => s.alertWords.length);
-  return <ValueText text={n > 0 ? t("{n} 個", { n }) : null} />;
+  return <ValueRow section={section} text={n > 0 ? t("{n} 個", { n }) : null} />;
 }
-function MuteValue() {
+function MuteValue({ section }: ValueProps) {
   const n = usePrefs((s) => s.mutedPubkeys.length + s.mutedWords.length);
-  return <ValueText text={n > 0 ? `${n}` : null} />;
+  return <ValueRow section={section} text={n > 0 ? `${n}` : null} />;
 }
-function CharacterValue() {
+function CharacterValue({ section }: ValueProps) {
   const tone = usePrefs((s) => s.appTone);
   const english = useLang() === "en";
   const label = APP_TONES.find((x) => x.id === tone)?.label;
   // 口調は日本語の画面だけなので、英語のときは出さない
-  return <ValueText text={english || tone === "normal" || !label ? null : t(label)} />;
+  return <ValueRow section={section} text={english || tone === "normal" || !label ? null : t(label)} />;
 }
-function PrivacyValue() {
+function PrivacyValue({ section }: ValueProps) {
   const lock = usePrivacyLock((s) => s.mode);
-  return <ValueText text={lock === "app" ? t("開くとき") : lock === "dm" ? t("DM だけ") : t("オフ")} />;
+  return <ValueRow section={section} text={lock === "app" ? t("開くとき") : lock === "dm" ? t("DM だけ") : t("オフ")} />;
 }
-function SafetyValue() {
+function SafetyValue({ section }: ValueProps) {
   const fortress = useFortressLeft();
-  return <ValueText text={fortress > 0 ? t("籠城中") : null} />;
+  return <ValueRow section={section} text={fortress > 0 ? t("籠城中") : null} />;
 }
-function WalletValue() {
+function WalletValue({ section }: ValueProps) {
   const wallet = useWallet();
-  return <ValueText text={wallet.status === "ready" ? (wallet.alias ?? t("つないでいます")) : t("なし")} />;
+  return <ValueRow section={section} text={wallet.status === "ready" ? (wallet.alias ?? t("つないでいます")) : t("なし")} />;
 }
-function RelaysValue() {
+function RelaysValue({ section }: ValueProps) {
   const relayMode = usePrefs((s) => s.relayMode);
   const relays = usePrefs((s) => s.relays);
   const isConnected = useIsConnected();
-  return <ValueText text={relayMode === "dev" ? t("開発リレー") : `${relays.filter(isConnected).length} / ${relays.length}`} />;
+  return <ValueRow section={section} text={relayMode === "dev" ? t("開発リレー") : `${relays.filter(isConnected).length} / ${relays.length}`} />;
 }
-function BlockedValue() {
+function BlockedValue({ section }: ValueProps) {
   const n = useBlockedRelays((s) => s.urls.length);
-  return <ValueText text={n > 0 ? t("{n} 個", { n }) : null} />;
+  return <ValueRow section={section} text={n > 0 ? t("{n} 個", { n }) : null} />;
 }
-function AboutValue() {
-  return <ValueText text={Constants.expoConfig?.version} />;
+function AboutValue({ section }: ValueProps) {
+  return <ValueRow section={section} text={Constants.expoConfig?.version} />;
 }
 
-const SECTION_VALUES: Record<string, () => ReactNode> = {
+const SECTION_VALUES: Record<string, (p: ValueProps) => ReactNode> = {
   look: LookValue,
   alerts: AlertsValue,
   dm: DmValue,
@@ -392,7 +397,7 @@ function QuickTiles() {
   const { colors } = useTheme();
   const english = useLang() === "en";
   return (
-    <View className="mx-[16px] mb-[22px] flex-row gap-[8px]">
+    <View className="mx-[16px] mb-[22px] flex-row gap-[6px]">
       {QUICK.map((q) => {
         const sec = SECTIONS.find((s) => s.id === q.id);
         if (!sec) return null;
@@ -407,10 +412,10 @@ function QuickTiles() {
             }}
             to={MOTION.press}
             style={QUICK_TILE}
-            faceStyle={{ alignItems: "center", gap: 7, paddingTop: 13, paddingBottom: 11, paddingHorizontal: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.panel }}
+            faceStyle={{ alignItems: "center", gap: 7, paddingTop: 13, paddingBottom: 11, paddingHorizontal: 2, borderRadius: 16, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.panel }}
           >
             <IconTile icon={sec.icon} color={sec.color} size={38} />
-            <Txt className="text-center text-[12.5px] font-bold" numberOfLines={1} maxFontSizeMultiplier={1.3}>
+            <Txt className="text-center text-[12px] font-bold" numberOfLines={2} maxFontSizeMultiplier={1.3}>
               {english && q.en ? q.en : t(q.label)}
             </Txt>
           </Squish>
@@ -421,20 +426,20 @@ function QuickTiles() {
 }
 
 /** 設定のはじめの画面：いまのアカウント・よく使うもの・まとまりごとのカード */
-function SettingsMenu() {
+function SettingsMenu({ initialQuery }: { initialQuery?: string }) {
   // 名前・説明はここで訳す（探すときも、訳した名前で当たるように）
   const sections = useMemo(() => SECTIONS.map((s) => ({ ...s, title: t(s.title), hint: t(s.hint) })), []);
   return (
     <ScrollView className="bg-page" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingBottom: 32 }}>
       {/* 設定の中を探す：打っているあいだは、一覧の代わりに当たったまとまりを出す（components/settings/SettingsSearch.tsx） */}
-      <SettingsSearch sections={sections}>
+      <SettingsSearch sections={sections} initialQuery={initialQuery}>
         <AccountCard />
         <QuickTiles />
         {GROUPS.map((g) => (
           <Card key={g.id} title={t(g.title)} testID={`settings-group-${g.id}`}>
             {sections.filter((s) => s.group === g.id).map((s) => {
               const Value = SECTION_VALUES[s.id];
-              return <SectionRow key={s.id} section={s} right={Value ? <Value /> : null} />;
+              return Value ? <Value key={s.id} section={s} /> : <SectionRow key={s.id} section={s} />;
             })}
           </Card>
         ))}
@@ -461,8 +466,10 @@ function loginNote(mode: SignerMode, persisted: boolean | undefined): string {
 }
 
 export default function SettingsScreen() {
-  const { section } = useLocalSearchParams<{ section?: string }>();
+  const { section, q } = useLocalSearchParams<{ section?: string; q?: string | string[] }>();
   const current = SECTIONS.find((s) => s.id === section);
+  // メニューの「設定の中をさがす」から渡された言葉（同じ名前が 2 つ書かれると配列で届くので、文字列だけを使う）
+  const initialQuery = typeof q === "string" ? q.slice(0, 60) : undefined;
   const show = (id: string) => current?.id === id;
   const prefs = usePrefs();
   // Zap の金額の並び（「既定の金額」もここから選ぶ。lib/uxPrefs.ts）
@@ -739,17 +746,17 @@ export default function SettingsScreen() {
                 </Card>
                 {/* 投稿の翻訳（本文の下の「翻訳する」・自動で訳す。components/note/TranslateSettings.tsx） */}
                 <TranslateSettings />
-                <Card title={t("テーマ")}>
+                <Card>
                   <ChoiceRow
-                    label={t("画面の明るさ")}
+                    label={t("明るさ")}
                     title={t("テーマ")}
                     options={THEME_MODES.map((m) => ({ id: m.id, label: t(m.label), desc: m.id === "system" ? t("端末のダークモードに合わせて切り替えます") : undefined }))}
                     value={prefs.themeMode}
                     onChange={(id) => prefs.setThemeMode(id)}
                   />
                 </Card>
-                {/* 色（アクセントの色・色のテーマ）と投稿の見た目は、見本を見ながら選ぶ画面（app/look.tsx）で */}
-                <Card title={t("色と投稿")} footer={t("見本を見ながら、色・投稿の並べ方・スタンプ・リポスト・Kemuri の輪を選べます。")}>
+                {/* 色（明るさ・メインの色）と投稿の見た目は、見本を見ながら選ぶ画面（app/look.tsx）で */}
+                <Card title={t("色と投稿")} footer={t("見本を見ながら、投稿の並べ方・ボタン・明るさ・メインの色・プロフィールの形を選べます。")}>
                   <Row
                     icon="smile"
                     iconColor="#ff7a2f"
@@ -1295,7 +1302,7 @@ export default function SettingsScreen() {
           </ScrollView>
           </GroupTitle.Provider>
           ) : (
-            <SettingsMenu />
+            <SettingsMenu key={initialQuery ?? ""} initialQuery={initialQuery} />
           )}
         </Window>
       </KeyboardAvoidingView>
