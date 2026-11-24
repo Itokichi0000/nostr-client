@@ -3,6 +3,7 @@ import type { Dict } from "../index";
 import { plural } from "../plural";
 
 const screens: Dict = {
+  "一覧を取得できませんでした": "Couldn’t load the list",
   "画面を表示できませんでした": "Couldn't show this screen",
   "アプリの中でエラーが起きました。「もう一度」を押してください。直らないときは、アプリを開き直してください。": "Something went wrong in the app. Tap \"Try again\". If that doesn't help, close and reopen the app.",
   "画面：": "Screen:",

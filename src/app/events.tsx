@@ -6,11 +6,12 @@ import { useMemo, useState } from "react";
 import type { NDKEvent } from "@nostr-dev-kit/ndk";
 import { FlatList, Pressable, View } from "react-native";
 
+import { DirectoryState } from "@/components/DirectoryState";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
 import { CalendarCard } from "@/components/note/AddressableCards";
 import { explainReadonly } from "@/components/note/noteMenu";
-import { EmptyState, SkeletonRows } from "@/components/Placeholders";
+import { EmptyState } from "@/components/Placeholders";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
@@ -107,7 +108,7 @@ export default function EventsScreen() {
     [authors, me],
   );
   // 自分で作った・書き直した予定がすぐ出るよう、開いているあいだ聞き続ける
-  const { events: all, loading } = useAddressables(authors.length > 0 ? filters : null, `events:${authors.length}`, true);
+  const { events: all, loading, failed, reload } = useAddressables(authors.length > 0 ? filters : null, `events:${me}:${authors.join(",")}`, true);
   const events = useWithoutCancelled(all);
   const now = useNow();
   const upcoming = useMemo(
@@ -154,7 +155,7 @@ export default function EventsScreen() {
           ))}
         </View>
         {view === "month" ? (
-          <FlatList data={[0]} keyExtractor={() => "month"} contentContainerStyle={{ padding: 14 }} renderItem={() => <MonthView items={dated} going={going} />} />
+          <FlatList data={[0]} keyExtractor={() => "month"} contentContainerStyle={{ padding: 14 }} renderItem={() => dated.length > 0 ? <MonthView items={dated} going={going} /> : <DirectoryState loading={loading} failed={failed} reload={reload}><MonthView items={dated} going={going} /></DirectoryState>} />
         ) : (
         <FlatList
           data={upcoming}
@@ -170,15 +171,13 @@ export default function EventsScreen() {
           }
           renderItem={({ item }) => <CalendarCard event={item} going={going.get(coordOf(item))} />}
           ListEmptyComponent={
-            loading && authors.length > 0 ? (
-              <SkeletonRows count={3} />
-            ) : (
+            <DirectoryState loading={loading} failed={failed} reload={reload}>
               <EmptyState
                 title={t("これからの予定はありません")}
                 body={t("フォローの人が予定を作ると、ここに出ます。勉強会・集まりの予定を、自分で作ることもできます")}
                 action={{ label: t("予定を作る"), icon: "plus", onPress: canSign ? () => router.push("/event-new") : explainReadonly }}
               />
-            )
+            </DirectoryState>
           }
         />
         )}

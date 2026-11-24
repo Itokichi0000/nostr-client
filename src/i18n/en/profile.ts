@@ -3,6 +3,8 @@ import type { Dict } from "../index";
 import { plural } from "../plural";
 
 const profile: Dict = {
+  "{title}を開く": "Expand {title}",
+  "{title}を閉じる": "Collapse {title}",
   // バッジ（app/badges.tsx・app/badge/[naddr].tsx・components/badges）
   "npub の人に贈る": "Give to these npubs",
   "npub の形で入れてください": "Enter an npub",

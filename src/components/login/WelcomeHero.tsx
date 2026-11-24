@@ -53,7 +53,7 @@ function Buddy({ id, size, delay }: { id: string; size: number; delay: number })
   );
 }
 
-export function WelcomeHero({ title, lead, compact = false }: { title: string; lead: string; compact?: boolean }) {
+export function WelcomeHero({ title, lead, compact = false, leadOnly = false }: { title: string; lead: string; compact?: boolean; leadOnly?: boolean }) {
   const k = compact ? COMPACT_SCALE : 1;
   const { light } = useTheme();
   const sky = useSvgId("welcome-sky");
@@ -65,6 +65,8 @@ export function WelcomeHero({ title, lead, compact = false }: { title: string; l
   const hillBack = light ? "#d9ccff" : "#3a2b63";
   const hillFront = light ? "#c4ecd2" : "#2c4a4a";
   const star = light ? "#ffffff" : "#ffe9a8";
+  // アカウント追加では、画面の見出しだけを使い、方式の入口を先に見せる。
+  if (leadOnly) return <View className="px-[24px] pt-[16px]"><Txt tone="sub" className="text-[13.5px] leading-[21px]">{lead}</Txt></View>;
   return (
     <View className="gap-[14px] px-[16px] pt-[16px]">
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ height: compact ? COMPACT_HEIGHT : HEIGHT, borderRadius: 28, overflow: "hidden" }}>

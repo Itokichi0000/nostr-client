@@ -162,8 +162,8 @@ export function RadioTaiso({ pubkey }: { pubkey: string }) {
   const rows: Cell[][] = [];
   for (let i = 0; i < card.cells.length; i += 7) rows.push(card.cells.slice(i, i + 7));
   return (
-    <CardBox title={card.title} icon="calendar" iconColor={SHU} right={t("ハンコ {n} こ", { n: stamped })} label={t("{title}のカード：ハンコ {n} こ", { title: card.title, n: stamped })}>
-      <View testID="radio-taiso" className="gap-[4px]">
+    <CardBox key={pubkey} collapsible testID="radio-taiso" title={card.title} icon="calendar" iconColor={SHU} right={t("ハンコ {n} こ", { n: stamped })} label={t("{title}のカード：ハンコ {n} こ", { title: card.title, n: stamped })}>
+      <View className="gap-[4px]">
         <View className="flex-row gap-[4px]">
           {(isEnglish() ? WEEK_EN : WEEK).map((w, i) => (
             <Txt key={i} tone="sub" maxFontSizeMultiplier={1.2} className="flex-1 text-center text-[10.5px] font-bold" style={i === 0 ? { color: SHU } : undefined}>

@@ -608,8 +608,9 @@ async function openFresh({ width = 390, height = 844, terms = true, locale = "ja
 
 /** ログイン画面（またはアカウントを追加）の「新しく作る」で作る。返すのは作った人の公開鍵 */
 async function createAccount(page, name, password) {
-  // 上の「はじめての方：アカウントを作る」から入る（押したら、同じ場所に「新しく作る」のカードが開く）
-  await page.getByText("はじめての方：アカウントを作る").filter({ visible: true }).first().click();
+  // 初回は上の入口、アカウント追加は方式の「新しく作る」から入る。
+  const start = page.getByText("はじめての方：アカウントを作る").filter({ visible: true }).first();
+  await start.or(page.getByRole("button", { name: "新しく作る", exact: true })).first().click();
   const field = page.getByLabel("名前", { exact: true });
   await until(async () => {
     const box = await field.boundingBox().catch(() => null);
@@ -2339,6 +2340,7 @@ test("のろしの記録：プロフィールに、曜日ごと・時間帯ご�
   await page.goto(`${BASE}/user/${me.pk}`);
   await until(() => visible(page, "のろしの記録"), "のろしの記録が出ない", 15_000);
   await until(() => visible(page, "20 週で 3 投稿"), "投稿した数が出ない");
+  await page.getByRole("button", { name: "のろしの記録を開く", exact: true }).click();
   await until(() => visible(page, "水曜日"), "よく投稿する曜日が出ない");
   await until(() => visible(page, "21 時台"), "よく投稿する時間が出ない");
   await until(() => visible(page, "2 / 140 日"), "投稿した日の数が出ない");
@@ -6509,6 +6511,7 @@ test("ラジオたいそうのカード：日本時間の朝（5〜10 時）に�
   await page.goto(`${BASE}/user/${early.pk}`);
   if (expected > 0) {
     await page.getByLabel(new RegExp(`ラジオたいそうのカード：ハンコ ${expected} こ`)).waitFor({ timeout: 15_000 });
+    await page.getByTestId("radio-taiso").getByRole("button", { name: /を開く$/ }).click();
     if ((await page.getByLabel(/日：ハンコ$/).count()) !== expected) throw new Error("ハンコの数がカードの日の数と合わない");
   }
   await page.goto(`${BASE}/user/${late.pk}`);
@@ -6536,15 +6539,20 @@ test("ラジオたいそう皆勤賞：自分のカードに「あと何日」�
 
   const page = await open(me);
   await goInApp(page, `/user/${me.pk}`);
+  await page.getByTestId("radio-taiso").getByRole("button", { name: /を開く$/ }).click();
   await until(() => visible(page, /皆勤賞のバッジ/), "自分のカードに皆勤賞の案内が出ない", 15_000);
   await until(() => visible(page, "参加するには、Noroshi の公式アカウントをフォローします"), "公式をフォローしていないのに参加の案内が出ない");
   await goInApp(page, `/user/${friend.pk}`);
+  await page.getByTestId("radio-taiso").getByRole("button", { name: /を開く$/ }).click();
   await until(() => visible(page, "ラジオたいそう皆勤賞"), "公式が贈った人に皆勤賞の印が出ない", 15_000);
   await until(() => visible(page, /にもらいました/), "もらった日が出ない");
   await goInApp(page, `/user/${other.pk}`);
   // 日本時間の月はじめ（1 日の 5:30 より前）は、昨日の朝の投稿が今月のカードに入らず、カードが出ない
   const jstMonth = (sec) => new Date(sec * 1000 + 9 * 3600_000).getUTCMonth();
-  if (jstMonth(morning) === jstMonth(now())) await until(() => visible(page, /皆勤賞のバッジ/), "ほかの人のカードが出ない", 15_000);
+  if (jstMonth(morning) === jstMonth(now())) {
+    await page.getByTestId("radio-taiso").getByRole("button", { name: /を開く$/ }).click();
+    await until(() => visible(page, /皆勤賞のバッジ/), "ほかの人のカードが出ない", 15_000);
+  }
   else await until(() => visible(page, other.name), "ほかの人のプロフィールが開かない", 15_000);
   await sleep(1500);
   if (await visible(page, /にもらいました/)) throw new Error("公式でない人の偽の贈りもので皆勤賞の印を出した");
@@ -6552,6 +6560,7 @@ test("ラジオたいそう皆勤賞：自分のカードに「あと何日」�
   // 公式アカウント：皆勤賞の人の一覧と Zap
   const official = await open(TAISO_OFFICIAL);
   await goInApp(official, `/user/${TAISO_OFFICIAL.pk}`);
+  await official.getByTestId("radio-taiso").getByRole("button", { name: /を開く$/ }).click();
   await until(() => visible(official, "皆勤賞の人（おめでとう Zap）"), "公式アカウントのカードに皆勤賞の人への入り口がない", 15_000);
   await goInApp(official, "/taiso-awards");
   await until(async () => (await official.getByLabel("おめでとうの Zap を送る").count()) === 1, "皆勤賞の人が 1 人並ばない", 15_000);
