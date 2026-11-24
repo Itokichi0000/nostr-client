@@ -40,6 +40,7 @@ import {
 } from "@/nostr/alerts";
 import { useNote } from "@/nostr/eventCache";
 import { openAlertMenu } from "@/components/note/threadMute";
+import { ACTION_COLORS } from "@/theme/postLook";
 import { useTheme } from "@/theme/ThemeProvider";
 import { ListGuard } from "@/components/ListGuard";
 import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
@@ -65,11 +66,14 @@ const FILTERS: { id: Filter; label: string; icon: IconName }[] = [
   { id: "post", label: "投稿", icon: "megaphone" }, // i18n-ignore
 ];
 
-/** アバターの右下の印の色（リアクションはその絵文字そのもの） */
+/**
+ * アバターの右下の印の色（リアクションはその絵文字そのもの）。
+ * 返信・リポスト・Zap は投稿の下のボタンと同じ色（ACTION_COLORS）にそろえる
+ */
 const BADGE: Record<Exclude<AlertType, "like">, { icon: IconName; bg: string }> = {
-  zap: { icon: "zap-filled", bg: "#f5b400" },
-  reply: { icon: "reply", bg: "#4a9ff5" },
-  repost: { icon: "repost", bg: "#3fb27f" },
+  zap: { icon: "zap-filled", bg: ACTION_COLORS.zap },
+  reply: { icon: "reply", bg: ACTION_COLORS.reply },
+  repost: { icon: "repost", bg: ACTION_COLORS.repost },
   mention: { icon: "at", bg: "#8a5cf6" },
   quote: { icon: "quote", bg: "#8a5cf6" },
   keyword: { icon: "search", bg: "#ff8a3d" },
@@ -94,22 +98,36 @@ function Name({ pubkey }: { pubkey: string }) {
 function TargetQuote({ id }: { id?: string }) {
   const note = useNote(id);
   if (!id || !note) return null;
+  // 引用の記号は付けず、左の細い線で「自分の投稿」を示す（DM の返信先の引用と同じ形）
   return (
-    <Txt tone="sub" className="text-[13px]" numberOfLines={1}>
-      ❝ {snippet(note.content, 40)}
-    </Txt>
+    <View className="border-l-2 border-line pl-[8px]">
+      <Txt tone="sub" className="text-[13px]" numberOfLines={1}>
+        {snippet(note.content, 40)}
+      </Txt>
+    </View>
   );
 }
 
 function Badge({ item }: { item: AlertItem }) {
   const { colors } = useTheme();
   if (item.type === "like") {
-    const r = item.reactions?.[0];
+    const rs = item.reactions ?? [];
+    const r = rs[0];
+    // いくつも届いたときは、中身を下の並びで見せるので、印はほかと同じ形の ♥（同じスタンプを 2 回出さない）
+    if (rs.length > 1) {
+      return (
+        <View
+          className="absolute bottom-[-4px] right-[-4px] h-[22px] w-[22px] items-center justify-center rounded-full"
+          style={{ backgroundColor: ACTION_COLORS.react, borderWidth: 2.5, borderColor: colors.panel }}
+        >
+          <Icon name="heart-filled" size={11} tone="panel" />
+        </View>
+      );
+    }
+    // 1 つだけのときは、その絵文字・スタンプをほかの印と同じ位置に
     return (
-      <View
-        className="absolute bottom-[-5px] right-[-6px] items-center justify-center rounded-full bg-panel p-[2px]"
-      >
-        {r ? <ReactionGlyph label={r.label} url={r.url} size={17} /> : <Txt style={{ fontSize: 15, lineHeight: 19 }}>❤️</Txt>}
+      <View className="absolute bottom-[-4px] right-[-4px] min-h-[22px] min-w-[22px] items-center justify-center rounded-full bg-panel p-[2px]">
+        {r ? <ReactionGlyph label={r.label} url={r.url} size={16} /> : <Txt style={{ fontSize: 14, lineHeight: 18 }}>❤️</Txt>}
       </View>
     );
   }
@@ -236,26 +254,28 @@ const AlertRow = memo(function AlertRow({ item, unread }: { item: AlertItem; unr
         </HoverCardAnchor>
         <Badge item={item} />
       </View>
-      <View className="flex-1 gap-[4px]">
+      <View className="flex-1 gap-[6px]">
         <View className="flex-row items-start gap-[6px]">
           <Txt className="flex-1 text-[14.5px] leading-[21px]" numberOfLines={2}>
             <Name pubkey={item.actors[0]} />
             {many ? t(" ほか {n} 人", { n: item.actors.length - 1 }) : ""} {verb}
           </Txt>
-          <RelativeTime at={item.createdAt} className="pt-[2px] text-[12px]" />
-          {/* 長押しと同じメニュー（会話の通知を切る・ミュート）。長押しに気づかない人のための目印 */}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("この通知の操作")}
-            hitSlop={10}
-            onPress={() => openAlertMenu(item, displayName(profile, item.actors[0]))}
-            className="pt-[3px]"
-          >
-            <Icon name="more" size={16} tone="sub" />
-          </Pressable>
+          {/* 時刻と「⋯」は 1 行目（高さ 21）の縦の真ん中にそろえる */}
+          <View className="h-[21px] flex-row items-center gap-[10px]">
+            <RelativeTime at={item.createdAt} className="text-[12px]" />
+            {/* 長押しと同じメニュー（会話の通知を切る・ミュート）。長押しに気づかない人のための目印 */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("この通知の操作")}
+              hitSlop={12}
+              onPress={() => openAlertMenu(item, displayName(profile, item.actors[0]))}
+            >
+              <Icon name="more" size={18} tone="sub" />
+            </Pressable>
+          </View>
         </View>
         {many ? (
-          <View className="flex-row gap-[4px]">
+          <View className="flex-row gap-[6px]">
             {item.actors.slice(1, 8).map((p) => (
               <Avatar key={p} pubkey={p} size={24} />
             ))}
@@ -276,7 +296,7 @@ const AlertRow = memo(function AlertRow({ item, unread }: { item: AlertItem; unr
         ) : null}
         {item.type === "zap" ? (
           <Txt className="text-[14.5px] leading-[22px]">
-            <Txt round style={{ color: "#e09b00" }} className="text-[17px]">
+            <Txt round style={{ color: ACTION_COLORS.zap }} className="text-[17px]">
               ⚡ {formatNumber(item.sats ?? 0)} sats
             </Txt>
             {item.text ? `「${item.text}」` : ""}

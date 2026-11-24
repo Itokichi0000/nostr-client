@@ -21,7 +21,7 @@ export function ComposerIcon({
   return (
     <Squish accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={4} to={MOTION.pressIcon} style={{ opacity: dim ? 0.45 : 1 }}>
       <View className="h-[38px] w-[36px] items-center justify-center">
-        <Icon name={icon} size={23} tone="accent" weight={2.2} />
+        <Icon name={icon} size={22} tone="accent" weight={2.2} />
       </View>
     </Squish>
   );
