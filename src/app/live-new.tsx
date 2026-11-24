@@ -6,6 +6,7 @@ import { Pressable, ScrollView, View } from "react-native";
 
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
+import { SwitchFace } from "@/components/motion";
 import { explainReadonly } from "@/components/note/noteMenu";
 import { toast } from "@/components/overlay/Toast";
 import { ScreenFrame } from "@/components/ScreenFrame";
@@ -66,7 +67,7 @@ export default function NewLiveScreen() {
           <View className="flex-row items-start gap-[8px] rounded-[16px] bg-soft px-[12px] py-[10px]">
             <Icon name="live" size={14} tone="accent" />
             <Txt className="flex-1 text-[12.5px] leading-[19px]">
-              {t("配信を Nostr で知らせます（NIP-53）。映像は OBS・zap.stream・YouTube などで流し、その URL を入れてください。フォローの人の「ライブ」の一覧と、zap.stream などのクライアントに出ます。アプリを開いているあいだは、ライブ中の印を出し直し続けます")}
+              {t("映像は OBS・zap.stream・YouTube などで流し、その URL をここで知らせます")}
             </Txt>
           </View>
           <Field label={t("題")}>
@@ -82,6 +83,9 @@ export default function NewLiveScreen() {
               autoCorrect={false}
               keyboardType="url"
             />
+            <Txt tone="sub" className="text-[11.5px] leading-[17px]">
+              {t("フォローの人の一覧と zap.stream などに出ます。アプリを開いているあいだ、ライブ中の印を出し直します")}
+            </Txt>
           </Field>
           <Field label={t("説明（なくてもよい）")}>
             <TextField value={summary} onChangeText={setSummary} placeholder={t("どんな配信か")} accessibilityLabel={t("配信の説明")} multiline maxLength={300} />
@@ -109,12 +113,21 @@ export default function NewLiveScreen() {
           <Pressable
             accessibilityRole="switch"
             accessibilityState={{ checked: announce }}
+            aria-checked={announce}
             accessibilityLabel={t("タイムラインにも投稿で知らせる")}
-            onPress={() => setAnnounce((a) => !a)}
-            className="flex-row items-center gap-[10px] rounded-[16px] border border-line bg-panel px-[12px] py-[10px]"
+            onPress={() => {
+              feedback.tap();
+              setAnnounce((a) => !a);
+            }}
+            className="min-h-[44px] flex-row items-center gap-[10px] rounded-[16px] border border-line bg-panel px-[12px] py-[8px]"
           >
-            <Icon name={announce ? "check" : "plus"} size={16} tone={announce ? "accent" : "sub"} />
-            <Txt className="flex-1 text-[13px]">{t("タイムラインにも投稿で知らせる（配信のカードが付きます）")}</Txt>
+            <View className="flex-1 gap-[1px]">
+              <Txt className="text-[13px]">{t("タイムラインにも投稿で知らせる")}</Txt>
+              <Txt tone="sub" className="text-[11.5px] leading-[16px]">
+                {t("配信のカードが付きます")}
+              </Txt>
+            </View>
+            <SwitchFace on={announce} />
           </Pressable>
           <Button
             label={starts ? t("配信の予定を出す") : t("配信を始める")}

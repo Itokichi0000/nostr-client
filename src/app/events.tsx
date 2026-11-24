@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import type { NDKEvent } from "@nostr-dev-kit/ndk";
 import { FlatList, Pressable, View } from "react-native";
 
+import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
 import { CalendarCard } from "@/components/note/AddressableCards";
 import { explainReadonly } from "@/components/note/noteMenu";
@@ -13,7 +14,7 @@ import { EmptyState, SkeletonRows } from "@/components/Placeholders";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
-import { dayKey, eventDays, monthGrid, shiftMonth } from "@/lib/calendarMonth";
+import { dayKey, eventDays, monthGrid, shiftMonth, shiftPicked } from "@/lib/calendarMonth";
 import { useNow } from "@/lib/clock";
 import { goBack } from "@/lib/nav";
 import { useAccount, useCanSign } from "@/nostr/account";
@@ -35,7 +36,12 @@ function MonthView({ items, going }: { items: { e: NDKEvent; info: CalendarInfo 
   const todayKey = dayKey(today);
   const onDay = (days.get(picked) ?? []).map((i) => items[i]).sort((a, b) => a.info.start - b.info.start);
   const title = getLang() === "en" ? `${new Date(ym.year, ym.month, 1).toLocaleString("en", { month: "long" })} ${ym.year}` : `${ym.year}年 ${ym.month + 1}月`; // i18n-ignore
-  const go = (by: number) => setYm((cur) => shiftMonth(cur.year, cur.month, by));
+  // 月を移したら、選んだ日も同じ日付で移す（表は次の月なのに、下が前の月の予定のままにならないように）
+  const go = (by: number) => {
+    const next = shiftMonth(ym.year, ym.month, by);
+    setYm(next);
+    setPicked(shiftPicked(picked, next.year, next.month));
+  };
   return (
     <View className="gap-[10px]">
       <View className="flex-row items-center gap-[8px]">
@@ -128,18 +134,7 @@ export default function EventsScreen() {
         title={t("イベント")}
         onClose={goBack}
         right={
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("予定を作る")}
-            hitSlop={8}
-            onPress={canSign ? () => router.push("/event-new") : explainReadonly}
-            className="h-[32px] flex-row items-center gap-[4px] rounded-full bg-accent px-[10px]"
-          >
-            <Icon name="plus" size={14} tone="panel" weight={2.4} />
-            <Txt tone="panel" className="text-[12.5px] font-bold">
-              {t("作る")}
-            </Txt>
-          </Pressable>
+          <Button size="sm" variant="primary" icon="plus" label={t("作る")} accessibilityLabel={t("予定を作る")} hitSlop={6} onPress={canSign ? () => router.push("/event-new") : explainReadonly} />
         }
       >
         <View className="flex-row gap-[6px] px-[14px] pt-[10px]">
@@ -169,7 +164,7 @@ export default function EventsScreen() {
             <View className="flex-row items-start gap-[8px] pb-[2px]">
               <Icon name="calendar" size={14} tone="sub" />
               <Txt tone="sub" className="flex-1 text-[12px] leading-[18px]">
-                {t("フォローの人の予定と、あなたが招かれた予定（NIP-52）。参加にすると、始まる前に「通知」で知らせます")}
+                {t("フォローの人の予定と、あなたが招かれた予定。参加にすると、始まる前に「通知」で知らせます")}
               </Txt>
             </View>
           }

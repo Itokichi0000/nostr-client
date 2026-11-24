@@ -213,7 +213,7 @@ export function TalkPanel({ pubkey, posts, wide, onClose, onSay, onParticipants 
             {pubkey ? name : t("広場で話す")}
           </Txt>
           <Txt tone="sub" className="text-[11px]" numberOfLines={1}>
-            {pubkey ? t("近づいて話しかけています") : t("書いたことは、自分の吹き出しになります")}
+            {pubkey ? t("公開の返信になります（ほかの人にも見えます）") : t("書いたことは、自分の吹き出しになります")}
           </Txt>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel={t("会話を閉じる")} onPress={onClose} hitSlop={8} className="h-[32px] w-[32px] items-center justify-center rounded-full bg-chip">

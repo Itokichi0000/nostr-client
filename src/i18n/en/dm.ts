@@ -272,13 +272,10 @@ const dm: Dict = {
   "部屋の名前": "Room name",
   "どんな部屋か（なくてもよい）": "What's this room about? (optional)",
   "部屋の説明": "Room description",
-  "リレーが持つ、話題ごとの部屋（NIP-29）。Discord のチャンネルのように話せます。部屋の発言は、その部屋のリレーにだけ届きます":
-    "Topic rooms hosted by relays (NIP-29). Chat like in Discord channels. Messages go only to the room's relay",
   "入っている部屋": "Your rooms",
   "部屋をさがす": "Find rooms",
   "このリレーに部屋を作る": "Create a room on this relay",
   "部屋が見つかりません": "No rooms found",
-  "{host} に部屋がないか、つながりません": "{host} has no rooms, or can't be reached",
   // ── 部屋（NIP-29）の会話
   "{name} が参加を申請しました": "{name} asked to join",
   "{name} が退出を申請しました": "{name} asked to leave",

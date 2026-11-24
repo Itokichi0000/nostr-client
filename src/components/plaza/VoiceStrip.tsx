@@ -114,7 +114,8 @@ export function VoiceStrip({
             accessibilityRole="button"
             accessibilityLabel={t("いまの声をすべて読んだにする")}
             onPress={onReadAll}
-            hitSlop={6}
+            // 左（よく押す「新着」の側）には、押せる範囲を広げない
+            hitSlop={{ top: 6, bottom: 6, right: 6, left: 0 }}
             className="h-[30px] w-[30px] items-center justify-center rounded-full bg-chip"
           >
             <Icon name="check" size={15} tone="sub" weight={2.4} />

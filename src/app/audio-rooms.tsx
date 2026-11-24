@@ -27,13 +27,17 @@ export default function AudioRoomsScreen() {
   };
   return (
     <ScreenFrame>
-      <Window title={t("音声ルーム")} onClose={goBack}>
+      <Window
+        title={t("音声ルーム")}
+        onClose={goBack}
+        right={<Button size="sm" variant="primary" icon="plus" label={t("作る")} accessibilityLabel={t("部屋を作る")} hitSlop={6} onPress={create} />}
+      >
         <FlatList<RoomListItem>
           data={items}
           keyExtractor={(it) => it.room.coord}
           contentContainerStyle={{ padding: 14, gap: 12 }}
           ListHeaderComponent={
-            <View className="gap-[10px] pb-[2px]">
+            <View className="pb-[2px]">
               <View className="flex-row items-start gap-[8px]">
                 <Icon name="mic" size={14} tone="sub" />
                 <Txt tone="sub" className="flex-1 text-[12px] leading-[18px]">
@@ -42,11 +46,10 @@ export default function AudioRoomsScreen() {
                     : t("声で話す部屋です（Nostr Nests と同じ形）。この版では、部屋のチャットと、だれがいるかを見られます。声は Nests で聞けます")}
                 </Txt>
               </View>
-              <Button variant="primary" icon="plus" label={t("部屋を作る")} onPress={create} style={{ alignSelf: "flex-start" }} />
             </View>
           }
           renderItem={({ item }) => <RoomCard room={item.room} event={item.event} listeners={item.listeners} speakers={item.speakers} />}
-          ListEmptyComponent={loading ? <SkeletonRows count={3} /> : <EmptyState title={t("いまライブの部屋はありません")} body={t("部屋を作ると、ここに出ます")} />}
+          ListEmptyComponent={loading ? <SkeletonRows count={3} /> : <EmptyState title={t("いまライブの部屋はありません")} body={t("部屋を作ると、ここに出ます")} action={{ label: t("部屋を作る"), icon: "plus", onPress: create }} />}
         />
       </Window>
     </ScreenFrame>

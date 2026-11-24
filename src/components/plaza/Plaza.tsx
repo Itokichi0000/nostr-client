@@ -17,7 +17,7 @@ import { useReducedMotion } from "react-native-reanimated";
 
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { openSheet } from "@/components/overlay/ActionSheet";
-import { toast } from "@/components/overlay/Toast";
+import { dismissToast, toast } from "@/components/overlay/Toast";
 import { Txt } from "@/components/Txt";
 import { useAnyRelayConnected } from "@/hooks/useRelayCount";
 import { useScreenWebKeys } from "@/hooks/useWebKeys";
@@ -59,7 +59,7 @@ import {
   type Point,
 } from "./plazaModel";
 import { usePlazaLive, type LiveHit } from "./plazaLive";
-import { markAllPlazaRead, markPlazaRead, plazaReadKey, usePlazaRead } from "./plazaRead";
+import { markAllPlazaRead, markPlazaRead, plazaReadKey, restorePlazaRead, usePlazaRead } from "./plazaRead";
 import { faceToward, moveBody, playFx, resetPlaza, usePlaza, type Body } from "./plazaStore";
 import { assignSpots, GROUP_COLORS, groupTopics, onlyGrows, pruneGroups, sameGroups, topicCandidates, type PlazaGroup } from "./plazaTopics";
 import { Resident, type SelfSay } from "./Resident";
@@ -604,14 +604,15 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
   const cameraGoal = useRef<Point | null>(null);
   const padRef = useRef({ bottom: 0, right: 0 });
   const centerOn = useCallback(
-    (p: Point, animated = true, panel = false) => {
+    // lift：上の話題のカード・下の「いまの声」の帯にかぶらないよう、見せたいところを上へ寄せる分
+    (p: Point, animated = true, panel = false, lift = 0) => {
       const v = viewRef.current;
       const w = usePlaza.getState().world;
       if (!w) return;
       const visH = panel && !sidePanel ? v.h * (1 - PANEL_SHARE) : v.h;
       const visW = panel && sidePanel ? v.w - SIDE_PANEL : v.w;
       const clamp = (n: number, hi: number) => Math.max(0, Math.min(Math.max(0, hi), n));
-      outer.current?.scrollTo({ y: clamp(p.y - visH / 2 - 30, w.height + padRef.current.bottom - v.h), animated });
+      outer.current?.scrollTo({ y: clamp(p.y - visH / 2 - 30 + lift, w.height + padRef.current.bottom - v.h), animated });
       inner.current?.scrollTo({ x: clamp(p.x - visW / 2, w.width + padRef.current.right - v.w), animated });
     },
     [sidePanel],
@@ -1055,9 +1056,22 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
   const readAll = () => {
     feedback.tap();
     const newest = stripItems.reduce((m, it) => Math.max(m, it.post.created_at ?? 0), 0);
-    if (newest > 0) markAllPlazaRead(readKey, newest);
-    // 「✓」には名前が出ないので、何が起きたかを知らせる
-    toast(t("いまの声をすべて読んだにしました"));
+    if (newest <= 0) return;
+    const before = readMark;
+    const n = unreadCount;
+    markAllPlazaRead(readKey, newest);
+    // 何が起きたかを知らせ、押しまちがえたら戻せるように（戻したら知らせも消す）
+    if (n > 0 && before) {
+      const id: number = toast(t("{n} 件を読んだことにしました", { n }), "ok", {
+        action: {
+          label: t("元に戻す"),
+          onPress: () => {
+            restorePlazaRead(readKey, before);
+            dismissToast(id);
+          },
+        },
+      });
+    }
   };
 
   const selfSay = say && (say.status !== "sent" || !myLatest || (myLatest.created_at ?? 0) * 1000 < say.at - 5000) ? say : null;
@@ -1119,7 +1133,10 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
   /** 「いまの話題」の札を押した：その輪が見えるところへすべらせ、輪の人が小さく跳ねる */
   const jumpTo = (center: Point, members: string[]) => {
     feedback.tap();
-    centerOn({ x: center.x, y: center.y - 20 }, !reduced, !!talk);
+    // 輪と、その下の看板（signSpot）のまとまりの真ん中を、かぶるもの（上の話題のカード・下の帯）のない範囲の真ん中へ
+    const top = cardsOpen && !overview ? 150 : 48;
+    const bottom = talk ? 0 : STRIP_HEIGHT + 24;
+    centerOn({ x: center.x, y: center.y + 45 }, !reduced, !!talk, (bottom - top) / 2 + 30);
     if (!reduced) members.forEach((pk) => playFx(pk, "hop"));
   };
   return (
@@ -1202,7 +1219,8 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
         <View style={{ flex: 1 }} />
         {circles.length > 0 || loners.length > 0 ? (
           <RoundButton
-            icon="megaphone"
+            // メガホンは下の帯の「いまの声」だけに使う（同じ絵で 2 つの意味にしない）
+            icon="reply"
             label={cardsOpen ? t("話題のカードをたたむ") : t("話題のカードを出す")}
             on={cardsOpen && !overview}
             badge={circles.length || undefined}
