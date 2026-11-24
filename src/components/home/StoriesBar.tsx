@@ -27,7 +27,7 @@ import { setStoryMuted, useStories, useStoryRings, watchPublicStories, type Stor
 import { prefetchStories } from "@/components/story/storyTiming";
 import { usePrefs } from "@/lib/prefs";
 import { useTheme } from "@/theme/ThemeProvider";
-import { withAlpha } from "@/theme/themes";
+import { mixColor, withAlpha } from "@/theme/themes";
 import { personColor, STORY_RING_COLORS, STORY_RING_WIDTHS, type StoryRingLook } from "@/theme/postLook";
 import { t } from "@/i18n";
 
@@ -82,7 +82,7 @@ export function Ringed({
       : kind === "seen"
         ? look.seen === "faded"
           ? unseen.map((c) => withAlpha(c, 0.35))
-          : [colors.line]
+          : [mixColor(colors.panel, colors.sub, 0.65)]
         : unseen;
   const scale = ring / 70 > 1.2 ? 1.4 : 1;
   const px = STORY_RING_WIDTHS.find((w) => w.id === look.width)?.px ?? 3;

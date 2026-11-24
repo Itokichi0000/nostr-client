@@ -89,7 +89,7 @@ function NameLine({ pubkey, createdAt, look, collab }: { pubkey: string; created
       </HoverCardAnchor>
       )}
       {nip05 && ok === true && !collab?.length ? (
-        <View className="shrink flex-row items-center gap-[2px]" style={{ minWidth: 0 }}>
+        <View className="shrink flex-row items-center gap-[2px]" style={{ minWidth: 0, maxWidth: look === "flat" ? 110 : 90 }}>
           <Icon name="check" size={12} tone="accent" weight={2.8} />
           <Txt tone="sub" className="shrink text-[12px]" numberOfLines={1}>
             {nip05.replace(/^_@/, "")}
@@ -106,7 +106,7 @@ function NameLine({ pubkey, createdAt, look, collab }: { pubkey: string; created
         </View>
       ) : (
         <View className="ml-auto shrink-0">
-          <TimeStamp key={createdAt} at={createdAt} chip className="text-[11.5px] font-bold" />
+          <TimeStamp key={createdAt} at={createdAt} chip className="text-[12px] font-medium" />
         </View>
       )}
     </View>
@@ -195,6 +195,8 @@ function ReplyContext({ event }: { event: NDKEvent }) {
   // Amethyst・記事と予定：ハイライト・話題・記事・予定の e タグは、返信先ではない（もとの記事などを指す）
   if (isCardKind(event)) return null;
   const parent = tag[0] === "e" && /^[0-9a-f]{64}$/.test(tag[1] ?? "") ? tag[1] : undefined;
+  // 本文（16px 台）との差を詰める：飾りなしは 13px、もちもちの札は 12px
+  const replyText = flat ? "text-[13px]" : "text-[12px]";
   return (
     <View className="flex-row">
       <Pressable
@@ -207,21 +209,21 @@ function ReplyContext({ event }: { event: NDKEvent }) {
         className={`max-w-full flex-row items-center gap-[4px] ${flat ? "" : "rounded-full bg-chip px-[8px] py-[2px]"}`}
         style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
       >
-        <Icon name="corner-left" size={12} tone="sub" weight={2.2} />
-        {pTag ? <Avatar pubkey={pTag} size={14} /> : null}
-        <Txt tone="sub" className="shrink text-[11.5px]" numberOfLines={1}>
+        <Icon name="corner-left" size={flat ? 13 : 12} tone="sub" weight={2.2} />
+        {pTag ? <Avatar pubkey={pTag} size={flat ? 16 : 14} /> : null}
+        <Txt tone="sub" className={`shrink ${replyText}`} numberOfLines={1}>
           {pTag ? (
             // 英語は「Replying to 名前」の順、日本語は「名前 への返信」
             isEnglish() ? (
               <>
                 {t("への返信")}{" "}
-                <Txt tone="fg" className="text-[11.5px] font-bold">
+                <Txt tone="fg" className={`${replyText} font-bold`}>
                   {displayName(profile, pTag)}
                 </Txt>
               </>
             ) : (
               <>
-                <Txt tone="fg" className="text-[11.5px] font-bold">
+                <Txt tone="fg" className={`${replyText} font-bold`}>
                   {displayName(profile, pTag)}
                 </Txt>{" "}
                 {t("への返信")}
@@ -470,6 +472,9 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
   // 飾りなし：ハートのボタン（X・Bluesky と同じ）。押すと設定のリアクション（初めは ❤️）を付ける・外す、長押しで絵文字・スタンプを選ぶ。
   // ハートでないものを付けていたら、ハートの代わりにそれを出す
   const otherMine = mine.filter((l) => !isHeart(l));
+  // 飾りなしのハートの数は、ハートだけを数える（ほかのスタンプは札に数が出るので、二重に数えない）。読み上げの数は今までどおり全体
+  const hearts = flat ? Object.entries(s.emojis).reduce((n, [l, c]) => (isHeart(l) && c > 0 ? n + c : n), 0) : 0;
+  const reactCount = flat ? hearts : s.likes;
   // ワンタップで付けるものをハートでないもの（スタンプなど）にしていたら、まだ付けていないあいだは、それを淡く出す（押すと何が付くかわかるように）
   const flatGlyph = !flat ? undefined : otherMine.length > 0 ? (
     <Pending on={!s.mine[otherMine.at(-1)!]?.id}>
@@ -528,7 +533,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         icon={flat ? (s.likedByMe ? "heart-filled" : "heart") : "plus"}
         glyph={reactGlyph}
         bump={s.likedByMe && justReacted(event.id)}
-        count={s.likes ? compactNumber(s.likes) : undefined}
+        count={reactCount ? compactNumber(reactCount) : undefined}
         active={s.likedByMe}
         kick={{ fire: failFire(failed, "react"), kind: "shake" }}
         a11y={
@@ -548,7 +553,8 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         kind="zap"
         icon={s.zappedByMe ? "zap-filled" : "zap"}
         count={s.zapSats ? compactNumber(s.zapSats) : undefined}
-        active={s.zappedByMe || s.zapSats > 0}
+        // 済んだ色は自分が送ったときだけ（ほかの人の Zap は数で示す。リポスト・リアクションと同じ意味にそろえる）
+        active={s.zappedByMe}
         bump={s.zappedByMe && justReacted(event.id)}
         pending={zapping}
         overlay={zapFx}
@@ -571,13 +577,13 @@ const flameTone = (level: BurnLevel) => (level <= 1 ? "sub" : level === 2 ? "acc
 /** のろし中の印（炎と、右上へ立ちのぼるけむり）。炎の段階（燃える投稿）で大きさと色が変わる */
 function Smoke({ level = 2 }: { level?: Exclude<BurnLevel, 0> }) {
   return (
-    <View pointerEvents="none" className="h-[24px] w-[34px]">
-      <View className="absolute bottom-[2px] left-[2px]">
+    <View pointerEvents="none" className="h-[22px] w-[34px]">
+      <View className="absolute bottom-[1px] left-[2px]">
         <Icon name="flame" size={FLAME_SIZE[level]} tone={flameTone(level)} />
       </View>
-      <View className="absolute left-[15px] top-[9px] h-[7px] w-[7px] rounded-full bg-sub" style={{ opacity: 0.35 }} />
-      <View className="absolute left-[20px] top-[3px] h-[9px] w-[9px] rounded-full bg-sub" style={{ opacity: 0.25 }} />
-      <View className="absolute left-[25px] top-[-4px] h-[11px] w-[11px] rounded-full bg-sub" style={{ opacity: 0.16 }} />
+      <View className="absolute left-[15px] top-[10px] h-[7px] w-[7px] rounded-full bg-sub" style={{ opacity: 0.35 }} />
+      <View className="absolute left-[20px] top-[5px] h-[8px] w-[8px] rounded-full bg-sub" style={{ opacity: 0.25 }} />
+      <View className="absolute left-[25px] top-[0px] h-[9px] w-[9px] rounded-full bg-sub" style={{ opacity: 0.16 }} />
     </View>
   );
 }
@@ -715,7 +721,7 @@ function ListBody({ event, name, showStats, hideReplyContext }: { event: NDKEven
         <NoteMain key={event.id} event={event} collapse size="big" />
         <NoteExtras event={event} />
         {showStats ? (
-          <View className={flat ? "gap-[6px] pt-[6px]" : "gap-[8px] pt-[4px]"}>
+          <View className={flat ? "gap-[6px] pt-[2px]" : "gap-[8px] pt-[4px]"}>
             <Reactions event={event} />
             <NoteActions event={event} name={name} />
           </View>
@@ -843,9 +849,13 @@ export function RepostLayout({
   targetId?: string;
   children: ReactNode;
 }) {
+  const layout = usePostLook().layout;
   return (
     <View className="gap-[6px]">
+      {/* 見出しは名前の列に字下げ（くすぶり中の札と同じ。下の投稿のアイコンと縦に重ねない） */}
+      <View style={{ paddingLeft: avatarSizeOf(layout) + (layout === "flat" ? 10 : 11) }}>
       <RepostHead look="smoke" reposters={reposters} author={author} createdAt={createdAt} targetId={targetId} />
+      </View>
       {children}
     </View>
   );
@@ -942,13 +952,15 @@ export const NoteRow = memo(
       >
         {glows ? <PressGlow glow={glow.glow} radius={radius} /> : null}
         {showHot ? (
-          <View className="mb-[6px] flex-row items-center gap-[6px]" style={{ paddingLeft: avatarSizeOf(layout) + (layout === "flat" ? 10 : 11) }}>
-            <View testID={`burn-level-${heat}`} className={`rounded-full px-[9px] py-[2px] ${heat <= 1 ? "bg-chip" : heat === 4 ? "bg-hot" : "bg-soft"}`}>
+          <View className="mb-[4px] flex-row items-center gap-[6px]" style={{ paddingLeft: avatarSizeOf(layout) + (layout === "flat" ? 10 : 11) }}>
+            <View testID={`burn-level-${heat}`} className={`flex-row items-center gap-[4px] rounded-full px-[9px] py-[2px] ${heat <= 1 ? "bg-chip" : heat === 4 ? "bg-hot" : "bg-soft"}`}>
+              {/* くすぶり中は、灰色のけむりの丸が汚れに見えたので、札の中の小さな炎だけ */}
+              {heat <= 1 ? <Icon name="flame" size={12} tone="sub" /> : null}
               <Txt tone={heat <= 1 ? "sub" : heat === 2 ? "accent" : heat === 4 ? "panel" : "hot"} className="text-[11.5px] font-bold">
                 {t(BURN_LABELS[heat as Exclude<BurnLevel, 0>])}
               </Txt>
             </View>
-            <Smoke level={heat as Exclude<BurnLevel, 0>} />
+            {heat >= 2 ? <Smoke level={heat as Exclude<BurnLevel, 0>} /> : null}
           </View>
         ) : null}
         {repost ? (
