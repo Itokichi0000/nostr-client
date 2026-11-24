@@ -112,7 +112,7 @@ export default function NewPollScreen() {
             {isGroupKey(conv) ? t("参加者みんなが答えられ、答えはその場で数に出ます。") : t("相手が答えると、その場で数に出ます。")}
             {t("ほかのアプリでは、質問と選択肢の文として見えます（答えは Noroshi だけで数えます）")}
           </Txt>
-          <Button variant="primary" size="lg" icon="poll" label={t("投票を送る")} disabled={busy} onPress={() => void send()} />
+          <Button variant="primary" size="lg" icon="poll" label={t("投票を送る")} disabled={busy} onPress={() => void send()} style={{ height: 50 }} />
         </ScrollView>
       </Window>
     </ScreenFrame>

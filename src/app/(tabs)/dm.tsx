@@ -6,6 +6,7 @@ import { Pressable, RefreshControl, View } from "react-native";
 import { useShallow } from "zustand/react/shallow";
 
 import { Avatar } from "@/components/Avatar";
+import { Button } from "@/components/Button";
 import { DashedLine } from "@/components/DashedLine";
 import { NoRelayState } from "@/components/NoteList";
 import { EmptyState, SkeletonRows } from "@/components/Placeholders";
@@ -31,7 +32,7 @@ import { ConversationAvatar, useConversationName } from "@/components/dm/DmParts
 import { LoadOlderDms } from "@/components/dm/LoadOlder";
 import { hideConversation, loadDraft, setMarkedUnread, setMutedConv, setPinned, useConvPrefs } from "@/nostr/dm/convPrefs";
 import { openConvMuteMenu } from "@/components/dm/convMuteMenu";
-import { markRead, peerUnread, readMark, retryDms, useDmStore } from "@/nostr/dm/store";
+import { MAX_GROUP, markRead, peerUnread, readMark, retryDms, useDmStore } from "@/nostr/dm/store";
 import { isQuiet, isSystem, mentionsMe } from "@/nostr/dm/extras";
 import { useScrollTopSignal } from "@/lib/scrollTopSignal";
 import { openSheet } from "@/components/overlay/ActionSheet";
@@ -56,6 +57,10 @@ const READY_TIMEOUT_MS = 8000;
 /** 行をはらったときの地の色（既読・未読は青、ピン留めは琥珀。アクセントの色を変えても変わらない） */
 const SWIPE_READ = "#3b82f6";
 const SWIPE_PIN = "#f59e0b";
+/** 会話がこの数からは、一覧の上に検索欄を出す（1 画面に収まらない数） */
+const SEARCH_FROM = 8;
+/** 新しいメッセージ：宛先を打つ前に並べる人の数 */
+const SUGGEST_MAX = 6;
 
 /** 会話の長押し：ピン留め・通知・未読・非表示（どれもこの端末の中だけ） */
 function openConversationMenu(peer: string, name: string, last: DmMessage, unread: number) {
@@ -287,15 +292,21 @@ function RecipientRow({ pubkey, name, nip05 }: { pubkey: string; name: string; n
       accessibilityLabel={t("{name} にメッセージ", { name })}
       onPress={() => router.push(`/dm/${pubkey}`)}
       style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-      className="flex-row items-center gap-[10px] py-[6px]"
+      className="min-h-[48px] flex-row items-center gap-[10px] py-[4px]"
     >
-      <Avatar pubkey={pubkey} size={28} />
+      <Avatar pubkey={pubkey} size={36} />
       <Txt tone="accent" className="shrink text-[14px]" numberOfLines={1}>
         {name}
       </Txt>
       <Handle pubkey={pubkey} nip05={nip05} />
     </Pressable>
   );
+}
+
+/** 宛先を打つ前に並べる人（名前は行ごとに読む） */
+function SuggestedRecipient({ pubkey }: { pubkey: string }) {
+  const profile = useProfileValue(pubkey);
+  return <RecipientRow pubkey={pubkey} name={displayName(profile, pubkey)} nip05={typeof profile?.nip05 === "string" ? profile.nip05 : undefined} />;
 }
 
 export default function DmListScreen() {
@@ -341,7 +352,23 @@ export default function DmListScreen() {
     [composing, target, follows, profileCount],
   );
 
+  // 宛先を打つ前は、最近やりとりした人 → フォローの人の順に 6 人並べる（欄が 1 つ出るだけにしない）
+  const suggested = useMemo(() => {
+    if (!composing || target.trim()) return [];
+    const out: string[] = [];
+    const recent = Object.entries(state.byPeer)
+      .filter(([peer, list]) => !isGroupKey(peer) && peer !== state.owner && list.length > 0 && follows.has(peer) && !muted.has(peer))
+      .sort((a, b) => b[1][b[1].length - 1].createdAt - a[1][a[1].length - 1].createdAt);
+    for (const [peer] of recent) if (out.length < SUGGEST_MAX) out.push(peer);
+    for (const pk of follows) {
+      if (out.length >= SUGGEST_MAX) break;
+      if (pk !== state.owner && !muted.has(pk) && !out.includes(pk)) out.push(pk);
+    }
+    return out;
+  }, [composing, target, state.byPeer, state.owner, follows, muted]);
+
   const conv = useConvPrefs();
+  const convCount = useMemo(() => Object.keys(state.byPeer).length, [state.byPeer]);
   const [search, setSearch] = useState("");
   // 知らない人からの DM（リクエスト）は別の箱に（安全の設定）
   const isRequest = useDmRequestCheck();
@@ -449,14 +476,17 @@ export default function DmListScreen() {
       >
         {/* 今ひま・オンラインの人の顔の列（Kemuri の列と同じ形。押すと DM が開く） */}
         {canSign && owner && !composing ? <PresenceBar me={owner} /> : null}
-        <View className="flex-row items-center gap-[6px] px-[16px] pb-[8px] pt-[10px]">
-          <Icon name="lock" size={13} tone="sub" />
-          <Txt tone="sub" className="flex-1 text-[12px] leading-[18px]">
-            {canSign
-              ? t("暗号化されています。本文はこの端末の中でだけ読めます") + (state.pending > 0 ? t("（読み込み中 {n}件）", { n: state.pending }) : "")
-              : t("DM は署名方式（リモート署名・アプリ内保存）でログインすると使えます")}
-          </Txt>
-        </View>
+        {/* 暗号化の 1 行は、読み込んでいるあいだと、読み取り専用の案内のときだけ（ふだんは会話を上に。説明は空の画面と会話の上にある） */}
+        {!canSign || state.pending > 0 ? (
+          <View className="flex-row items-center gap-[6px] px-[16px] pb-[8px] pt-[10px]">
+            <Icon name="lock" size={13} tone="sub" />
+            <Txt tone="sub" className="flex-1 text-[12px] leading-[18px]">
+              {canSign
+                ? t("暗号化されています。本文はこの端末の中でだけ読めます") + t("（読み込み中 {n}件）", { n: state.pending })
+                : t("DM は署名方式（リモート署名・アプリ内保存）でログインすると使えます")}
+            </Txt>
+          </View>
+        ) : null}
         {canSign && state.failed > 0 ? (
           <Notice
             right={
@@ -483,18 +513,39 @@ export default function DmListScreen() {
         <SelfMemoEntry />
         {composing ? (
           <View className="gap-[6px] px-[16px] pb-[10px]">
-            <TextField
-              value={target}
-              onChangeText={setTarget}
-              placeholder={t("名前 / npub1… / name@domain")}
-              accessibilityLabel={t("送り先（名前・npub・NIP-05）")}
-              returnKeyType="go"
-              onSubmitEditing={openNew}
-              autoFocus
-            />
+            <View className="flex-row items-center gap-[8px]">
+              <View className="min-w-0 flex-1">
+                <TextField
+                  value={target}
+                  onChangeText={setTarget}
+                  placeholder={t("名前 / npub1… / name@domain")}
+                  accessibilityLabel={t("送り先（名前・npub・NIP-05）")}
+                  returnKeyType="go"
+                  onSubmitEditing={openNew}
+                  autoFocus
+                />
+              </View>
+              <Button size="sm" variant="primary" label={t("開く")} accessibilityLabel={t("この宛先の会話を開く")} disabled={!target.trim()} onPress={() => void openNew()} />
+            </View>
             {candidates.map((c) => (
               <RecipientRow key={c.pubkey} pubkey={c.pubkey} name={c.name} nip05={c.nip05} />
             ))}
+            {!target.trim() ? (
+              suggested.length > 0 ? (
+                <>
+                  <Txt tone="sub" className="pt-[4px] text-[12px] font-bold">
+                    {t("フォローしている人")}
+                  </Txt>
+                  {suggested.map((pk) => (
+                    <SuggestedRecipient key={pk} pubkey={pk} />
+                  ))}
+                </>
+              ) : (
+                <Txt tone="sub" className="py-[2px] text-[12px] leading-[18px]">
+                  {t("npub か name@domain を貼ってください")}
+                </Txt>
+              )
+            ) : null}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t("グループを作る")}
@@ -502,17 +553,17 @@ export default function DmListScreen() {
                 setComposing(false);
                 router.push("/dm/new-group");
               }}
-              className="flex-row items-center gap-[10px] py-[6px]"
+              className="min-h-[48px] flex-row items-center gap-[10px] py-[4px]"
               style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
             >
-              <View className="h-[28px] w-[28px] items-center justify-center rounded-full bg-soft">
-                <Icon name="users" size={15} tone="accent" />
+              <View className="h-[36px] w-[36px] items-center justify-center rounded-full bg-soft">
+                <Icon name="users" size={18} tone="accent" />
               </View>
               <Txt tone="accent" className="text-[14px] font-bold">
                 {t("グループを作る")}
               </Txt>
               <Txt tone="sub" className="shrink text-[11px]" numberOfLines={1}>
-                {t("暗号化したまま数人で話す")}
+                {t("だれとでも・{n} 人まで（グループ DM）", { n: MAX_GROUP })}
               </Txt>
             </Pressable>
             <Pressable
@@ -522,17 +573,17 @@ export default function DmListScreen() {
                 setComposing(false);
                 router.push("/marmot");
               }}
-              className="flex-row items-center gap-[10px] py-[6px]"
+              className="min-h-[48px] flex-row items-center gap-[10px] py-[4px]"
               style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
             >
-              <View className="h-[28px] w-[28px] items-center justify-center rounded-full bg-soft">
-                <Icon name="shield" size={15} tone="accent" />
+              <View className="h-[36px] w-[36px] items-center justify-center rounded-full bg-soft">
+                <Icon name="shield" size={18} tone="accent" />
               </View>
               <Txt tone="accent" className="text-[14px] font-bold">
                 {t("グループチャット")}
               </Txt>
               <Txt tone="sub" className="shrink text-[11px]" numberOfLines={1}>
-                {t("MLS で暗号化（相手も対応アプリが要る）")}
+                {t("White Noise など対応アプリの人と（Marmot）")}
               </Txt>
             </Pressable>
             {error ? (
@@ -542,12 +593,13 @@ export default function DmListScreen() {
             ) : null}
           </View>
         ) : null}
-        {!composing && Object.keys(state.byPeer).length > 0 ? (
+        {/* 検索欄は、会話が 1 画面に収まらない数になってから（少ないうちは会話を上に） */}
+        {!composing && (convCount >= SEARCH_FROM || search.trim()) ? (
           <View className="px-[16px] pb-[10px]">
             <TextField
               value={search}
               onChangeText={setSearch}
-              placeholder={t("検索（名前・メッセージ）")}
+              placeholder={t("検索（名前・最後のメッセージ）")}
               accessibilityLabel={t("会話を探す")}
               returnKeyType="search"
             />

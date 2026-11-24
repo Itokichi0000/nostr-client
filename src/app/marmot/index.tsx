@@ -6,7 +6,7 @@ import * as Clipboard from "expo-clipboard";
 import { nip19 } from "nostr-tools";
 import { router } from "expo-router";
 import { useState } from "react";
-import { ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
@@ -14,6 +14,8 @@ import { CompatNotice } from "@/components/marmot/CompatNotice";
 import { GroupAvatar } from "@/components/marmot/GroupAvatar";
 import { Icon } from "@/components/icons/Icon";
 import { RowPress } from "@/components/motion";
+import { RelativeTime } from "@/components/note/TimeStamp";
+import { CountBadge } from "@/components/RoundIconButton";
 import { explainReadonly } from "@/components/note/noteMenu";
 import { toast } from "@/components/overlay/Toast";
 import { EmptyState, SkeletonRows } from "@/components/Placeholders";
@@ -28,7 +30,7 @@ import { useAccount, useCanSign } from "@/nostr/account";
 import { acceptMarmotInvite, declineMarmotInvite, disableMarmot, enableMarmot, ensureKeyPackage } from "@/nostr/marmot/engine";
 import { isMarmotOn } from "@/nostr/marmot/flags";
 import { isFollowing } from "@/nostr/myFollows";
-import { isGroupUnread, useMarmot, type MarmotGroup, type MarmotInvite } from "@/nostr/marmot/state";
+import { useMarmot, type MarmotGroup, type MarmotInvite } from "@/nostr/marmot/state";
 import { t } from "@/i18n";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -67,7 +69,7 @@ function Intro({ onStart, busy }: { onStart: () => void; busy: boolean }) {
       <Txt tone="sub" className="text-[12px] leading-[18px]">
         {t("はじめると、ほかの人があなたを招待するための「鍵パッケージ」を、あなたの書き込みリレーに公開します（Marmot を使っていることが、ほかの人にわかります）。あとでやめることもできます。")}
       </Txt>
-      <Button variant="primary" size="lg" icon="shield" label={busy ? t("準備しています…") : t("グループチャットをはじめる")} disabled={busy} onPress={onStart} />
+      <Button variant="primary" size="lg" icon="shield" label={busy ? t("準備しています…") : t("グループチャットをはじめる")} disabled={busy} onPress={onStart} style={{ height: 50 }} />
       <Txt tone="sub" className="text-center text-[11.5px] leading-[17px]">
         {t("まだ新しいしくみです（ライブラリは開発中の版）。大事な話は、相手に届いたかを確かめながら使ってください")}
       </Txt>
@@ -132,41 +134,41 @@ function InviteCard({ invite, canSign }: { invite: MarmotInvite; canSign: boolea
 }
 
 function GroupRow({ group }: { group: MarmotGroup }) {
-  const unread = useMarmot((s) => isGroupUnread(s, group.id));
+  // 未読の数（DM の一覧と同じ印で出す）
+  const count = useMarmot((s) => s.unread[group.id] ?? 0);
+  const unread = count > 0;
   const last = useMarmot((s) => s.last[group.id]);
   const sender = useProfileValue(last?.sender ?? "");
   const state = group.status === "removed" ? t("外されました") : group.status === "disbanded" ? t("解散しました") : !group.supported ? t("古い形のグループ（読み書きできません）") : null;
   const line = state ?? (last ? t("{name}：{text}", { name: displayName(sender, last.sender), text: last.text }) : group.description || t("{n} 人", { n: group.members.length }));
   return (
+    // DM の会話の行（(tabs)/dm.tsx の ConversationRow）と同じ大きさ・同じ未読の出し方
     <RowPress
       accessibilityRole="link"
       accessibilityLabel={t("グループ {name}", { name: group.name }) + (unread ? t("（未読あり）") : "")}
       onPress={() => router.push({ pathname: "/marmot/[id]", params: { id: group.id } })}
-      className="flex-row items-center gap-[12px] px-[14px] py-[11px]"
+      className="flex-row items-center gap-[12px] px-[16px] py-[9px]"
     >
-      <GroupAvatar group={group} size={46} />
-      <View className="flex-1 gap-[2px]">
+      <GroupAvatar group={group} size={56} />
+      <View className="min-w-0 flex-1 gap-[2px]">
         <View className="flex-row items-center gap-[6px]">
-          <Txt className="shrink text-[15px] font-bold" numberOfLines={1}>
+          <Txt className={`shrink text-[16px] ${unread ? "font-bold" : ""}`} numberOfLines={1}>
             {group.name}
           </Txt>
-          <Txt tone="sub" className="text-[11.5px]">
+          <Txt tone="sub" className="shrink-0 text-[11.5px]">
             {t("{n} 人", { n: group.members.length })}
           </Txt>
-          <View className="flex-1" />
-          {last ? (
-            <Txt tone="sub" className="text-[11px]">
-              {relativeTime(last.at)}
-            </Txt>
-          ) : null}
         </View>
-        <View className="flex-row items-center gap-[6px]">
-          <Txt tone="sub" className={`flex-1 text-[12.5px] ${unread ? "font-bold" : ""}`} numberOfLines={1}>
+        <View className="flex-row items-center gap-[4px]">
+          <Txt tone={unread ? "fg" : "sub"} className={`shrink text-[14px] ${unread ? "font-bold" : ""}`} numberOfLines={1}>
             {line}
           </Txt>
-          {unread ? <View accessibilityLabel={t("未読")} className="h-[9px] w-[9px] rounded-full bg-accent" /> : null}
+          {last && !state ? (
+            <RelativeTime at={last.at} prefix=" · " tone={unread ? "fg" : "sub"} className={`shrink-0 text-[14px] ${unread ? "font-bold" : ""}`} />
+          ) : null}
         </View>
       </View>
+      {count > 0 ? <CountBadge n={count} /> : null}
     </RowPress>
   );
 }
@@ -278,9 +280,14 @@ export default function MarmotScreen() {
           onPress: () =>
             void (async () => {
               if (!me) return;
-              await disableMarmot(me).catch((e) => toast(message(e), "error"));
-              bump((n) => n + 1);
-              toast(t("グループチャットをやめました"));
+              // 失敗したときは「やめました」を出さない
+              try {
+                await disableMarmot(me);
+                bump((n) => n + 1);
+                toast(t("グループチャットをやめました"));
+              } catch (e) {
+                toast(message(e), "error");
+              }
             })(),
         },
       ],
@@ -377,8 +384,20 @@ export default function MarmotScreen() {
                 </>
               )}
             </View>
-            <View className="items-center px-[16px] pt-[28px]">
-              <Button size="sm" label={t("グループチャットをやめる")} onPress={stop} />
+            {/* 全部消す操作なので、一覧から離して、ふつうのボタンとちがう形で置く */}
+            <View className="mx-[16px] mt-[40px] items-center border-t border-line pt-[12px]">
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t("グループチャットをやめる")}
+                hitSlop={8}
+                onPress={stop}
+                style={({ pressed }) => ({ opacity: pressed ? 0.55 : 1 })}
+                className="min-h-[36px] justify-center"
+              >
+                <Txt tone="hot" className="text-center text-[12.5px]">
+                  {t("グループチャットをやめて、この端末から消す…")}
+                </Txt>
+              </Pressable>
             </View>
           </ScrollView>
         )}

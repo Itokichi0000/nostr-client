@@ -257,10 +257,7 @@ const home: Dict = {
   "もう一度読む": "Retry",
   "名前 / npub1… / name@domain": "Name / npub1… / name@domain",
   "送り先（名前・npub・NIP-05）": "Recipient (name, npub or NIP-05)",
-  "暗号化したまま数人で話す": "Encrypted chat with a few people",
   "グループチャットを開く": "Open group chats",
-  "MLS で暗号化（相手も対応アプリが要る）": "MLS-encrypted (others need a supporting app)",
-  "検索（名前・メッセージ）": "Search (name or message)",
   "会話を探す": "Search conversations",
   "リクエスト {n}": "Requests {n}",
   "フォローのフォローより遠い人からの DM です。開いても相手には伝わりません。返信すると、ふつうのメッセージに移ります": "DMs from people outside your extended network. Opening them doesn't notify the sender. Reply to move them to your messages",
@@ -493,6 +490,13 @@ const home: Dict = {
   "写真や絵文字を付けるなら：投稿画面でくわしく書く": "To add photos or emoji, use the full post editor",
   "グループの知らせ": "Group update",
   "名前・npub・name@domain の形のアドレス・#ハッシュタグ・言葉で探せます。": "Search by name, npub, name@domain address, #hashtag, or words.",
+  // ── UI・UX の直し（DM の一覧）
+  "この宛先の会話を開く": "Open a conversation with this recipient",
+  "フォローしている人": "People you follow",
+  "npub か name@domain を貼ってください": "Paste an npub or name@domain",
+  "だれとでも・{n} 人まで（グループ DM）": "With anyone · up to {n} people (group DM)",
+  "White Noise など対応アプリの人と（Marmot）": "With people on White Noise and other supporting apps (Marmot)",
+  "検索（名前・最後のメッセージ）": "Search (name or last message)",
 };
 
 void plural;
