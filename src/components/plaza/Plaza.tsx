@@ -1056,6 +1056,8 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
     feedback.tap();
     const newest = stripItems.reduce((m, it) => Math.max(m, it.post.created_at ?? 0), 0);
     if (newest > 0) markAllPlazaRead(readKey, newest);
+    // 「✓」には名前が出ないので、何が起きたかを知らせる
+    toast(t("いまの声をすべて読んだにしました"));
   };
 
   const selfSay = say && (say.status !== "sent" || !myLatest || (myLatest.created_at ?? 0) * 1000 < say.at - 5000) ? say : null;

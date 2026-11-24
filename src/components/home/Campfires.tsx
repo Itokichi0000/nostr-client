@@ -91,12 +91,12 @@ export function Campfires({ fires }: { fires: Fire[] }) {
                 <View className="flex-row items-center gap-[4px]">
                   <View className="flex-row">
                     {f.people.slice(0, 3).map((p, i) => (
-                      <View key={p} style={{ marginLeft: i === 0 ? 0 : -6 }}>
-                        <Avatar pubkey={p} size={15} border="line" />
+                      <View key={p} style={{ marginLeft: i === 0 ? 0 : -7 }}>
+                        <Avatar pubkey={p} size={20} border="line" />
                       </View>
                     ))}
                   </View>
-                  <Txt tone="sub" className="text-[11px]">
+                  <Txt tone="sub" className="text-[12px]">
                     {t("{n} 人", { n: f.people.length })}
                   </Txt>
                 </View>

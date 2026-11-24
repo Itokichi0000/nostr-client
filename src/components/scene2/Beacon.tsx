@@ -86,7 +86,19 @@ function Button({ me }: { me: string }) {
         className="h-[30px] w-[30px] items-center justify-center rounded-full"
         style={{ backgroundColor: mine ? colors.soft : colors.chip }}
       >
-        <Icon name="flame" size={16} tone={mine ? "accent" : "sub"} />
+        {/* ロゴ・投稿のボタンと同じ炎にしない（見出しに炎が並ぶと、投稿のボタンと取りちがえる）。合図が広がる波の絵に
+            （メガホンは広場の「話題のカード」のボタンと並んでしまう）。
+            Web では absolute の点が svg の上に正しく重なるよう、アイコンを View で包む */}
+        <View>
+          <Icon name="live" size={16} tone={mine ? "accent" : "sub"} />
+        </View>
+        {mine ? (
+          <View
+            pointerEvents="none"
+            className="bg-accent"
+            style={{ position: "absolute", top: 1, right: 1, width: 7, height: 7, borderRadius: 4, borderWidth: 1, borderColor: colors.panel }}
+          />
+        ) : null}
       </Pressable>
     </View>
   );
