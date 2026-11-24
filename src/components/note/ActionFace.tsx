@@ -80,7 +80,7 @@ export function ActionFace({ look, kind, icon, glyph, count, active = false, lit
   return (
     <View
       className="h-[35px] flex-row items-center justify-center gap-[4px] rounded-full"
-      style={{ minWidth: kind === "more" ? 38 : 42, paddingHorizontal: count ? 11 : 9, backgroundColor: face, borderBottomWidth: 3.5, borderBottomColor: ledge }}
+      style={{ minWidth: kind === "more" ? 38 : 42, paddingHorizontal: count ? 10 : 9, backgroundColor: face, borderBottomWidth: 3.5, borderBottomColor: ledge }}
     >
       <Pop kind={kind} on={bump}>{glyph ?? <Icon name={icon} size={17} color={fg} weight={2.4} />}</Pop>
       {count ? <Count text={count} color={fg} /> : null}

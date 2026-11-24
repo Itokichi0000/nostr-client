@@ -832,7 +832,7 @@ export default function SettingsScreen() {
                   {accounts.length > 1
                     ? accounts.map((a) => (
                         <View key={a.pubkey}>
-                          <RowLine inset={64} />
+                          <RowLine inset={66} />
                           <PersonRow
                             pubkey={a.pubkey}
                             sub={

@@ -956,4 +956,4 @@ scripts/
 | [electron-builder](https://github.com/electron-userland/electron-builder)（`desktop/`、作るときだけ） | `Noroshi.app` と `.dmg` を作る | MIT |
 
 フォントは [@expo-google-fonts](https://github.com/expo/google-fonts) 経由で読み込んでいます。
-アプリのアイコン、のろしスタンプ（`assets/stamps/`）、効果音、線のアイコン（Lucide / Feather の形を参考に手で描いたもの）は、このリポジトリで作ったものです。
+アプリのアイコン、のろしスタンプ（`assets/stamps/`）、効果音、線のアイコン（Lucide / Feather の形を参考に手で描いたもの）は、このリポジトリで作ったものです。設定の歯車のアイコンだけは [Feather](https://github.com/feathericons/feather)（MIT）の settings のパスをそのまま使っています。

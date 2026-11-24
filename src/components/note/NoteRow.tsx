@@ -281,12 +281,13 @@ function Action({
   const [hover, setHover] = useState(false);
   // 押すとぎゅっと縮み、離すとばねで弾んで戻る（押せる範囲は縮まない）
   const squish = useSquish(MOTION.pressIcon);
-  // もちもちは 4 つの等幅枠の左に置く（数の有無で位置をずらさない）。「⋯」は縮めない
+  // もちもちは 4 つの枠の左に置き、余った幅を 4 つで等しく分ける。枠の幅のもとはボタンの中身（flexBasis auto）。
+  // 前は等幅（flex: 1＝もと 0）で、数の長い札（スタンプ＋数・⚡ 2.1k）が枠からはみ出し、375 の幅でとなりの札に重なっていた。「⋯」は縮めない
   return (
     <View style={[
       look === "flat"
         ? { flexShrink: kind === "more" ? 0 : 1 }
-        : kind === "more" ? { flexShrink: 0, alignItems: "flex-end" } : { flex: 1, alignItems: "flex-start" },
+        : kind === "more" ? { flexShrink: 0, alignItems: "flex-end" } : { flexGrow: 1, flexShrink: 1, flexBasis: "auto", alignItems: "flex-start" },
       overlay ? { zIndex: 5 } : null,
     ]}>
       <Pressable
@@ -451,7 +452,8 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
  * ＋ は押すと絵文字・スタンプを選ぶ（いくつでも付けられる。付けたものを選ぶと取り消し）。長押しで「よく使う」の先頭（設定で選んだもの）をすぐ送る・取り消す。
  * リアクション済みなら、自分のリアクション（2 つまで）と ＋ を出す。読み取り専用のときは数だけ
  */
-export function NoteActions({ event, name }: { event: NDKEvent; name: string }) {
+/** hideCounts：数を出さない（スレッドの開いた投稿。すぐ上の数の行 FocusStats と同じ数が 2 回並ぶため。読み上げの名前は変えない） */
+export function NoteActions({ event, name, hideCounts = false }: { event: NDKEvent; name: string; hideCounts?: boolean }) {
   countRender("NoteActions");
   const s = useNoteStats(event.id);
   const canSign = useCanSign();
@@ -488,13 +490,14 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
   const reactGlyph = flat
     ? flatGlyph
     : mine.length > 0 ? (
-      <View className="flex-row items-center gap-[2px]">
-        {mine.slice(-2).map((l) => (
+      // 自分のスタンプはいちばん新しい 1 つだけ（2 つ並べる・＋ を添えると、375 の幅で ⚡ の札に重なった）。
+      // 押すと足す・取り消すのは今までどおり（読み上げの名前に書いてある）
+      <View className="flex-row items-center">
+        {mine.slice(-1).map((l) => (
           <Pending key={l} on={!s.mine[l]?.id}>
             <ReactionGlyph label={glyphLabel(l)} url={Object.hasOwn(s.emojiUrls, l) ? s.emojiUrls[l] : undefined} size={15} />
           </Pending>
         ))}
-        <Icon name="plus" size={13} color="#fff" weight={2.6} />
       </View>
     ) : undefined;
 
@@ -509,7 +512,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         look={look}
         kind="reply"
         icon="reply"
-        count={s.replies ? compactNumber(s.replies) : undefined}
+        count={!hideCounts && s.replies ? compactNumber(s.replies) : undefined}
         a11y={t("返信 {n}件。返信する", { n: s.replies })}
         onPress={canSign ? () => router.push({ pathname: "/compose", params: { reply: event.id } }) : explainReadonly}
         // 長押し：ふつうの返信か、落書きで返信か（元の投稿の画像・カードの上に描いて返す）
@@ -519,7 +522,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         look={look}
         kind="repost"
         icon="repost"
-        count={s.reposts ? compactNumber(s.reposts) : undefined}
+        count={!hideCounts && s.reposts ? compactNumber(s.reposts) : undefined}
         active={s.repostedByMe}
         bump={s.repostedByMe && justReacted(event.id)}
         pending={s.repostedByMe && !s.myRepostId}
@@ -533,7 +536,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         icon={flat ? (s.likedByMe ? "heart-filled" : "heart") : "plus"}
         glyph={reactGlyph}
         bump={s.likedByMe && justReacted(event.id)}
-        count={reactCount ? compactNumber(reactCount) : undefined}
+        count={!hideCounts && reactCount ? compactNumber(reactCount) : undefined}
         active={s.likedByMe}
         kick={{ fire: failFire(failed, "react"), kind: "shake" }}
         a11y={
@@ -552,7 +555,7 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
         look={look}
         kind="zap"
         icon={s.zappedByMe ? "zap-filled" : "zap"}
-        count={s.zapSats ? compactNumber(s.zapSats) : undefined}
+        count={!hideCounts && s.zapSats ? compactNumber(s.zapSats) : undefined}
         // 済んだ色は自分が送ったときだけ（ほかの人の Zap は数で示す。リポスト・リアクションと同じ意味にそろえる）
         active={s.zappedByMe}
         bump={s.zappedByMe && justReacted(event.id)}
@@ -687,8 +690,9 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
         <ZapBubbles event={event} />
         <FocusStats event={event} />
         {showStats ? (
-          <View className="border-y border-line py-[4px]">
-            <NoteActions event={event} name={name} />
+          // 下の線は返信との区切り（ThreadSeparator）が引くので、上だけ
+          <View className="border-t border-line py-[4px]">
+            <NoteActions event={event} name={name} hideCounts />
           </View>
         ) : null}
       </View>

@@ -77,7 +77,7 @@ export function PersonRow({ pubkey, right, sub }: { pubkey: string; right?: Reac
       accessibilityRole="button"
       accessibilityLabel={t("{name} のプロフィール", { name: displayName(profile, pubkey) })}
       onPress={() => router.push(`/user/${pubkey}`)}
-      className="flex-row items-center gap-[10px] px-[12px] py-[10px]"
+      className="flex-row items-center gap-[10px] px-[16px] py-[10px]"
     >
       <Avatar pubkey={pubkey} size={40} />
       <View className="flex-1 gap-[2px]">

@@ -5,7 +5,7 @@ import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, KeyboardAvoidingView, Pressable, ScrollView, TextInput, View } from "react-native";
+import { FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
@@ -681,6 +681,8 @@ function Conversation({ groupId, me }: { groupId: string; me: string }) {
                     onFocus={() => setInputFocused(true)}
                     onBlur={() => setInputFocused(false)}
                     multiline
+                    // Web 版の textarea は rows の既定が 2 で、空でも 2 行の高さになる（DM と同じく 1 行から）
+                    numberOfLines={Platform.OS === "web" ? 1 : undefined}
                     maxLength={MAX_TEXT}
                     placeholder={staged.length > 0 ? t("ひとこと添える（なくてもよい）") : "Aa"}
                     placeholderTextColor={colors.sub}
