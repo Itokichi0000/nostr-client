@@ -32,59 +32,55 @@ export function filterFromNaddr(naddr: string, kinds?: number[]): NDKFilter | nu
  * closeOnEose で 1 回だけ読む（live にすると、届くたびに増える）
  */
 export function useAddressables(filters: NDKFilter[] | null, key: string, live = false): { events: NDKEvent[]; loading: boolean; failed: boolean; reload: () => void } {
+  const [events, setEvents] = useState<NDKEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+  // リレーが「ここまで」（EOSE）を返したか。返さないまま 8 秒たったら「読めなかった」（本当にないのとは分ける）
+  const [ended, setEnded] = useState(false);
   const [tick, setTick] = useState(0);
-  const [st, setSt] = useState<{ key: string; tick: number; live: boolean; events: NDKEvent[]; loading: boolean; ended: boolean } | null>(null);
-  const enabled = !!filters?.length;
   useEffect(() => {
-    if (!filters?.length) return;
+    if (!filters || filters.length === 0) return;
     const latest = new Map<string, NDKEvent>();
-    let active = true;
-    let ended = false;
-    let timedOut = false;
-    let pending = 0;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const flush = () => {
-      if (timer) clearTimeout(timer);
       timer = null;
-      if (active) setSt({ key, tick, live, events: [...latest.values()], loading: !timedOut && (!ended || pending > 0), ended });
+      setEvents([...latest.values()]);
     };
     const sub = ndk.subscribe(filters, {
       closeOnEose: !live,
       cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
-      onEvent: (e) => {
-        pending++;
+      onEvent: (e) =>
         void verified(e).then((ok) => {
-          if (!active) return;
-          pending--;
-          if (ok) {
-            const c = coordOf(e);
-            const prev = latest.get(c);
-            if (!prev || (prev.created_at ?? 0) < (e.created_at ?? 0)) latest.set(c, e);
-          }
+          if (!ok) return;
+          const c = coordOf(e);
+          const prev = latest.get(c);
+          if (prev && (prev.created_at ?? 0) >= (e.created_at ?? 0)) return;
+          latest.set(c, e);
           timer ??= setTimeout(flush, 150);
-        });
-      },
+        }),
       onEose: () => {
-        ended = true;
-        flush();
+        setEnded(true);
+        setLoading(false);
       },
     });
-    const stop = setTimeout(() => {
-      timedOut = true;
-      flush();
-    }, 8000);
+    const stop = setTimeout(() => setLoading(false), 8000);
     return () => {
-      active = false;
       clearTimeout(stop);
       if (timer) clearTimeout(timer);
       sub.stop();
     };
-    // 条件は key で決まる。古い購読の署名確認が終わっても、新しい結果へ混ぜない
+    // 条件は key で決まる
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, live, tick, enabled]);
-  const cur = st?.key === key && st.tick === tick && st.live === live ? st : null;
-  const reload = useCallback(() => setTick((n) => n + 1), []);
-  return useMemo(() => ({ events: enabled ? cur?.events ?? [] : [], loading: enabled && (cur?.loading ?? true), failed: enabled && !!cur && !cur.loading && !cur.ended, reload }), [cur, enabled, reload]);
+  }, [key, live, tick]);
+  // もう一度読む（押したときに「読み込み中」へ戻してから読み直す）
+  const reload = useCallback(() => {
+    setLoading(true);
+    setEnded(false);
+    setTick((n) => n + 1);
+  }, []);
+  return useMemo(
+    () => ({ events: filters ? events : [], loading: filters ? loading : false, failed: !!filters && !loading && !ended, reload }),
+    [events, loading, ended, filters, reload],
+  );
 }
 
 /** naddr の 1 つ（見つからなければ null、読み込み中は undefined） */

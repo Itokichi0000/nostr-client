@@ -57,8 +57,6 @@ const READY_TIMEOUT_MS = 8000;
 /** 行をはらったときの地の色（既読・未読は青、ピン留めは琥珀。アクセントの色を変えても変わらない） */
 const SWIPE_READ = "#3b82f6";
 const SWIPE_PIN = "#f59e0b";
-/** 会話がこの数からは、一覧の上に検索欄を出す（1 画面に収まらない数） */
-const SEARCH_FROM = 8;
 /** 新しいメッセージ：宛先を打つ前に並べる人の数 */
 const SUGGEST_MAX = 6;
 
@@ -369,8 +367,6 @@ export default function DmListScreen() {
 
   const conv = useConvPrefs();
   const convCount = useMemo(() => Object.keys(state.byPeer).length, [state.byPeer]);
-  // 一覧から外した会話は、探しているときだけ出る。少ない会話でも、外したものがあれば検索欄を出す
-  const hasHidden = useMemo(() => Object.keys(conv.hidden).some((p) => state.byPeer[p]), [conv.hidden, state.byPeer]);
   const [search, setSearch] = useState("");
   // 知らない人からの DM（リクエスト）は別の箱に（安全の設定）
   const isRequest = useDmRequestCheck();
@@ -478,17 +474,17 @@ export default function DmListScreen() {
       >
         {/* 今ひま・オンラインの人の顔の列（Kemuri の列と同じ形。押すと DM が開く） */}
         {canSign && owner && !composing ? <PresenceBar me={owner} /> : null}
-        {/* 上の案内は読み込み件数と読み取り専用のときだけ（暗号化の説明は空の画面と会話の上にある） */}
-        {!canSign || state.pending > 0 ? (
-          <View className="flex-row items-center gap-[6px] px-[16px] pb-[8px] pt-[10px]">
-            <Icon name="lock" size={13} tone="sub" />
-            <Txt tone="sub" className="flex-1 text-[12px] leading-[18px]">
-              {canSign
+        {/* 上の 1 行はいつも置く（読み込みが終わって消えると、一覧がすっと上へずれ、長押しの途中の指が外れてただのタップになった） */}
+        <View className="flex-row items-center gap-[6px] px-[16px] pb-[8px] pt-[10px]">
+          <Icon name="lock" size={13} tone="sub" />
+          <Txt tone="sub" className="flex-1 text-[12px] leading-[18px]" numberOfLines={1}>
+            {!canSign
+              ? t("DM は署名方式（リモート署名・アプリ内保存）でログインすると使えます")
+              : state.pending > 0
                 ? t("メッセージを読み込み中（{n}件）", { n: state.pending })
-                : t("DM は署名方式（リモート署名・アプリ内保存）でログインすると使えます")}
-            </Txt>
-          </View>
-        ) : null}
+                : t("暗号化されています。本文はこの端末の中でだけ読めます")}
+          </Txt>
+        </View>
         {canSign && state.failed > 0 ? (
           <Notice
             right={
@@ -511,8 +507,8 @@ export default function DmListScreen() {
             </Txt>
           </Notice>
         ) : null}
-        {/* 検索欄は、会話が 1 画面に収まらない数になってから（少ないうちは会話を上に） */}
-        {!composing && (convCount >= SEARCH_FROM || hasHidden || search.trim()) ? (
+        {/* 検索欄は、会話が 1 つでもあれば出す（会話の数で出し入れすると、読み込みの途中で欄が現れて一覧がずれ、押した行がずれた） */}
+        {!composing && (convCount > 0 || search.trim()) ? (
           <View className="px-[16px] pb-[10px]">
             <TextField
               value={search}

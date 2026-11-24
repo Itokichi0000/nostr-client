@@ -278,7 +278,8 @@ export default function ThreadScreen() {
     if (!list || index < 0) return;
     const layout = list.getLayout(index);
     if (layout && layout.y + list.getFirstItemOffset() >= list.getAbsoluteLastScrollOffset() - 1) return;
-    void list.scrollToIndex({ index, animated: false, viewPosition: 0 });
+    // 描画済みの投稿の位置へ直接戻す（段階的な scrollToIndex と、たたむ処理を競合させない）。
+    if (layout) list.scrollToOffset({ offset: layout.y + list.getFirstItemOffset(), animated: false });
   });
 
 

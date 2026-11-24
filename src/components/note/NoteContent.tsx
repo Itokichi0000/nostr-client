@@ -636,10 +636,11 @@ const PlainNoteContent = memo(function NoteContent({
           onPress={() => {
             setOpened((o) => ({ ...o, active: false }));
             // 長い投稿の下のほうで押したときは、先に投稿の頭まで一覧を戻してから縮める（縮んだぶん下の投稿へ飛ばない）
-            if (noteId && revealTop) {
-              revealTop(noteId);
-              requestAnimationFrame(() => setExpanded(false));
-            } else setExpanded(false);
+            // スクロールで行が作り直される前に記憶も更新する。次フレームへ送ると、
+            // 作り直した行が「開いた」を引き継ぎ、古い行だけが閉じてしまう。
+            rememberExpanded(noteId, false);
+            if (noteId && revealTop) revealTop(noteId);
+            setExpandedState(false);
           }}
           className="h-[32px] items-center justify-center rounded-[8px] bg-chip"
         >
