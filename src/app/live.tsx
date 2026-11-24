@@ -4,11 +4,12 @@ import { router } from "expo-router";
 import { useMemo } from "react";
 import { FlatList, View } from "react-native";
 
+import { DirectoryState } from "@/components/DirectoryState";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
 import { LiveCard } from "@/components/note/AddressableCards";
 import { explainReadonly } from "@/components/note/noteMenu";
-import { EmptyState, SkeletonRows } from "@/components/Placeholders";
+import { EmptyState } from "@/components/Placeholders";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
@@ -38,7 +39,7 @@ export default function LiveScreen() {
         : [{ kinds: [LIVE_KIND], limit: 40 }],
     [authors],
   );
-  const { events, loading } = useAddressables(filters, `live:${authors.length}`, true);
+  const { events, loading, failed, reload } = useAddressables(filters, `live:${authors.join(",")}`, true);
   const sorted = useMemo(
     () =>
       events
@@ -68,7 +69,7 @@ export default function LiveScreen() {
             </View>
           }
           renderItem={({ item }) => <LiveCard event={item} />}
-          ListEmptyComponent={loading ? <SkeletonRows count={3} /> : <EmptyState title={t("いま配信はありません")} body={t("フォローの人が配信を始めると、ここに出ます")} action={{ label: t("配信のお知らせを作る"), icon: "live", onPress: create }} />}
+          ListEmptyComponent={<DirectoryState loading={loading} failed={failed} reload={reload}><EmptyState title={t("いま配信はありません")} body={t("フォローの人が配信を始めると、ここに出ます")} action={{ label: t("配信のお知らせを作る"), icon: "live", onPress: create }} /></DirectoryState>}
         />
       </Window>
     </ScreenFrame>

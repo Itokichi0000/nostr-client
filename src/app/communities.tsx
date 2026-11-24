@@ -5,10 +5,11 @@ import { router } from "expo-router";
 import { useMemo } from "react";
 import { FlatList, Pressable, View } from "react-native";
 
+import { DirectoryState } from "@/components/DirectoryState";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
 import { explainReadonly } from "@/components/note/noteMenu";
-import { EmptyState, SkeletonRows } from "@/components/Placeholders";
+import { EmptyState } from "@/components/Placeholders";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
@@ -65,7 +66,7 @@ export default function CommunitiesScreen() {
   const followSet = useFollows();
   const follows = useMemo(() => [...followSet], [followSet]);
   const canSign = useCanSign();
-  const { list, loading } = useCommunityDirectory(joined, follows);
+  const { list, loading, failed, reload } = useCommunityDirectory(joined, follows);
   const joinedSet = new Set(joined);
   // 読み取り専用でも隠さず、押したらわけを出す
   const create = canSign ? () => router.push("/community-new") : explainReadonly;
@@ -90,15 +91,13 @@ export default function CommunitiesScreen() {
           renderItem={({ item }) => <CommunityRow c={item} joined={joinedSet.has(item.coord)} />}
           ItemSeparatorComponent={() => <View className="ml-[76px] h-px bg-line" />}
           ListEmptyComponent={
-            loading ? (
-              <SkeletonRows count={4} />
-            ) : (
+            <DirectoryState loading={loading} failed={failed} reload={reload}>
               <EmptyState
                 title={t("まだコミュニティがありません")}
                 body={t("フォローの人が入っているコミュニティが、ここに並びます。自分で作ることもできます")}
                 action={{ label: t("コミュニティを作る"), icon: "plus", onPress: create }}
               />
-            )
+            </DirectoryState>
           }
         />
       </Window>

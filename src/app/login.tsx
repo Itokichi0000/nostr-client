@@ -13,6 +13,7 @@ import { SeedWordsInput } from "@/components/login/SeedWords";
 import { OnboardingGuide } from "@/components/onboarding/Onboarding";
 import { useOnboarding } from "@/lib/onboarding";
 import { FeatureLine, StartButton, WelcomeHero } from "@/components/login/WelcomeHero";
+import { RowPress } from "@/components/motion";
 import { toast } from "@/components/overlay/Toast";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { TextField } from "@/components/TextField";
@@ -416,6 +417,7 @@ export default function LoginScreen() {
               <WelcomeHero
                 // 利用規約への同意のあいだは絵を小さくして、同意のカードが下に押されないように
                 compact={gate}
+                leadOnly={adding}
                 title={adding ? t("アカウントを追加") : t("Noroshi へようこそ")}
                 lead={
                   adding
@@ -461,7 +463,7 @@ export default function LoginScreen() {
                   <CreateAccount busy={busy} run={run} onCreated={finish} active={creating} />
                 </View>
               ) : null}
-              {!creating && !gate ? (
+              {!creating && !gate && !adding ? (
                 <View className="items-center gap-[8px] px-[24px] pb-[6px] pt-[16px]">
                   <StartButton label={t("はじめての方：アカウントを作る")} onPress={openCreate} />
                   <Txt tone="sub" className="text-[11.5px]">
@@ -656,6 +658,20 @@ export default function LoginScreen() {
                   </Option>
                 </>
               )}
+
+              {adding && !creating ? (
+                <RowPress
+                  accessibilityRole="button"
+                  accessibilityLabel={t("新しく作る")}
+                  onPress={openCreate}
+                  radius={22}
+                  className="mx-[16px] my-[5px] min-h-[56px] flex-row items-center gap-[12px] rounded-[22px] bg-panel px-[16px] py-[12px]"
+                >
+                  <Icon name="user-plus" size={20} tone="accent" />
+                  <Txt round className="flex-1 text-[16px]">{t("新しく作る")}</Txt>
+                  <Icon name="chevron-right" size={15} tone="sub" />
+                </RowPress>
+              ) : null}
 
               <View className="pb-[24px]" />
             </ScrollView>

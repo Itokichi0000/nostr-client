@@ -240,7 +240,7 @@ function PillFace({ count, faces, onPress }: { count: number; faces: string[]; o
 }
 
 /** リレーに 1 つもつながっていないときの表示。「つなぎ直す」で切れているリレーをすぐにつなぎ直す */
-export function NoRelayState() {
+export function NoRelayState({ onReconnect }: { onReconnect?: () => void } = {}) {
   return (
     <EmptyState
       title={t("リレーにつながっていません")}
@@ -250,6 +250,7 @@ export function NoRelayState() {
         icon: "repost",
         onPress: () => {
           reviveRelays(true);
+          onReconnect?.();
           toast(t("つなぎ直しています…"));
         },
       }}
