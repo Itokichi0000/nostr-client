@@ -518,6 +518,7 @@ const home: Dict = {
   "だれとでも・自分のほか {n} 人まで（グループ DM）": "With anyone · up to {n} others (group DM)",
   "White Noise など対応アプリの人と（Marmot）": "With people on White Noise and other supporting apps (Marmot)",
   "検索（名前・最後のメッセージ）": "Search (name or last message)",
+  "暗号化されています。本文はこの端末の中でだけ読めます": "Encrypted. Messages can only be read on this device",
 };
 
 void plural;

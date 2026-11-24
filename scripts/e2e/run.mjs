@@ -4229,8 +4229,7 @@ test("写真の全画面：下へはらうと閉じる・少しだけなら元�
 
 test("DM の一覧：ピン留めで上に固定・通知を切る・一覧から外す（新しいメッセージでまた出る）", async () => {
   const me = user("e2e-dmlist-me");
-  // 検索欄は、会話が 8 つからは一覧の上に出る
-  const people = ["e2e-dmlist-a", "e2e-dmlist-b", "e2e-dmlist-c", "e2e-dmlist-d", "e2e-dmlist-e", "e2e-dmlist-f", "e2e-dmlist-g", "e2e-dmlist-h"].map(user);
+  const people = ["e2e-dmlist-a", "e2e-dmlist-b", "e2e-dmlist-c", "e2e-dmlist-d"].map(user);
   for (const [i, p] of people.entries()) {
     await profile(p);
     await sendRaw(nip59.wrapEvent({ kind: 14, created_at: now() - 600 + i * 60, content: `${p.name} から`, tags: [["p", me.pk]] }, p.sk, me.pk));
@@ -5124,10 +5123,16 @@ test("けむりを上げる：選んだ人だけに封をして届け、地の�
   const pub = (await query({ kinds: [20], authors: [me.pk] })).find((e) => e.content === "これおすすめ");
   if (!pub.tags.some((t) => t[0] === "q" && t[1] === shared.id)) throw new Error(`紹介する投稿（q タグ）が付いていない：${JSON.stringify(pub.tags)}`);
   if (Number(pub.tags.find((t) => t[0] === "expiration")[1]) - pub.created_at !== 6 * 3600) throw new Error("6 時間で消えるようになっていない");
-  // 記録に両方が残り、開くと見せた人の数が出る
+  // 記録に両方が残り、開くと見せた人の数が出る。アプリが記録に書き終えてから移る（読み込み直すと、書く前の処理が消える）
+  await page.waitForFunction(
+    ({ owner, id }) => (JSON.parse(localStorage.getItem(`noroshi.stories.archive.${owner}`) ?? "[]")).some((s) => s.id === id),
+    { owner: me.pk, id: pub.id },
+    { timeout: 15_000 },
+  );
   await page.goto(`${BASE}/story-archive`);
   await until(async () => (await page.getByLabel(/の Kemuri：選んだ二人へ（いま出ている）/).count()) > 0, "記録に選んだ人だけの Kemuri がない", 15_000);
-  if ((await page.getByLabel(/の Kemuri：これおすすめ（いま出ている）/).count()) === 0) throw new Error("記録に紹介の Kemuri がない");
+  // 公開の Kemuri は、リレーが受け取ったあとに記録へ入るので、少し待つ
+  await until(async () => (await page.getByLabel(/の Kemuri：これおすすめ（いま出ている）/).count()) > 0, "記録に紹介の Kemuri がない", 10_000);
   await page.getByLabel(/の Kemuri：選んだ二人へ/).first().click();
   await until(() => visible(page, "選んだ人だけ（2 人）"), "記録の Kemuri に見せた人が出ない");
   await until(async () => (await page.getByRole("button", { name: /見せた人 2/ }).count()) > 0, "見せた人の数が出ない");

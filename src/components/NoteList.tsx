@@ -698,7 +698,9 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
     if (!list || index < 0) return;
     const layout = list.getLayout(index);
     if (layout && layout.y + list.getFirstItemOffset() >= list.getAbsoluteLastScrollOffset() - 1) return;
-    void list.scrollToIndex({ index, animated: false, viewPosition: 0 });
+    // この行は描画済みなので位置がわかる。scrollToIndex は animated: false でも
+    // 複数フレームで位置を探すため、たたむ処理と競合する。既知の位置へ直接戻す。
+    if (layout) list.scrollToOffset({ offset: layout.y + list.getFirstItemOffset(), animated: false });
   });
 
   // パソコンでは J / K で次・前の投稿へ、O か Enter で開く（ボタン・リンクの上の Enter はそちらを押す）
