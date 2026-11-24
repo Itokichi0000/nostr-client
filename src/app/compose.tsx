@@ -164,7 +164,7 @@ function OptionChip({ icon, label, text, active, onPress }: { icon: IconName; la
       onPress={onPress}
     >
       <Kick fire={turnedOn} kind="nudge">
-        <View className={`h-[32px] flex-row items-center gap-[5px] rounded-full border px-[11px] ${active ? "border-accent bg-soft" : "border-line bg-panel"}`}>
+        <View className={`h-[32px] flex-row items-center gap-[5px] rounded-full border px-[11px] ${active ? "border-accent bg-soft" : "border-transparent bg-chip"}`}>
           <Icon name={icon} size={14} tone={active ? "accent" : "sub"} />
           <Txt tone={active ? "accent" : "fg"} className="text-[12.5px] font-bold" numberOfLines={1}>
             {text}
@@ -183,7 +183,7 @@ function OptionChip({ icon, label, text, active, onPress }: { icon: IconName; la
 function LabeledTool({ icon, label, short, active, badge, onPress }: { icon: IconName; label: string; short: string; active?: boolean; badge?: number; onPress: () => void }) {
   return (
     <Squish accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: !!active }} hitSlop={4} onPress={onPress} to={MOTION.pressIcon}>
-      <View className="items-center" style={{ minWidth: 48, gap: 1 }}>
+      <View className="items-center" style={{ minWidth: 48, gap: 2 }}>
         <View>
           <Icon name={icon} size={22} tone={active ? "accent" : "fg"} weight={2.1} />
           {badge ? (
@@ -194,7 +194,7 @@ function LabeledTool({ icon, label, short, active, badge, onPress }: { icon: Ico
             </View>
           ) : null}
         </View>
-        <Txt tone={active ? "accent" : "sub"} className="text-[10.5px] font-bold" numberOfLines={1} maxFontSizeMultiplier={1.2}>
+        <Txt tone={active ? "accent" : "sub"} className="text-[11px] font-bold" numberOfLines={1} maxFontSizeMultiplier={1.2}>
           {short}
         </Txt>
       </View>
@@ -212,7 +212,7 @@ type OptionKind = "toggle" | "pick" | "leave";
 function OptionRow({ icon, label, title, hint, text, active, kind, onPress }: { icon: IconName; label: string; title: string; hint: string; text: string; active: boolean; kind: OptionKind; onPress: () => void }) {
   return (
     <RowPress accessibilityRole="button" accessibilityLabel={label} accessibilityHint={active ? text : hint} accessibilityState={{ selected: active }} onPress={onPress}>
-      <View className="flex-row items-center gap-[12px] px-[14px] py-[9px]">
+      <View className="flex-row items-center gap-[12px] px-[16px] py-[9px]">
         <View className={`h-[34px] w-[34px] items-center justify-center rounded-[10px] ${active ? "bg-soft" : "bg-chip"}`}>
           <Icon name={icon} size={18} tone={active ? "accent" : "fg"} />
         </View>
@@ -243,7 +243,7 @@ function OptionRow({ icon, label, title, hint, text, active, kind, onPress }: { 
 function MoreLink({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
   return (
     <RowPress accessibilityRole="button" accessibilityLabel={t("{label}を見る", { label })} onPress={onPress}>
-      <View className="flex-row items-center gap-[12px] px-[14px] py-[9px]">
+      <View className="flex-row items-center gap-[12px] px-[16px] py-[9px]">
         <View className="h-[34px] w-[34px] items-center justify-center rounded-[10px] bg-chip">
           <Icon name={icon} size={18} tone="fg" />
         </View>
@@ -1221,7 +1221,7 @@ export default function ComposeScreen() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={t("投票をやめる")}
-                  hitSlop={8}
+                  hitSlop={12}
                   onPress={() => setPollOn(false)}
                 >
                   <Icon name="close" size={16} tone="sub" />
@@ -1263,7 +1263,7 @@ export default function ComposeScreen() {
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={t("選択肢 {n} を消す", { n: i + 1 })}
-                      hitSlop={6}
+                      hitSlop={12}
                       onPress={() =>
                         setPollOptions((list) => list.filter((_, j) => j !== i))
                       }
@@ -1391,7 +1391,7 @@ export default function ComposeScreen() {
             <View className="border-t border-line">
               {/* 決めた設定（予約・消える・閲覧注意・投票など）だけを札で出す。押すと変える・やめる */}
               {activeOptions.length > 0 && !moreOpen ? (
-                <View className="flex-row flex-wrap px-[12px] pt-[9px]" style={{ gap: 6 }}>
+                <View className="flex-row flex-wrap px-[16px] pt-[9px]" style={{ gap: 6 }}>
                   {activeOptions.map((o) => (
                     <OptionChip key={o.id} icon={o.icon} label={o.label} text={o.text} active onPress={() => runOption(o.id)} />
                   ))}
@@ -1400,9 +1400,10 @@ export default function ComposeScreen() {
               {/* 「そのほか」：投稿の設定を、説明つきの一覧で（札を横に並べると、はみ出して切れていた。2026-11-19 案B） */}
               {moreOpen ? (
                 <View className="pt-[4px]" accessibilityLabel={t("投稿の設定")}>
-                  <View className="flex-row items-center px-[14px] pb-[2px] pt-[6px]">
-                    <Txt testID="compose-more-title" className="flex-1 text-[14px] font-bold">{t("投稿の設定")}</Txt>
-                    <Pressable accessibilityRole="button" accessibilityLabel={t("閉じる")} hitSlop={8} onPress={() => setMoreOpen(false)}>
+                  {/* 見出しは「かざる・あそぶ」と同じ形（小さな sub の太字）。左端は本文・行のアイコンと同じ 16 */}
+                  <View className="flex-row items-center px-[16px] pb-[2px] pt-[6px]">
+                    <Txt testID="compose-more-title" tone="sub" accessibilityRole="header" className="flex-1 text-[13px] font-bold">{t("投稿の設定")}</Txt>
+                    <Pressable accessibilityRole="button" accessibilityLabel={t("閉じる")} hitSlop={12} onPress={() => setMoreOpen(false)}>
                       <Icon name="chevron-down" size={20} tone="sub" />
                     </Pressable>
                   </View>
@@ -1445,10 +1446,10 @@ export default function ComposeScreen() {
                       }}
                     />
                   ) : null}
-                  <Txt tone="sub" className="px-[14px] pt-[8px] text-[11.5px] font-bold">
+                  <Txt tone="sub" accessibilityRole="header" className="px-[16px] pt-[10px] text-[13px] font-bold">
                     {t("かざる・あそぶ")}
                   </Txt>
-                  <View className="flex-row flex-wrap px-[12px] pb-[4px] pt-[6px]" style={{ gap: 6 }}>
+                  <View className="flex-row flex-wrap px-[16px] pb-[4px] pt-[6px]" style={{ gap: 6 }}>
                     <ZapSplitChip split={zapSplit} author={authorPubkey} />
                     <DrawPlayTools place="row" att={att} owner={authorPubkey} Tool={OptionChip} />
                     <DrawPlayTools place="chips" att={att} owner={authorPubkey} Tool={OptionChip} />
@@ -1477,7 +1478,12 @@ export default function ComposeScreen() {
                 />
                 <View className="flex-1" />
                 {/* 文字数の輪（X のように）。連投に分けられる長さに近づくと色が変わり、こえるとぽんと弾む */}
-                {chars > 0 ? <CharRing chars={chars} parts={threadCount} /> : null}
+                {/* 送るボタンとくっつかないよう、輪の右に少しあける */}
+                {chars > 0 ? (
+                  <View style={{ marginRight: 6 }}>
+                    <CharRing chars={chars} parts={threadCount} />
+                  </View>
+                ) : null}
               <Button
                 // 見える名前は短く（道具の名前と並べても 375 の幅に収まるように）、読み上げは今までの名前
                 accessibilityLabel={sendLabel}
@@ -1517,6 +1523,8 @@ export default function ComposeScreen() {
       <View className="flex-1" style={{ paddingBottom: keyboardInset }}>
         <Window
           title={title}
+          // iPhone ではシート（下へはらって閉じる画面）なので、左上は「×」（重ねて開いた画面の「＜」と見分ける）
+          closeIcon="close"
           onClose={() => {
             // 写真だけでも下書きに残る。知らせから一覧へ行ける
             if ((text.trim() || media.length > 0) && !sent.current)

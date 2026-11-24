@@ -83,7 +83,7 @@ function ActionRow({
   onPress: () => void;
 }) {
   return (
-    <RowPress accessibilityRole="button" onPress={onPress} className="flex-row items-center gap-[10px] px-[12px] py-[10px]">
+    <RowPress accessibilityRole="button" onPress={onPress} className="flex-row items-center gap-[10px] px-[16px] py-[10px]">
       <Icon name={icon} size={16} tone="accent" />
       <View className="flex-1">
         <Txt tone="accent" className="text-[14px]" numberOfLines={1}>
@@ -102,7 +102,7 @@ function ActionRow({
 
 function SectionLabel({ children }: { children: string }) {
   return (
-    <Txt tone="sub" accessibilityRole="header" className="px-[12px] pb-[4px] pt-[14px] text-[12px] font-bold">
+    <Txt tone="sub" accessibilityRole="header" className="px-[16px] pb-[4px] pt-[14px] text-[13px] font-bold">
       {children}
     </Txt>
   );
@@ -321,7 +321,7 @@ export default function SearchScreen() {
         </Enter>
       ) : null}
       {secret ? (
-        <View className="px-[12px] py-[10px]">
+        <View className="px-[16px] py-[10px]">
           <Txt tone="hot" className="text-[12.5px] leading-[19px]" accessibilityLiveRegion="polite">
             {t("秘密鍵（nsec1…・ncryptsec1…）が入っています。検索には使いません。消してください（さがせるのは npub1… のほうです）")}
           </Txt>
@@ -341,10 +341,10 @@ export default function SearchScreen() {
       {textQuery ? <SectionLabel>{author ? t("{name} の「{q}」を含む投稿", { name: authorName, q: textQuery }) : t("「{q}」を含む投稿", { q: textQuery })}</SectionLabel> : null}
       {!input.trim() && recentPeople.length > 0 ? (
         <View className="pt-[8px]">
-          <Txt tone="sub" className="px-[12px] pb-[6px] text-[12px] font-bold" accessibilityRole="header">
+          <Txt tone="sub" className="px-[16px] pb-[6px] text-[13px] font-bold" accessibilityRole="header">
             {t("最近見た人")}
           </Txt>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} scrollsToTop={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 8, paddingBottom: 8 }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} scrollsToTop={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingBottom: 8 }}>
             {recentPeople.map((p) => (
               <RecentPerson key={p} pubkey={p} />
             ))}
@@ -354,8 +354,8 @@ export default function SearchScreen() {
       ) : null}
       {!input.trim() && history.length > 0 ? (
         <View className="pb-[4px] pt-[8px]">
-          <View className="flex-row items-center px-[12px] pb-[2px]">
-            <Txt tone="sub" className="flex-1 text-[12px] font-bold" accessibilityRole="header">
+          <View className="flex-row items-center px-[16px] pb-[2px]">
+            <Txt tone="sub" className="flex-1 text-[13px] font-bold" accessibilityRole="header">
               {t("最近の検索")}
             </Txt>
             <Pressable accessibilityRole="button" accessibilityLabel={t("最近の検索をすべて消す")} onPress={clearSearchHistory} hitSlop={8}>
@@ -370,7 +370,7 @@ export default function SearchScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={t("「{q}」をもう一度さがす", { q: h })}
                 onPress={() => reuse(h)}
-                className="flex-1 flex-row items-center gap-[10px] px-[12px] py-[9px]"
+                className="flex-1 flex-row items-center gap-[10px] py-[11px] pl-[16px] pr-[8px]"
               >
                 <Icon name="clock" size={16} tone="sub" />
                 <Txt className="flex-1 text-[14px]" numberOfLines={1}>
@@ -381,8 +381,7 @@ export default function SearchScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={t("「{q}」を最近の検索から消す", { q: h })}
                 onPress={() => forgetSearch(h)}
-                hitSlop={6}
-                className="h-[36px] w-[40px] items-center justify-center"
+                className="mr-[6px] h-[44px] w-[44px] items-center justify-center"
               >
                 <Icon name="close" size={14} tone="sub" />
               </Pressable>
@@ -392,13 +391,10 @@ export default function SearchScreen() {
         </View>
       ) : null}
       {!input.trim() ? (
-        <View className="gap-[10px] p-[12px]">
-          <Txt tone="sub" className="text-[12px] leading-[20px]">
-            {t("name@domain の形のアドレスや、投稿の ID も貼れます")}
-          </Txt>
+        <View className="gap-[10px] px-[16px] py-[12px]">
           {/* 探す前の入り口。まだ誰もフォローしていない人は、日本語の投稿やトレンドを眺めて人を見つけられる。
               フォローのある人は、つながりからのおすすめとトレンドへ */}
-          <View className="gap-[6px] rounded-[14px] bg-chip p-[12px]">
+          <View className="gap-[6px] rounded-[16px] border border-line bg-panel p-[12px]">
             <Txt className="text-[13px] font-bold">{follows.size === 0 ? t("まずは眺めてみる") : t("見つける")}</Txt>
             <Txt tone="sub" className="text-[12px] leading-[18px]">
               {follows.size === 0 ? t("気になる人が見つかったら、プロフィールからフォローできます") : t("フォローしている人のつながりから、人を見つけられます")}
@@ -414,6 +410,10 @@ export default function SearchScreen() {
               <Button icon="trending" label={t("トレンドを見る")} size="sm" variant="accent" hitSlop={SM_SLOP} onPress={() => showFeed("trend")} />
             </View>
           </View>
+          {/* 貼れるものの案内は、入り口のカードの下に小さく（はじめに目に入るのはカードの見出し） */}
+          <Txt tone="sub" className="px-[2px] text-[11.5px] leading-[18px]">
+            {t("name@domain の形のアドレスや、投稿の ID も貼れます")}
+          </Txt>
         </View>
       ) : null}
     </View>
@@ -422,14 +422,14 @@ export default function SearchScreen() {
   return (
     <ScreenFrame>
       <Window title={t("さがす")} onClose={goBack}>
-        <View className="gap-[8px] p-[10px]">
+        <View className="gap-[8px] px-[16px] py-[10px]">
           {author ? (
             <View className="flex-row items-center gap-[8px] self-start rounded-full bg-soft py-[4px] pl-[4px] pr-[6px]">
               <Avatar pubkey={author} size={22} />
               <Txt tone="accent" className="max-w-[220px] text-[12.5px] font-bold" numberOfLines={1}>
                 {t("{name} の投稿の中", { name: authorName })}
               </Txt>
-              <Pressable accessibilityRole="button" accessibilityLabel={t("人を限らずにさがす")} onPress={() => setAuthor("")} hitSlop={8}>
+              <Pressable accessibilityRole="button" accessibilityLabel={t("人を限らずにさがす")} onPress={() => setAuthor("")} hitSlop={14}>
                 <Icon name="close" size={14} tone="accent" />
               </Pressable>
             </View>

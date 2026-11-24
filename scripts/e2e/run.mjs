@@ -4784,7 +4784,7 @@ test("下書き：閉じた投稿は下書きに残り、開くと続きを書�
   await page.goto(`${BASE}/compose`);
   await page.locator("textarea").first().fill("あとで書く下書き");
   await sleep(700);
-  await page.getByLabel("戻る").first().click();
+  await page.getByLabel("閉じる", { exact: true }).filter({ visible: true }).first().click(); // 投稿画面はシートなので、左上は「×」（閉じる）
   await page.goto(`${BASE}/drafts`);
   await until(() => visible(page, "あとで書く下書き"), "下書きの一覧に出ない");
   await page.getByText("あとで書く下書き").click();
@@ -7534,7 +7534,7 @@ test("Amethyst・通知と投稿：下書きをほかの端末とそろえる（
   await page.goto(`${BASE}/compose`);
   await page.locator("textarea").first().fill("ほかの端末で続きを書く下書き");
   await sleep(700);
-  await page.getByLabel("戻る").first().click();
+  await page.getByLabel("閉じる", { exact: true }).filter({ visible: true }).first().click(); // 投稿画面はシートなので、左上は「×」（閉じる）
   await until(async () => (await query({ kinds: [31234], authors: [me.pk] })).some((e) => e.content), "下書き（kind 31234）がリレーに置かれない", 25_000);
   const wrap = (await query({ kinds: [31234], authors: [me.pk] })).find((e) => e.content);
   const inner = JSON.parse(nip44.decrypt(wrap.content, nip44.getConversationKey(me.sk, me.pk)));
@@ -12536,7 +12536,7 @@ test("下書き：秘密鍵（nsec1…）の入った文は、投稿の下書き
   await page.locator("textarea").first().fill(`ふつうの書きかけ ${nsec}`);
   await sleep(900);
   if ((await saved()).includes(nsec)) throw new Error("秘密鍵の入った文を、投稿の下書きとして端末に残した");
-  await page.getByLabel("戻る").filter({ visible: true }).first().click();
+  await page.getByLabel("閉じる", { exact: true }).filter({ visible: true }).first().click(); // 投稿画面はシートなので、左上は「×」（閉じる）
   await sleep(600);
   if ((await saved()).includes(nsec)) throw new Error("閉じたときに、秘密鍵の入った文を下書きに残した");
   if (!(await saved()).includes("ふつうの書きかけ")) throw new Error("前に残した下書きまで消えた");
@@ -12580,7 +12580,7 @@ test("下書きはアカウントごと：ほかのアカウントの下書き�
   await goInApp(page, "/compose");
   await page.locator("textarea").first().fill("自分の下書き");
   await sleep(700);
-  await page.getByLabel("戻る").filter({ visible: true }).first().click();
+  await page.getByLabel("閉じる", { exact: true }).filter({ visible: true }).first().click(); // 投稿画面はシートなので、左上は「×」（閉じる）
   await until(async () => (await query({ kinds: [31234], authors: [me.pk] })).some((e) => e.content), "自分の下書き（kind 31234）がリレーに置かれない", 25_000);
   await sleep(1500);
   const texts = (await query({ kinds: [31234], authors: [me.pk] }))
@@ -15090,7 +15090,7 @@ test("下書き供養（初期オン）：下書きの一覧の炎のボタン�
   await page.goto(`${BASE}/compose`);
   await page.locator("textarea").first().fill("供養する下書き");
   await sleep(700);
-  await page.getByLabel("戻る").first().click();
+  await page.getByLabel("閉じる", { exact: true }).filter({ visible: true }).first().click(); // 投稿画面はシートなので、左上は「×」（閉じる）
   await page.goto(`${BASE}/drafts`);
   await until(() => visible(page, "供養する下書き"), "下書きの一覧に出ない");
   await page.evaluate(() => (window.__noroshiFx = []));

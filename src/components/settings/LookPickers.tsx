@@ -58,7 +58,7 @@ export function MainColorChoice() {
   const shownColors = legacy ? [...MAIN_COLORS, value] : MAIN_COLORS;
   return (
     <View className="gap-[10px] px-[16px] py-[12px]">
-      <Txt className="text-[15px]">{t("メインの色")}</Txt>
+      <Txt className="text-[15.5px] leading-[21px]">{t("メインの色")}</Txt>
       <View className="flex-row flex-wrap" style={{ gap: 10 }}>
         {shownColors.map((id) => {
           const a = ACCENTS.find((x) => x.id === id);
@@ -80,12 +80,13 @@ export function MainColorChoice() {
               className="items-center gap-[4px]"
             >
               {/* 選んだ印は外側の輪（色の丸の大きさは変えない）と、中のチェック */}
-              <View style={{ width: 42, height: 42, borderRadius: 21, borderWidth: 2, borderColor: on ? theme.colors.accent : "transparent", padding: 2 }}>
+              <View style={{ width: 42, height: 42, borderRadius: 21, borderWidth: 2.5, borderColor: on ? theme.colors.accent : "transparent", padding: 1.5 }}>
                 <View className="flex-1 items-center justify-center" style={{ borderRadius: 17, backgroundColor: color }}>
-                  {id === "theme" ? <Icon name="flame" size={14} color="#ffffff" weight={2.4} /> : on ? <Icon name="check" size={15} color="#ffffff" weight={2.6} /> : null}
+                  {/* 選んだものはどれもチェック（炎も）。選んでいない炎だけ、炎の印で「もとの色」とわかるように */}
+                  {on ? <Icon name="check" size={15} color="#ffffff" weight={2.6} /> : id === "theme" ? <Icon name="flame" size={14} color="#ffffff" weight={2.4} /> : null}
                 </View>
               </View>
-              <Txt tone={on ? "fg" : "sub"} className="text-[12px]" maxFontSizeMultiplier={1.2}>
+              <Txt tone={on ? "accent" : "sub"} className={`text-[12px] ${on ? "font-bold" : ""}`} maxFontSizeMultiplier={1.2}>
                 {label}
               </Txt>
             </Pressable>
