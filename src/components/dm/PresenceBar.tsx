@@ -119,7 +119,7 @@ function Me({ me }: { me: string }) {
           <Ringed pubkey={me} kind={chat ? "unseen" : "none"} avatar={AVATAR} ring={RING} />
           {online && showOnline ? <OnlineDot size={RING} /> : null}
           {!chat ? (
-            <View className="absolute bottom-0 right-0 h-[22px] w-[22px] items-center justify-center rounded-full border-2 border-panel bg-accent">
+            <View className="absolute bottom-0 right-0 h-[24px] w-[24px] items-center justify-center rounded-full border-2 border-panel bg-accent">
               <Icon name="plus" size={12} tone="panel" weight={3} />
             </View>
           ) : null}

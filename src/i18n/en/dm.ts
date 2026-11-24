@@ -3,6 +3,9 @@ import type { Dict } from "../index";
 import { plural } from "../plural";
 
 const dm: Dict = {
+  "メッセージを読み込み中（{n}件）": "Loading messages ({n})",
+  "メッセージの読み込みに時間がかかっています": "Messages are taking longer to load",
+  "リレーや署名アプリの返事を待っています": "Waiting for the relays or signer app to respond",
   // ── チャンネル・部屋・話題（nostr）
   "名前のないチャンネル": "Untitled channel",
   "署名方式でログインすると書けます": "Log in with a signing method to post",

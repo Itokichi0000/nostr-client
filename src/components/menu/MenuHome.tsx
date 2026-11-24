@@ -178,7 +178,7 @@ export function MenuHome({ pubkey }: { pubkey: string }) {
       <SignerBanner />
       <View className="mx-[14px] flex-row items-center gap-[8px]">
         <View className="flex-1">
-          <TextField value={query} onChangeText={setQuery} placeholder={t("機能をさがす")} accessibilityLabel={t("機能をさがす")} returnKeyType="search" clearButtonMode="while-editing" onSubmitEditing={submit} />
+          <TextField icon="search" surface="panel" value={query} onChangeText={setQuery} placeholder={t("機能をさがす")} accessibilityLabel={t("機能をさがす")} returnKeyType="search" clearButtonMode="while-editing" onSubmitEditing={submit} />
         </View>
       </View>
       {sections.map((section, si) => (

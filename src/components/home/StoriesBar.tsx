@@ -123,7 +123,7 @@ export function Bubble({ text, placeholder }: { text: string; placeholder?: bool
         style={{ boxShadow: "0 2px 6px rgba(40,20,60,0.12)" }}
       >
         {placeholder ? <Icon name="plus" size={10} tone="sub" weight={2.6} /> : null}
-        <Txt tone={placeholder ? "sub" : "fg"} className="text-[10.5px] font-bold" numberOfLines={1}>
+        <Txt tone={placeholder ? "sub" : "fg"} className="text-[11.5px] font-bold" numberOfLines={1}>
           {text}
         </Txt>
       </View>
@@ -243,10 +243,11 @@ function Me({ me, ring, canSign }: { me: string; ring?: StoryRing; canSign: bool
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t("新しい Kemuri を上げる")}
-          hitSlop={6}
+          // 見た目は小さいまま、押せる範囲を 40 四方ほどに（列の高さを変えずに、押しやすく）
+          hitSlop={7}
           onPress={newStory}
-          className="absolute h-[24px] w-[24px] items-center justify-center rounded-full bg-accent"
-          style={{ top: 16 + RING - 24, right: (ITEM_W - RING) / 2 - 2, borderWidth: 2.5, borderColor: colors.panel }}
+          className="absolute h-[26px] w-[26px] items-center justify-center rounded-full bg-accent"
+          style={{ top: 16 + RING - 26, right: (ITEM_W - RING) / 2 - 2, borderWidth: 2.5, borderColor: colors.panel }}
         >
           <Icon name="plus" size={12} tone="panel" weight={3} />
         </Pressable>
@@ -255,7 +256,8 @@ function Me({ me, ring, canSign }: { me: string; ring?: StoryRing; canSign: bool
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={status ? t("いまの合図：{text}。押すと変える", { text: status.text }) : t("空に合図を上げる")}
-          hitSlop={4}
+          // 押せる範囲は上下に広げる（輪の上の 22 の帯だけだと小さかった）。下は輪にかぶせない
+          hitSlop={{ top: 8, bottom: 2, left: 0, right: 0 }}
           onPress={() => openStatusSheet(me)}
           className="absolute left-0 right-0 top-0"
           style={{ height: 22, zIndex: 3 }}
