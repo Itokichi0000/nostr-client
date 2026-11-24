@@ -9,6 +9,8 @@ import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { Alert } from "@/lib/alert";
+import { RowPress } from "@/components/motion";
+import { useWriteAction } from "@/components/compose/writeAction";
 import { useNow } from "@/lib/clock";
 import { draftVisibleTo, putDraft, removeDraft, useDrafts, type Draft } from "@/lib/drafts";
 import { animateNextLayout } from "@/lib/layoutMotion";
@@ -28,6 +30,9 @@ import { usePlay } from "@/lib/play/flags";
 import { spinIndex } from "@/lib/play/roulette";
 // 下書き供養（遊び機能 draftFuneral）：確かめてから、炎の演出で消す（消したあとも「元に戻す」が使える）
 import { playFx } from "@/components/fx/fxBus";
+
+/** 本文のない下書きに、本文の代わりに出すひとこと（写真だけ・投票の選択肢だけ） */
+const emptyNote = (d: Draft) => (d.media?.length ? t("（写真だけ）") : t("（本文なし）"));
 
 /** 前に当たった下書き（続けて同じものを選ばない） */
 let lastSpun = "";
@@ -81,6 +86,7 @@ export default function DraftsScreen() {
   const { colors } = useTheme();
   const roulette = usePlay("draftRoulette");
   const funeral = usePlay("draftFuneral");
+  const write = useWriteAction();
   const spin = () => {
     const d = drafts[spinIndex(drafts.length, Math.random, drafts.findIndex((x) => x.id === lastSpun))];
     if (!d) return;
@@ -100,33 +106,54 @@ export default function DraftsScreen() {
           ) : null}
           {roulette && drafts.length >= 2 ? <Button label={t("ルーレットで選ぶ")} icon="target" variant="accent" accessibilityHint={t("下書きからくじで 1 つ選んで、投稿画面を開きます（送りません）")} onPress={spin} /> : null}
           {drafts.length === 0 ? (
-            <EmptyState title={t("下書きはありません")} body={t("投稿画面を閉じると、書きかけの文はここに残ります")} />
+            <EmptyState title={t("下書きはありません")} body={t("投稿画面を閉じると、書きかけの文はここに残ります")} action={write} />
           ) : (
             drafts.map((d) => (
               // 左へはらうと消す（消したあとに「元に戻す」）
               <SwipeRow key={d.id} right={{ icon: "trash", label: t("消す"), color: colors.hot, onAction: () => removeWithUndo(d) }}>
-              <Pressable
+              {/* 一覧の行はぼかした影でなく線で区切り、押すとふわっと塗る（ほかの一覧と同じ手ざわり） */}
+              <RowPress
+                radius={18}
                 accessibilityRole="button"
-                accessibilityLabel={t("下書き：{text}", { text: d.text.slice(0, 60) })}
+                accessibilityLabel={
+                  t("下書き：{text}", { text: d.text.trim() ? d.text.slice(0, 60) : emptyNote(d) }) + (d.media?.length ? t("、写真 {n} 枚", { n: d.media.length }) : "")
+                }
                 accessibilityHint={t("押すと続きを書けます。左へはらうか長押しで消す")}
                 onPress={() => open(d)}
-                onLongPress={() =>
-                  Alert.alert(t("この下書きを消しますか？"), undefined, [
-                    { text: t("やめる"), style: "cancel" },
-                    { text: t("消す"), style: "destructive", onPress: () => removeWithUndo(d) },
-                  ])
-                }
-                className="flex-row gap-[12px] rounded-[18px] bg-panel px-[14px] py-[12px]"
-                style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1, boxShadow: "0 2px 10px rgba(40,20,60,0.06)" })}
+                // 消しても「元に戻す」が出るので、長押しでも確かめない（はらう・ごみ箱と同じ）
+                onLongPress={() => removeWithUndo(d)}
+                className="flex-row gap-[12px] rounded-[18px] border border-line bg-panel px-[14px] py-[12px]"
               >
-                <Icon name={d.reply ? "reply" : d.quote ? "quote" : d.community ? "users" : "draft"} size={18} tone="accent" />
+                <View>
+                  <Icon name={d.reply ? "reply" : d.quote ? "quote" : d.community ? "users" : "draft"} size={18} tone="accent" />
+                </View>
                 <View className="flex-1 gap-[3px]">
                   <Txt tone="sub" className="text-[11.5px]">
                     {d.reply ? t("返信") : d.quote ? t("引用") : d.community ? t("コミュニティ") : t("投稿")} · {relativeTime(Math.floor(d.updatedAt / 1000), now)}
                   </Txt>
-                  <Txt className="text-[14px] leading-[20px]" numberOfLines={4}>
-                    {d.text}
-                  </Txt>
+                  {d.text.trim() ? (
+                    <Txt className="text-[14px] leading-[20px]" numberOfLines={4}>
+                      {d.text}
+                    </Txt>
+                  ) : (
+                    <Txt tone="sub" className="text-[14px] leading-[20px]">
+                      {emptyNote(d)}
+                    </Txt>
+                  )}
+                  {/* 残してある投稿の設定（投票・閲覧注意・予約） */}
+                  {d.opts?.poll || d.opts?.warning !== undefined || d.opts?.sendAt ? (
+                    <Txt tone="sub" className="text-[11.5px]" numberOfLines={1}>
+                      {[d.opts.poll ? t("投票") : "", d.opts.warning !== undefined ? t("閲覧注意") : "", d.opts.sendAt ? t("予約") : ""].filter(Boolean).join(" · ")}
+                    </Txt>
+                  ) : null}
+                  {d.media?.length ? (
+                    <View className="flex-row items-center gap-[4px]">
+                      <Icon name="image-plus" size={13} tone="sub" />
+                      <Txt tone="sub" className="text-[11.5px]">
+                        {t("写真 {n} 枚", { n: d.media.length })}
+                      </Txt>
+                    </View>
+                  ) : null}
                 </View>
                 {funeral ? (
                   <Pressable
@@ -148,7 +175,7 @@ export default function DraftsScreen() {
                 >
                   <Icon name="trash" size={14} tone="sub" />
                 </Pressable>
-              </Pressable>
+              </RowPress>
               </SwipeRow>
             ))
           )}

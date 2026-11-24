@@ -2,7 +2,7 @@
 import { useUserProfilesStore } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
 import { useMemo } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 
 import { useConversationName } from "@/components/dm/DmParts";
 import { Icon, type IconName } from "@/components/icons/Icon";
@@ -14,6 +14,8 @@ import { chooseSendTime, formatSendTime, untilText } from "@/components/SendTime
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { Alert } from "@/lib/alert";
+import { RowPress } from "@/components/motion";
+import { useWriteAction } from "@/components/compose/writeAction";
 import { useNow } from "@/lib/clock";
 import { desktop } from "@/lib/desktop";
 import { displayName } from "@/lib/format";
@@ -77,13 +79,14 @@ function ItemRow({ item, now }: { item: ScheduledItem; now: number }) {
     });
 
   return (
-    <Pressable
+    // 一覧の行はぼかした影でなく線で区切り、押すとふわっと塗る（ほかの一覧と同じ手ざわり）
+    <RowPress
+      radius={18}
       accessibilityRole="button"
       accessibilityLabel={`${kindLabel}、${formatSendTime(item.at)}。${item.preview}`}
       accessibilityHint={t("押すと、いま送る・時刻を変える・取り消すを選べます")}
       onPress={menu}
-      className="flex-row gap-[12px] rounded-[18px] bg-panel px-[14px] py-[12px]"
-      style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1, boxShadow: "0 2px 10px rgba(40,20,60,0.06)" })}
+      className="flex-row gap-[12px] rounded-[18px] border border-line bg-panel px-[14px] py-[12px]"
     >
       <View className={`h-[38px] w-[38px] items-center justify-center rounded-full ${capsule ? "bg-accent" : "bg-soft"}`}>
         <Icon name={icon} size={18} tone={capsule ? "panel" : "accent"} />
@@ -112,7 +115,7 @@ function ItemRow({ item, now }: { item: ScheduledItem; now: number }) {
           </Txt>
         ) : null}
       </View>
-    </Pressable>
+    </RowPress>
   );
 }
 
@@ -120,6 +123,7 @@ export default function ScheduledScreen() {
   const items = useSchedule((s) => s.items);
   const now = useNow();
   const sorted = useMemo(() => [...items].sort((a, b) => a.at - b.at), [items]);
+  const write = useWriteAction();
   return (
     <ScreenFrame>
       <Window title={t("予約送信")} onClose={goBack}>
@@ -133,7 +137,7 @@ export default function ScheduledScreen() {
             </Txt>
           </View>
           {sorted.length === 0 ? (
-            <EmptyState title={t("予約はありません")} body={t("投稿画面の時計のボタンや、DM の時計のボタンから予約できます")} />
+            <EmptyState title={t("予約はありません")} body={t("投稿画面の「そのほか」→「予約して送る」や、DM の時計のボタンから予約できます")} action={write} />
           ) : (
             sorted.map((item) => <ItemRow key={item.id} item={item} now={now} />)
           )}

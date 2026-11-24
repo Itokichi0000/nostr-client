@@ -635,10 +635,11 @@ async function createAccount(page, name, password) {
 
 /** 投稿画面の道具を押す（スマホの幅では「そのほかの道具」の中にあるものは、それを開いてから） */
 /** 投稿画面の「そのほか」（投稿の設定の一覧）を開く（もう開いていれば何もしない） */
+const composeMoreOpen = async (page) => (await page.getByTestId("compose-more-title").filter({ visible: true }).count().catch(() => 0)) > 0;
 async function openComposeMore(page) {
-  if (await visible(page, "投稿のそのほか")) return;
+  if (await composeMoreOpen(page)) return;
   await page.getByLabel("そのほかの道具").filter({ visible: true }).first().click();
-  await until(() => visible(page, "投稿のそのほか"), "投稿画面の「そのほか」が開かない", 5000);
+  await until(() => composeMoreOpen(page), "投稿画面の「そのほか」が開かない", 5000);
 }
 
 async function composeTool(page, label) {
@@ -4353,7 +4354,7 @@ test("投稿画面：道具は名前つき（写真・メンション・落書�
     if ((await page.getByRole("button", { name, exact: true }).filter({ visible: true }).count()) !== 1) throw new Error(`「そのほか」に「${name}」がない`);
   // 閲覧注意を選ぶと、一覧が閉じて札が出る。「そのほか」に数が付く
   await page.getByRole("button", { name: "閲覧注意を付ける", exact: true }).filter({ visible: true }).first().click();
-  await until(async () => !(await visible(page, "投稿のそのほか")), "選んでも「そのほか」が閉じない");
+  await until(async () => !(await composeMoreOpen(page)), "選んでも「そのほか」が閉じない");
   await until(async () => (await page.getByRole("button", { name: "閲覧注意を付ける", exact: true }).filter({ visible: true }).count()) === 1, "選んだ閲覧注意が札で出ない");
   return page;
 });
@@ -7738,7 +7739,7 @@ test("Amethyst・動画と写真：写真を添付して「写真として出す
   // 添付がないあいだは選べない
   await sleep(500);
   await page.getByLabel("そのほかの道具").filter({ visible: true }).first().click();
-  await until(() => visible(page, "投稿のそのほか"), "「そのほか」が開かない");
+  await until(() => composeMoreOpen(page), "「そのほか」が開かない");
   if ((await page.getByRole("button", { name: "写真として出す", exact: true }).count()) > 0) throw new Error("添付がないのに「写真として出す」が出ている");
   await page.locator("textarea").first().fill("丘の上の写真 #のろし");
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("画像・動画を添付").click()]);
