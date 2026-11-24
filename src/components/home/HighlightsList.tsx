@@ -4,15 +4,18 @@
 import { getReplyTag, NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { useFollows } from "@nostr-dev-kit/react";
 import { useMemo, useState } from "react";
-import { Pressable, RefreshControl, ScrollView, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
 import { DashedLine } from "@/components/DashedLine";
 import { Enter } from "@/components/Enter";
 import { staggerDelay } from "@/components/motionTokens";
 import { Icon } from "@/components/icons/Icon";
 import { NoteRow } from "@/components/note/NoteRow";
+import { PostFrame } from "@/components/note/PostFrame";
+import { NoRelayState } from "@/components/NoteList";
 import { EmptyState, SkeletonRows } from "@/components/Placeholders";
 import { Txt } from "@/components/Txt";
+import { useAnyRelayConnected } from "@/hooks/useRelayCount";
 import { t, useLang } from "@/i18n";
 import { useMinuteNow } from "@/lib/clock";
 import { feedback } from "@/lib/feedback";
@@ -24,6 +27,7 @@ import { heat, useStatsStore } from "@/nostr/stats";
 import { useNoteFeed, type NoteFeed } from "@/nostr/useNoteFeed";
 import { useVerifiedOnly } from "@/nostr/verifyShown";
 import { useTheme } from "@/theme/ThemeProvider";
+import { usePostLook } from "@/theme/usePostLook";
 
 const DAY = 24 * 60 * 60;
 const TOP = 10;
@@ -116,8 +120,21 @@ function LangChoice({ mine, onChange }: { mine: boolean; onChange: (mine: boolea
   );
 }
 
-export function HighlightsList({ feed, mode = "highlights" }: { feed: NoteFeed; mode?: "highlights" | "popular" }) {
+export function HighlightsList({
+  feed,
+  mode = "highlights",
+  onScrolled,
+}: {
+  feed: NoteFeed;
+  mode?: "highlights" | "popular";
+  /** すべらせた位置（ホームが Kemuri の列をたたむ・投稿のボタンを沈めるのに使う） */
+  onScrolled?: (y: number) => void;
+}) {
   const { colors } = useTheme();
+  // 投稿の並べ方（カード・区切り線のリスト）は、ホームのほかのタブと同じ形に
+  const { frame } = usePostLook();
+  // 1 つもつながっていないときは「静かです」と言わず、つなぎ直す入り口を出す（一覧はリレーの数でなく、つながっているかだけを見る）
+  const online = useAnyRelayConnected();
   const lang = useLang();
   const now = useMinuteNow();
   const visible = useMuteFilter();
@@ -157,6 +174,16 @@ export function HighlightsList({ feed, mode = "highlights" }: { feed: NoteFeed; 
 
   return (
     <ScrollView
+      style={{ backgroundColor: frame === "flat" ? colors.panel : colors.page }}
+      onScroll={
+        onScrolled
+          ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+              // 隠れているあいだ（高さ 0）に届く「位置 0」は知らせない
+              if (e.nativeEvent.layoutMeasurement.height > 0) onScrolled(e.nativeEvent.contentOffset.y);
+            }
+          : undefined
+      }
+      scrollEventThrottle={32}
       refreshControl={
         <RefreshControl
           refreshing={feed.refreshing}
@@ -183,26 +210,32 @@ export function HighlightsList({ feed, mode = "highlights" }: { feed: NoteFeed; 
       {!feed.eose && top.length === 0 ? (
         <SkeletonRows />
       ) : top.length === 0 ? (
-        <Enter playKey={waited ? "empty" : null} kind="fade">
-          {popular ? (
-            <EmptyState title={t("まだ反応の多い投稿がありません")} body={t("最近の投稿に反応が集まると、ここに並びます")} />
+        <Enter key={online ? "empty" : "offline"} playKey={waited ? (online ? "empty" : "offline") : null} kind="fade">
+          {!online ? (
+            <NoRelayState />
           ) : (
-            <EmptyState title={t("今日はまだ静かです")} body={t("フォローの人の投稿に反応が集まると、ここに並びます")} />
+            <EmptyState
+              title={popular ? t("まだ反応の多い投稿がありません") : t("今日はまだ静かです")}
+              body={popular ? t("最近の投稿に反応が集まると、ここに並びます") : t("フォローの人の投稿に反応が集まると、ここに並びます")}
+              action={{ label: t("もう一度"), icon: "repost", onPress: feed.refresh }}
+            />
           )}
         </Enter>
       ) : (
         top.map(({ event }, i) => (
           <Enter key={event.id} playKey={waited ? event.id : null} delay={firstTop ? staggerDelay(Math.max(0, firstTop.indexOf(event.id))) : 0}>
-            {i > 0 ? <DashedLine /> : null}
-            <View className="flex-row items-center gap-[8px] px-[14px] pt-[10px]">
-              <RankBadge rank={i + 1} />
-              {i === 0 ? (
-                <Txt round tone="accent" className="text-[12px] font-bold">
-                  {popular ? t("いまいちばんの狼煙") : t("きょういちばんの狼煙")}
-                </Txt>
-              ) : null}
-            </View>
-            <NoteRow event={event} />
+            {/* 枠は一覧（NoteList）と同じものを通す。区切りは枠に任せる（リストは下線、カードはすき間） */}
+            <PostFrame frame={frame} pubkey={event.pubkey}>
+              <View className="flex-row items-center gap-[8px] px-[14px] pt-[10px]">
+                <RankBadge rank={i + 1} />
+                {i === 0 ? (
+                  <Txt round tone="accent" className="text-[12px] font-bold">
+                    {popular ? t("いまいちばんの狼煙") : t("きょういちばんの狼煙")}
+                  </Txt>
+                ) : null}
+              </View>
+              <NoteRow event={event} />
+            </PostFrame>
           </Enter>
         ))
       )}

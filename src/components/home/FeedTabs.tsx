@@ -1,5 +1,5 @@
 // ホームのフィードの切り替え（Misskey のタブと同じ形）：アイコンと名前を横に並べ、選んでいるものの下に線。
-// 線は選んだタブへすべって動く。右端の ＋ でフィードを足す・並べ替える
+// 線は選んだタブへすべって動く。右端（列の外に固定）の ＋ でフィードを足す・並べ替える
 import { router } from "expo-router";
 import { memo, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
@@ -110,7 +110,8 @@ function FeedTabsView<T extends string>({
   const { attach: attachChips, onLayout: onChipsLayout, place: placeChip } = useChipScroll(current);
 
   return (
-    <View className="border-b border-line">
+    <View className="flex-row items-center border-b border-line">
+      <View style={{ flex: 1, minWidth: 0 }}>
       <FadeEdge>
         <ScrollView
           ref={attachChips}
@@ -138,19 +139,22 @@ function FeedTabsView<T extends string>({
               onLongPress={homeFeeds ? () => router.push("/home-feeds") : undefined}
             />
           ))}
-          {homeFeeds ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t("フィードを足す・並べ替える")}
-              onPress={() => router.push("/home-feeds")}
-              className="ml-[4px] h-[30px] w-[30px] items-center justify-center rounded-full border border-dashed border-line"
-            >
-              <Icon name="plus" size={15} tone="sub" weight={2.4} />
-            </Pressable>
-          ) : null}
           <Animated.View pointerEvents="none" style={[{ position: "absolute", bottom: 0, height: 3, borderRadius: 999, backgroundColor: colors.accent }, line]} />
         </ScrollView>
       </FadeEdge>
+      </View>
+      {/* ＋ はタブの列の外（右）に固定する。列の末尾に置くと、タブが 5 つあるだけで画面の外になり、入り口に気づけなかった */}
+      {homeFeeds ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("フィードを足す・並べ替える")}
+          hitSlop={6}
+          onPress={() => router.push("/home-feeds")}
+          className="mx-[8px] h-[32px] w-[32px] items-center justify-center rounded-full border border-dashed border-line"
+        >
+          <Icon name="plus" size={15} tone="sub" weight={2.4} />
+        </Pressable>
+      ) : null}
     </View>
   );
 }

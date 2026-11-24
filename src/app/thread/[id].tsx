@@ -392,9 +392,14 @@ export default function ThreadScreen() {
                       {t("安全の設定で、{n} 件の返信を出していません", { n: dropped })}
                     </Txt>
                   ) : null}
-                  {rows.length > 0 && replies.eose && rows.length === 1 ? (
-                    <View className="p-[12px]">
-                      <Txt tone="sub" className="text-[12px]">
+                  {/* 主役の投稿だけが出ているあいだ：返信がないのか、まだ届いていないのかを見分けられるように */}
+                  {rows.length === 1 && !replies.eose ? (
+                    <View className="items-center p-[16px]">
+                      <Loading label={t("返信を読み込み中")} />
+                    </View>
+                  ) : rows.length === 1 ? (
+                    <View className="items-center px-[16px] py-[20px]">
+                      <Txt tone="sub" className="text-center text-[13px]">
                         {t("返信はまだありません")}
                       </Txt>
                     </View>

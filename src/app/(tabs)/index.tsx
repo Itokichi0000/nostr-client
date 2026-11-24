@@ -447,6 +447,13 @@ export default function FeedScreen() {
   );
   // フィードを替えたら（新しい一覧は先頭から）、投稿のボタンをまた出す
   useEffect(() => fabScrolled(0), [feed, fabScrolled]);
+  // Kemuri の列も広げる（位置を覚えている一覧は、戻した位置の知らせでまたたたむ。
+  // 位置を知らせない一覧で、前のタブのたたみ方が残らないように）
+  const [compactFeed, setCompactFeed] = useState(feed);
+  if (compactFeed !== feed) {
+    setCompactFeed(feed);
+    setCompact(false);
+  }
 
   // 一覧に渡すものは、中身が変わったときだけ作り直す（新着を溜めているあいだ、ホームは 1 秒ごとに描き直される。
   // そのたびに新しいものを渡すと、上の見出し・けむりの列・焚き火まで描き直していた）
@@ -530,9 +537,9 @@ export default function FeedScreen() {
       ) : feed === "foryou" ? (
         <ForYouList feed={forYou} onScrolled={onScrolled} rememberPosition={me ? `home:${me}` : undefined} />
       ) : feed === "highlights" ? (
-        <HighlightsList feed={highlights} />
+        <HighlightsList feed={highlights} onScrolled={onScrolled} />
       ) : feed === "popular" ? (
-        <HighlightsList feed={popular} mode="popular" />
+        <HighlightsList feed={popular} mode="popular" onScrolled={onScrolled} />
       ) : articlesList ? (
         <ArticleFeed authors={followAuthors} onScrolled={onScrolled} />
       ) : feed === "photos" ? (

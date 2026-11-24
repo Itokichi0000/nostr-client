@@ -105,8 +105,8 @@ function NameLine({ pubkey, createdAt, look, collab }: { pubkey: string; created
           <TimeStamp key={createdAt} at={createdAt} className="text-[13px]" />
         </View>
       ) : (
-        <View className="ml-auto shrink-0 rounded-full bg-chip px-[8px] py-[1px]">
-          <TimeStamp key={createdAt} at={createdAt} className="text-[11.5px] font-bold" />
+        <View className="ml-auto shrink-0">
+          <TimeStamp key={createdAt} at={createdAt} chip className="text-[11.5px] font-bold" />
         </View>
       )}
     </View>
@@ -624,9 +624,13 @@ function FocusStats({ event }: { event: NDKEvent }) {
             onPress={() => router.push({ pathname: "/reactions/[id]", params: { id: event.id, tab: x.tab } })}
             style={({ pressed }) => ({ opacity: pressed ? 0.55 : 1 })}
           >
-            <Txt tone="sub" className="text-[13px]">
-              <Txt className="text-[13px] font-bold">{formatNumber(x.n)}</Txt> {x.unit}
-            </Txt>
+            {/* 押せる数には「>」を付ける（押せない「返信」と見分けられるように）。並びは中の View で */}
+            <View className="flex-row items-center gap-[2px]">
+              <Txt tone="sub" className="text-[13px]">
+                <Txt className="text-[13px] font-bold">{formatNumber(x.n)}</Txt> {x.unit}
+              </Txt>
+              <Icon name="chevron-right" size={12} tone="sub" />
+            </View>
           </Pressable>
         ) : (
           <Txt key={x.label} tone="sub" className="text-[13px]">
@@ -913,8 +917,12 @@ export const NoteRow = memo(
           radius ? { borderRadius: radius } : null,
           showHot
             ? {
-                // おもちのカードは角が丸いので、左の線は引かずに淡い地だけ
-                ...(framePress?.round || radius > 0 ? null : { borderLeftWidth: heat + 1, borderLeftColor: heatColor }),
+                // おもちのカードは角が丸いので、左の線は引かずに淡い地だけ。
+                // 段階 1（くすぶり中）も線を引かない（灰色の線は「のろし」の印に見えず、描き崩れに見えた）。札と淡い地だけで示す。
+                // 段階 2 からは、線の分だけ左の余白を引いて、上下の行とアイコンの位置をそろえる
+                ...(heat < 2 || framePress?.round || radius > 0
+                  ? null
+                  : { borderLeftWidth: heat + 1, borderLeftColor: heatColor, paddingLeft: (layout === "flat" ? 14 : 16) - (heat + 1) }),
                 experimental_backgroundImage: `linear-gradient(90deg, ${heat <= 1 ? colors.chip : heat === 2 ? colors.soft : withAlpha(colors.hot, heat === 4 ? 0.2 : 0.12)}, transparent 65%)`,
               }
             : null,
