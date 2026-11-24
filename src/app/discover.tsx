@@ -1,6 +1,7 @@
 // 見つける（信頼の輪）：フォローしている人たちがフォローしている人と、その人たちの投稿
 import { NDKKind } from "@nostr-dev-kit/ndk";
 import { useFollows, useUserProfilesStore } from "@nostr-dev-kit/react";
+import { router } from "expo-router";
 import { useMemo, useState } from "react";
 import { FlatList, Pressable, View } from "react-native";
 import { useShallow } from "zustand/react/shallow";
@@ -11,6 +12,7 @@ import { EmptyState, SkeletonRows } from "@/components/Placeholders";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
+import { feedback } from "@/lib/feedback";
 import { displayName, hashList } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { useAccount } from "@/nostr/account";
@@ -31,12 +33,16 @@ function Why({ s }: { s: Suggestion }) {
   );
 }
 
-function Tabs({ tab, setTab, count }: { tab: Tab; setTab: (t: Tab) => void; count: number }) {
+/** 説明と、人／投稿の切り替え。候補がないとき（showTabs が false）は切り替えを出さない */
+function Tabs({ tab, setTab, count, showTabs }: { tab: Tab; setTab: (t: Tab) => void; count: number; showTabs: boolean }) {
   return (
     <View className="gap-[10px] px-[14px] pb-[8px] pt-[14px]">
       <Txt tone="sub" className="text-[12.5px] leading-[19px]">
-        {t("あなたがフォローしている人たちが、よくフォローしている人です（{count} 人の一覧から）。知らない人も、つながりで選べば安心です", { count })}
+        {count > 0
+          ? t("あなたがフォローしている人たちが、よくフォローしている人です（{count} 人の一覧から）。知らない人も、つながりで選べば安心です", { count })
+          : t("あなたがフォローしている人たちが、よくフォローしている人です。知らない人も、つながりで選べば安心です")}
       </Txt>
+      {showTabs ? (
       <View className="flex-row gap-[6px]">
         {(
           [
@@ -48,9 +54,13 @@ function Tabs({ tab, setTab, count }: { tab: Tab; setTab: (t: Tab) => void; coun
             key={item.id}
             accessibilityRole="tab"
             accessibilityState={{ selected: tab === item.id }}
+            aria-selected={tab === item.id}
             accessibilityLabel={t(item.label)}
-            onPress={() => setTab(item.id)}
-            className={`rounded-full px-[13px] py-[7px] ${tab === item.id ? "bg-accent" : "bg-chip"}`}
+            onPress={() => {
+              if (tab !== item.id) feedback.tap();
+              setTab(item.id);
+            }}
+            className={`h-[32px] items-center justify-center rounded-full px-[13px] ${tab === item.id ? "bg-accent" : "bg-chip"}`}
           >
             <Txt tone={tab === item.id ? "panel" : "fg"} className="text-[13px] font-bold">
               {t(item.label)}
@@ -58,6 +68,7 @@ function Tabs({ tab, setTab, count }: { tab: Tab; setTab: (t: Tab) => void; coun
           </Pressable>
         ))}
       </View>
+      ) : null}
     </View>
   );
 }
@@ -74,11 +85,14 @@ export default function DiscoverScreen() {
     // 一覧（NoteList）に出すときに確かめる
     verifyOnShow: true,
   });
-  const header = <Tabs tab={tab} setTab={setTab} count={from} />;
+  // 候補が 1 人もいない（読み終わったあと）：切り替えを出さず、わけと次の一手を出す
+  const empty = !loading && list.length === 0;
+  const header = <Tabs tab={tab} setTab={setTab} count={from} showTabs={!empty} />;
+  const findPeople = { label: t("人をさがす"), icon: "search" as const, onPress: () => router.push("/search") };
   return (
     <ScreenFrame>
       <Window title={t("見つける")} onClose={goBack}>
-        {tab === "notes" ? (
+        {tab === "notes" && list.length > 0 ? (
           <NoteList feed={feed} header={header} emptyText={t("まだ投稿がありません")} />
         ) : (
           <FlatList
@@ -90,7 +104,17 @@ export default function DiscoverScreen() {
               loading ? (
                 <SkeletonRows count={5} />
               ) : (
-                <EmptyState title={t("おすすめできる人がまだいません")} body={follows.size === 0 ? t("まず何人かフォローすると、そのつながりから見つけられます") : t("フォローしている人のフォロー一覧が届いていません")} />
+                <EmptyState
+                  title={t("おすすめできる人がまだいません")}
+                  body={
+                    follows.size === 0
+                      ? t("まず何人かフォローすると、そのつながりから見つけられます")
+                      : from === 0
+                        ? t("フォローしている人のフォロー一覧が、まだ集まっていません")
+                        : t("いまのつながりでは、おすすめできる人が見つかりませんでした")
+                  }
+                  action={findPeople}
+                />
               )
             }
           />

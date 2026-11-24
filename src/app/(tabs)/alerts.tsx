@@ -2,7 +2,7 @@ import { useProfileValue } from "@nostr-dev-kit/react";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { router, useFocusEffect, useIsFocused, useScrollToTop } from "expo-router";
 import { createContext, memo, useCallback, useContext, useMemo, useRef, useState } from "react";
-import { RefreshControl, ScrollView, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
@@ -51,6 +51,9 @@ import { EXTRA_BADGES, ExtraAlertBody, extraAlertRoute, extraVerb } from "@/comp
 import { COLLAB_BADGE, CollabAlertActions, useCollabRepostVerb } from "@/components/alerts/CollabAlert";
 import { t } from "@/i18n";
 
+/** 高さ 30 の札の押す場所を、上下に広げる（押す場所は 32 四方くらい） */
+const CHIP_SLOP = { top: 6, bottom: 6 };
+
 type Filter = "all" | "like" | "reply" | "zap" | "keyword" | "post";
 /** 名前は出すところで t() を通す */
 const FILTERS: { id: Filter; label: string; icon: IconName }[] = [
@@ -59,7 +62,7 @@ const FILTERS: { id: Filter; label: string; icon: IconName }[] = [
   { id: "like", label: "リアクション", icon: "smile" }, // i18n-ignore
   { id: "zap", label: "Zap", icon: "zap" },
   { id: "keyword", label: "言葉", icon: "search" }, // i18n-ignore
-  { id: "post", label: "投稿", icon: "bell" }, // i18n-ignore
+  { id: "post", label: "投稿", icon: "megaphone" }, // i18n-ignore
 ];
 
 /** アバターの右下の印の色（リアクションはその絵文字そのもの） */
@@ -240,6 +243,16 @@ const AlertRow = memo(function AlertRow({ item, unread }: { item: AlertItem; unr
             {many ? t(" ほか {n} 人", { n: item.actors.length - 1 }) : ""} {verb}
           </Txt>
           <RelativeTime at={item.createdAt} className="pt-[2px] text-[12px]" />
+          {/* 長押しと同じメニュー（会話の通知を切る・ミュート）。長押しに気づかない人のための目印 */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("この通知の操作")}
+            hitSlop={10}
+            onPress={() => openAlertMenu(item, displayName(profile, item.actors[0]))}
+            className="pt-[3px]"
+          >
+            <Icon name="more" size={16} tone="sub" />
+          </Pressable>
         </View>
         {many ? (
           <View className="flex-row gap-[4px]">
@@ -378,6 +391,8 @@ export default function AlertsScreen() {
   const items = useAlertsStore((s) => s.items);
   const lastSeen = useAlertsStore((s) => s.lastSeen);
   const ready = useAlertsStore((s) => s.ready);
+  // はじめの読み込みがリレーの返事なしで時間切れになった（「まだありません」と言い切らない）
+  const timedOut = useAlertsStore((s) => s.timedOut);
   const relayCount = useAnyRelayConnected() ? 1 : 0;
   const newCount = useNewAlertCount();
   // 安全の設定で「たたむ」にした知らない人の通知は、下の「見る」で出す
@@ -386,6 +401,11 @@ export default function AlertsScreen() {
   const silenceWithStrangers = useAlertSilencer({ showStrangers: true });
   const strangerRuleNow = useStrangerRule();
   const followingOnly = usePrefs((s) => s.alertsFollowingOnly);
+  const toggleFollowingOnly = useCallback(() => {
+    const on = usePrefs.getState().alertsFollowingOnly;
+    usePrefs.getState().setAlertsFollowingOnly(!on);
+    toast(on ? t("すべての人からの通知を出します") : t("フォローしている人からの通知だけにしました（Zap は出します）"));
+  }, []);
   const [filter, setFilter] = useState<Filter>("all");
   // 「言葉」の絞り込みは、キーワード通知を使っているときだけ出す
   const hasWords = usePrefs((s) => s.alertWords.length > 0);
@@ -490,6 +510,8 @@ export default function AlertsScreen() {
                   size="sm"
                   variant={filter === f.id ? "selected" : "outline"}
                   accessibilityState={{ selected: filter === f.id }}
+                  // 高さ 30 の札なので、押す場所を上下に広げる
+                  hitSlop={CHIP_SLOP}
                   onPress={() => {
                     if (filter !== f.id) feedback.tap();
                     setFilter(f.id);
@@ -506,14 +528,30 @@ export default function AlertsScreen() {
               variant={followingOnly ? "selected" : "outline"}
               accessibilityLabel={followingOnly ? t("フォローしている人からの通知だけを出しています。押すと全部出す") : t("フォローしている人からの通知だけにする")}
               accessibilityState={{ selected: followingOnly }}
-              onPress={() => {
-                usePrefs.getState().setAlertsFollowingOnly(!followingOnly);
-                toast(followingOnly ? t("すべての人からの通知を出します") : t("フォローしている人からの通知だけにしました（Zap は出します）"));
-              }}
+              hitSlop={CHIP_SLOP}
+              onPress={toggleFollowingOnly}
             />
           </ScrollView>
         </FadeEdge>
         <PendingReminders />
+        {/* 「フォロー中だけ」の札は列の最後で画面の外になる。オンのあいだは、見えるところに帯で知らせる */}
+        {followingOnly ? (
+          <RowPress
+            accessibilityRole="button"
+            accessibilityLabel={t("フォロー中だけをやめて全部出す")}
+            onPress={toggleFollowingOnly}
+            radius={14}
+            className="mx-[12px] mb-[8px] flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[9px]"
+          >
+            <Icon name="users" size={14} tone="sub" />
+            <Txt tone="sub" className="flex-1 text-[12.5px] font-bold" numberOfLines={2}>
+              {t("フォローしている人からの通知だけを出しています")}
+            </Txt>
+            <Txt tone="accent" className="text-[12.5px] font-bold">
+              {t("全部出す")}
+            </Txt>
+          </RowPress>
+        ) : null}
         <DashedLine />
         {/* 一覧を横にはらうと、となりの種類（すべて・いいね・返信…）へ */}
         <FeedSwipe enabled motionKey={filter} {...swipe}>
@@ -583,24 +621,48 @@ export default function AlertsScreen() {
                 ) : null
               }
               ListEmptyComponent={
-                ready ? (
-                  relayCount === 0 && filter === "all" ? (
-                    <NoRelayState />
-                  ) : (
-                    <EmptyState
-                      title={filter === "all" ? t("通知はまだありません") : t("この種類の通知はまだありません")}
-                      body={
-                        filter === "keyword"
-                          ? t("設定の「キーワード通知」の言葉を含む投稿が上がると、ここに出ます")
-                          : filter === "post"
-                            ? t("プロフィールの「⋯」→「投稿したら知らせる」にした人が投稿すると、ここに出ます")
-                            : t("いいね・返信・リポスト・Zap が届くと、ここに狼煙が上がります")
-                      }
-                      action={filter === "keyword" ? { label: t("設定で言葉を足す"), icon: "gear", onPress: () => router.push({ pathname: "/settings", params: { section: "keyword" } }) } : undefined}
-                    />
-                  )
-                ) : (
+                !ready ? (
                   <SkeletonRows count={6} />
+                ) : relayCount === 0 ? (
+                  <NoRelayState />
+                ) : timedOut ? (
+                  // 見出しに「通知」が入ると、のろしくんが「まだ来てないよ」と言うので場面を決めておく
+                  <EmptyState
+                    scene="loading"
+                    title={t("通知を読み込めませんでした")}
+                    body={t("リレーから返事がありませんでした。もう一度ためしてください")}
+                    action={{ label: t("もう一度読み込む"), icon: "repost", onPress: () => refreshAlerts() }}
+                  />
+                ) : (
+                  <EmptyState
+                    title={
+                      followingOnly && filter !== "keyword" && filter !== "post" && filter !== "zap"
+                        ? t("条件に合う通知がありません")
+                        : filter === "all"
+                          ? t("通知はまだありません")
+                          : t("この種類の通知はまだありません")
+                    }
+                    body={
+                      filter === "keyword"
+                        ? t("設定の「キーワード通知」の言葉を含む投稿が上がると、ここに出ます")
+                        : filter === "post"
+                          ? t("プロフィールの「⋯」→「投稿したら知らせる」にした人が投稿すると、ここに出ます")
+                          : filter === "like"
+                            ? t("投稿にリアクションが付くと、ここに出ます")
+                            : filter === "zap"
+                              ? t("Zap を受け取ると、ここに出ます")
+                              : filter === "reply"
+                                ? t("返信・メンション・引用が届くと、ここに出ます")
+                                : t("いいね・返信・リポスト・Zap が届くと、ここに狼煙が上がります")
+                    }
+                    action={
+                      filter === "keyword"
+                        ? { label: t("設定で言葉を足す"), icon: "gear", onPress: () => router.push({ pathname: "/settings", params: { section: "keyword" } }) }
+                        : followingOnly && filter !== "post" && filter !== "zap"
+                          ? { label: t("全部出す"), icon: "users", onPress: toggleFollowingOnly }
+                          : undefined
+                    }
+                  />
                 )
               }
             />

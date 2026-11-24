@@ -9,6 +9,7 @@ import { PersonRow } from "@/components/PersonRow";
 import { EmptyState } from "@/components/Placeholders";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { SwitchFace } from "@/components/motion";
+import { toast } from "@/components/overlay/Toast";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { feedback } from "@/lib/feedback";
@@ -26,6 +27,7 @@ function About() {
   const setOn = usePrefs((s) => s.setLeaveFootprints);
   const mode = useSignerMode();
   const silent = mode === "local";
+  const shown = silent && on;
   return (
     <View className="gap-[10px] border-b border-line px-[14px] py-[12px]">
       <View className="flex-row items-start gap-[8px] rounded-[16px] bg-soft px-[12px] py-[10px]">
@@ -37,10 +39,16 @@ function About() {
       <Pressable
         accessibilityRole="switch"
         accessibilityLabel={t("自分も足あとを残す")}
-        accessibilityState={{ checked: on }}
+        // 残せないログインでは、オンに見せない（保存してある設定は書き換えない）
+        accessibilityState={{ checked: shown }}
         onPress={() => {
           feedback.tap();
+          if (!silent) {
+            toast(t("いまのログインのしかたでは足あとを残せません（秘密鍵を端末に保存したログインのときだけ）"));
+            return;
+          }
           setOn(!on);
+          toast(on ? t("足あとを残しません") : t("足あとを残します"));
         }}
         className="flex-row items-center gap-[12px]"
       >
@@ -52,7 +60,9 @@ function About() {
               : t("いまのログインのしかたでは残しません（リモート署名・ブラウザ拡張は、そのたびに確認が出るため）")}
           </Txt>
         </View>
-        <SwitchFace on={on} />
+        <View style={silent ? undefined : { opacity: 0.5 }}>
+          <SwitchFace on={shown} />
+        </View>
       </Pressable>
     </View>
   );
@@ -113,7 +123,7 @@ export default function FootprintsScreen() {
               </View>
             }
             renderItem={({ item }) => <Row item={item} isNew={item.at > seenAt} />}
-            ListEmptyComponent={<EmptyState title={t("まだ足あとはありません")} body={t("だれかがあなたのプロフィールを見ると、ここに並びます")} />}
+            ListEmptyComponent={<EmptyState scene="empty" title={t("まだ足あとはありません")} body={t("足あとを残す設定にしている Noroshi の人があなたのプロフィールを見ると、ここに並びます")} />}
           />
         </ListGuard>
       </Window>
