@@ -460,7 +460,7 @@ export default function DmListScreen() {
                 onPress={() => router.push("/dm-starred")}
                 className="h-[36px] w-[36px] items-center justify-center rounded-full"
               >
-                <Icon name="award" size={20} tone="accent" />
+                <Icon name="star" size={20} tone="accent" />
               </Pressable>
               <Pressable
                 accessibilityRole="button"
@@ -478,13 +478,13 @@ export default function DmListScreen() {
       >
         {/* 今ひま・オンラインの人の顔の列（Kemuri の列と同じ形。押すと DM が開く） */}
         {canSign && owner && !composing ? <PresenceBar me={owner} /> : null}
-        {/* 暗号化の 1 行は、読み込んでいるあいだと、読み取り専用の案内のときだけ（ふだんは会話を上に。説明は空の画面と会話の上にある） */}
+        {/* 上の案内は読み込み件数と読み取り専用のときだけ（暗号化の説明は空の画面と会話の上にある） */}
         {!canSign || state.pending > 0 ? (
           <View className="flex-row items-center gap-[6px] px-[16px] pb-[8px] pt-[10px]">
             <Icon name="lock" size={13} tone="sub" />
             <Txt tone="sub" className="flex-1 text-[12px] leading-[18px]">
               {canSign
-                ? t("暗号化されています。本文はこの端末の中でだけ読めます") + t("（読み込み中 {n}件）", { n: state.pending })
+                ? t("メッセージを読み込み中（{n}件）", { n: state.pending })
                 : t("DM は署名方式（リモート署名・アプリ内保存）でログインすると使えます")}
             </Txt>
           </View>
@@ -510,6 +510,18 @@ export default function DmListScreen() {
               {t("{n}件のメッセージを読めませんでした。署名アプリ（{app} など）を開いてから、もう一度お試しください", { n: state.failed, app: signerAppName })}
             </Txt>
           </Notice>
+        ) : null}
+        {/* 検索欄は、会話が 1 画面に収まらない数になってから（少ないうちは会話を上に） */}
+        {!composing && (convCount >= SEARCH_FROM || hasHidden || search.trim()) ? (
+          <View className="px-[16px] pb-[10px]">
+            <TextField
+              value={search}
+              onChangeText={setSearch}
+              placeholder={t("検索（名前・最後のメッセージ）")}
+              accessibilityLabel={t("会話を探す")}
+              returnKeyType="search"
+            />
+          </View>
         ) : null}
         <MarmotEntry />
         <SelfMemoEntry />
@@ -598,18 +610,6 @@ export default function DmListScreen() {
             ) : null}
           </View>
         ) : null}
-        {/* 検索欄は、会話が 1 画面に収まらない数になってから（少ないうちは会話を上に） */}
-        {!composing && (convCount >= SEARCH_FROM || hasHidden || search.trim()) ? (
-          <View className="px-[16px] pb-[10px]">
-            <TextField
-              value={search}
-              onChangeText={setSearch}
-              placeholder={t("検索（名前・最後のメッセージ）")}
-              accessibilityLabel={t("会話を探す")}
-              returnKeyType="search"
-            />
-          </View>
-        ) : null}
         {requests.length > 0 || box === "requests" ? (
           <View className="flex-row gap-[8px] px-[16px] pb-[10px]" accessibilityRole="tablist">
             {(
@@ -687,6 +687,13 @@ export default function DmListScreen() {
                       <EmptyState title={t("見つかりませんでした")} body={t("名前か、最後のメッセージの言葉で探せます")} />
                     ) : box === "requests" ? (
                       <EmptyState title={t("リクエストはありません")} body={t("知らない人からの DM は、ここに分けて置きます")} />
+                    ) : !state.ready || state.pending > 0 ? (
+                      <EmptyState
+                        scene="loading"
+                        title={t("メッセージの読み込みに時間がかかっています")}
+                        body={t("リレーや署名アプリの返事を待っています")}
+                        action={{ label: t("もう一度読む"), icon: "repost", onPress: retryDms }}
+                      />
                     ) : (
                       <EmptyState
                         title={t("メッセージはまだありません")}

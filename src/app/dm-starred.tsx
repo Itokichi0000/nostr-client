@@ -90,7 +90,7 @@ export default function StarredDmScreen() {
             keyExtractor={(m) => m.id}
             ListHeaderComponent={
               <View className="flex-row items-start gap-[8px] border-b border-line px-[16px] py-[10px]">
-                <Icon name="award" size={14} tone="accent" />
+                <Icon name="star" size={14} tone="accent" />
                 <Txt tone="sub" className="flex-1 text-[12px] leading-[18px]">
                   {t("吹き出しを長押し →「スターを付ける」で、ここに残ります。この端末の中だけで、相手にはわかりません。長押しで外せます")}
                 </Txt>

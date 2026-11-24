@@ -1446,7 +1446,7 @@ export default function DmChatScreen() {
       },
       {
         label: starredIds.includes(m.id) ? t("スターを外す") : t("スターを付ける"),
-        icon: "award",
+        icon: "star",
         onPress: () => {
           const on = !useConvPrefs.getState().starred.includes(m.id);
           setStarred(m.id, on);

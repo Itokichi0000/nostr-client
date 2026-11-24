@@ -435,6 +435,7 @@ export default function SearchScreen() {
             </View>
           ) : null}
           <TextField
+            icon="search"
             value={input}
             onChangeText={(v) => {
               setInput(v);
