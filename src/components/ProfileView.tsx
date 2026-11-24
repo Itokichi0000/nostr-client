@@ -71,6 +71,10 @@ export { ProfileSky } from "./profile/ProfileSky";
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 
+/** 先頭の 1 文字が絵文字か（量指定子のない、先頭だけの判定） */
+const EMOJI_HEAD = /^\p{Extended_Pictographic}/u;
+const startsWithEmoji = (text: string) => EMOJI_HEAD.test(text.trimStart());
+
 /** プロフィールの上の、丸いアイコンだけのボタン（DM・Zap・共有・⋯ など。名前の横に並べる） */
 export function ProfileIconButton({
   icon,
@@ -79,11 +83,14 @@ export function ProfileIconButton({
   tone = "chip",
   dim,
   hint,
+  badge,
 }: {
   icon: IconName;
   label: string;
   onPress: () => void;
   tone?: "chip" | "soft";
+  /** 右上に出す小さな数（新しい足あとの人数など。0 なら出さない） */
+  badge?: number;
   /** 読み取り専用などで、押すとわけを出すもの（薄く見せる） */
   dim?: boolean;
   hint?: string;
@@ -121,6 +128,13 @@ export function ProfileIconButton({
       >
         <Icon name={icon} size={17} tone={tone === "soft" ? "accent" : "fg"} />
       </SquishView>
+      {badge ? (
+        <View pointerEvents="none" className="absolute -right-[4px] -top-[4px] min-h-[17px] min-w-[17px] items-center justify-center rounded-full bg-hot px-[4px]">
+          <Txt tone="panel" className="text-[10px] font-bold" maxFontSizeMultiplier={1}>
+            {badge > 99 ? "99+" : badge}
+          </Txt>
+        </View>
+      ) : null}
     </Pressable>
   );
 }
@@ -134,7 +148,8 @@ function Chip({ icon, text, onPress, label, accent }: { icon: IconName; text?: s
       disabled={!onPress}
       onPress={onPress}
       hitSlop={4}
-      className="max-w-full flex-row items-center gap-[5px] rounded-full bg-chip px-[10px] py-[5px]"
+      // 押せる札だけ丸い地を付ける。押せないもの（誕生日・会った日）は文字とアイコンだけにして、形で見分ける
+      className={`max-w-full flex-row items-center gap-[5px] py-[5px] ${onPress ? "rounded-full bg-chip px-[10px]" : "px-[2px]"}`}
       style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
     >
       <Icon name={icon} size={13} tone={accent ? "accent" : "sub"} />
@@ -352,6 +367,7 @@ function ProfileHeader({
   useEffect(() => fetchStatus(pubkey), [pubkey]);
 
   const copyNpub = () => Clipboard.setStringAsync(npub).then(() => toast(t("npub をコピーしました")));
+  const copyLud16 = () => (lud16 ? Clipboard.setStringAsync(lud16).then(() => toast(t("Lightning アドレスをコピーしました"))) : undefined);
 
   // 4 名刺の色（本人がプロフィールに書いたもの）
   const cardColor = cardColorOf(profile);
@@ -378,7 +394,8 @@ function ProfileHeader({
     </Pressable>
   );
 
-  const followCount = contacts ? formatNumber(following.length) : "-";
+  // 読み込み中は「…」、見つからなかったら「-」（どちらも「-」だと、読み込み中なのかわからない）
+  const followCount = contacts ? formatNumber(following.length) : contacts === undefined ? "…" : "-";
   // COUNT（NIP-45）に対応したリレーが答えたときだけ数を出す（答えがなければ今までどおり絵）
   const followerCount = useFollowerCount(pubkey);
   const stats: StatItem[] = [
@@ -397,19 +414,22 @@ function ProfileHeader({
       a11y: followerCount !== null ? t("フォロワー {n} 人を見る", { n: followerCount }) : t("フォロワーを見る"),
       onPress: () => router.push({ pathname: "/follows/[pubkey]", params: { pubkey, mode: "followers" } }),
     },
-    ...(isMe
-      ? [
-          {
-            key: "footprints",
-            value: <Icon name="footprints" size={20} tone="accent" />,
-            label: t("足あと"),
-            badge: newFootprints,
-            a11y: newFootprints > 0 ? t("足あと（新しく {n} 人）を見る", { n: newFootprints }) : t("足あとを見る"),
-            onPress: () => router.push("/footprints"),
-          },
-        ]
-      : []),
   ];
+  // 足あとは数でなく入口なので、数の並びには入れず、自分のボタンの段に丸いボタンで置く（新しい人数は右上の数で）
+  const allActions =
+    isMe && actions ? (
+      <>
+        {actions}
+        <ProfileIconButton
+          icon="footprints"
+          label={newFootprints > 0 ? t("足あと（新しく {n} 人）を見る", { n: newFootprints }) : t("足あとを見る")}
+          badge={newFootprints}
+          onPress={() => router.push("/footprints")}
+        />
+      </>
+    ) : (
+      actions
+    );
 
   const body = (align: "center" | "left") => {
     const center = align === "center";
@@ -420,7 +440,8 @@ function ProfileHeader({
           <View
             className={`mt-[12px] max-w-full flex-row items-center gap-[6px] rounded-[16px] rounded-bl-[6px] border border-accent/30 bg-soft px-[12px] py-[7px] ${center ? "" : "self-start"}`}
           >
-            <Icon name="flame" size={13} tone="accent" />
+            {/* 本人が絵文字から書きはじめているときは、炎の印を重ねない（「🔥 ☕ 休憩中」にならないように） */}
+            {startsWithEmoji(status.text) ? null : <Icon name="flame" size={13} tone="accent" />}
             <Txt tone="accent" className="shrink text-[13px] font-bold" numberOfLines={2}>
               {status.text}
             </Txt>
@@ -463,7 +484,7 @@ function ProfileHeader({
           {website ? (
             <Chip icon="globe" text={shortLink(website, 28)} accent onPress={() => openUrl(/^https?:\/\//.test(website) ? website : `https://${website}`)} />
           ) : null}
-          {lud16 ? <Chip icon="zap" text={lud16} label={t("Lightning アドレス {address}", { address: lud16 })} /> : null}
+          {lud16 ? <Chip icon="zap" text={lud16} label={t("Lightning アドレス {address} をコピー", { address: lud16 })} onPress={copyLud16} /> : null}
           {birthday ? (
             <Chip
               icon="calendar"
@@ -499,7 +520,7 @@ function ProfileHeader({
     avatar,
     stats,
     body,
-    actions,
+    actions: allActions,
     intro,
   };
 
@@ -512,10 +533,11 @@ function ProfileHeader({
 
           <View className="gap-[12px] px-[12px] pb-[14px] pt-[12px]">
             {isMe ? null : <PersonNoteCard pubkey={pubkey} />}
+            {/* 本人が留めた投稿は、大きなカード（ラジオたいそう・のろしの記録）より先に */}
+            <PinnedNotes pubkey={pubkey} />
             <ProfileBadges pubkey={pubkey} />
             <RadioTaiso pubkey={pubkey} />
             <NoroshiRecord pubkey={pubkey} />
-            <PinnedNotes pubkey={pubkey} />
             {/* 遊び機能のカード（オンにしたものだけ。components/profile/play） */}
             <ProfilePlayCards pubkey={pubkey} isMe={isMe} />
           </View>

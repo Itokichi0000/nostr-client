@@ -720,12 +720,12 @@ test("左上の Noroshi を押すと使い方が開き、プロフィールの Q
   await until(() => visible(page, "よくある質問"), "Noroshi を押しても使い方が開かない");
   await until(() => visible(page, "Kemuri（24 時間で消える）"), "使い方に Kemuri の説明がない");
   await page.goto(`${BASE}/qr/${me.pk}`);
-  await until(async () => (await page.getByLabel(/^色を変える（いまは 焚き火）/).count()) > 0, "QR コードの画面が開かない");
+  await until(async () => (await page.getByLabel(/^色：焚き火/).count()) > 0, "QR コードの画面が開かない");
   const stops = () => page.evaluate(() => [...document.querySelectorAll("stop")].map((s) => s.getAttribute("stop-color") ?? s.getAttribute("stopColor")).join(","));
   const before = await stops();
   if (!before.includes("#ff7a2f")) throw new Error(`QR コードが焚き火の色で描かれていない：${before}`);
   await page.getByLabel(/^色：焚き火/).click();
-  await until(async () => (await page.getByLabel(/^色を変える（いまは 夕暮れ）/).count()) > 0, "地を押しても色が変わらない");
+  await until(async () => (await page.getByLabel(/^色：夕暮れ/).count()) > 0, "地を押しても色が変わらない");
   if ((await stops()) === before) throw new Error("色を変えても QR コードの色が変わらない");
   await until(() => visible(page, "e2e-help-me"), "QR コードの下に名前が出ない");
   // 見回り：SHOT=フォルダ で、色ごとの QR を撮る（読めるかは jsQR などで確かめる）
@@ -1958,9 +1958,9 @@ test("プロフィールの編集：写真を選んでアイコンを変え、�
   await page.getByLabel("誕生日の日").fill("14");
   await page.getByRole("switch", { name: "ボットのアカウント" }).click();
   // NIP-05 は形を確かめる
-  await page.getByLabel("NIP-05", { exact: true }).fill("あいう");
+  await page.getByLabel("本人確認のアドレス（NIP-05）", { exact: true }).fill("あいう");
   await until(() => visible(page, "名前@ドメイン の形で入れてください（例：name@example.com）"), "NIP-05 の形の間違いを知らせない");
-  await page.getByLabel("NIP-05", { exact: true }).fill("");
+  await page.getByLabel("本人確認のアドレス（NIP-05）", { exact: true }).fill("");
   // アイコン：押すとメニュー →「写真を選ぶ」
   await page.getByLabel("アイコンを変える").click();
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByText("写真を選ぶ", { exact: true }).click()]);

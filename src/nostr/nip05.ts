@@ -145,12 +145,29 @@ function pump() {
   }
 }
 
+/** 「もう一度確かめる」が押された回数（増えると、次に描いたときに useNip05 が聞き直す） */
+let recheckEpoch = 0;
+
+/**
+ * 覚えている結果を 1 件だけ忘れて、聞き直せるようにする（プロフィールの編集の「もう一度」）。
+ * 呼んだ側は、そのあと自分を描き直す（useNip05 が次に描いたときに問い合わせを始める）
+ */
+export function recheckNip05(pubkey: string, nip05: string) {
+  const trimmed = nip05.trim();
+  if (!trimmed) return;
+  const key = keyOf(pubkey, trimmed);
+  results.delete(key);
+  delete load()[key];
+  recheckEpoch += 1;
+}
+
 /** 確かめた結果（まだなら確かめ始めて undefined）。nip05 がなければ undefined */
 export function useNip05(pubkey: string, nip05: string | undefined): boolean | null | undefined {
   const trimmed = nip05?.trim() || undefined;
   const key = trimmed ? keyOf(pubkey, trimmed) : "";
   const [, setTick] = useState(0);
   load();
+  const epoch = recheckEpoch;
   useEffect(() => {
     if (!trimmed || results.has(key) || !checkable(trimmed)) return;
     const fn = () => setTick((t) => t + 1);
@@ -170,7 +187,7 @@ export function useNip05(pubkey: string, nip05: string | undefined): boolean | n
         if (i >= 0) waiting.splice(i, 1);
       }
     };
-  }, [key, trimmed]);
+  }, [key, trimmed, epoch]);
   if (!trimmed) return undefined;
   return checkable(trimmed) ? results.get(key) : null;
 }
