@@ -538,7 +538,7 @@ const Bubble = memo(function Bubble({
       ? (textSegments.find((x): x is Extract<Segment, { type: "link" }> => x.type === "link")?.url ?? null)
       : null;
   // まとまりの中の吹き出しは、つながって見えるよう内側の角を小さく（Messenger と同じ。しっぽは付けない）
-  const near = 5;
+  const near = 7;
   const corners = mine
     ? { borderTopRightRadius: head ? 18 : near, borderBottomRightRadius: tail ? 18 : near }
     : { borderTopLeftRadius: head ? 18 : near, borderBottomLeftRadius: tail ? 18 : near };
@@ -2089,6 +2089,8 @@ function Composer({
   const prefsOwner = useConvPrefs((s) => s.owner);
   const draftKey = prefsOwner ? `${prefsOwner}:${peer}` : "";
   const [text, setText] = useState(() => loadDraft(peer));
+  // Web 版の入力欄の高さ（打った行の数だけ伸ばす）
+  const [webInputH, setWebInputH] = useState<number | null>(null);
   const [draftFor, setDraftFor] = useState(draftKey);
   if (draftFor !== draftKey) {
     setDraftFor(draftKey);
@@ -2229,6 +2231,10 @@ function Composer({
             accessibilityLabel={t("メッセージ")}
             editable={canSign}
             multiline
+            // Web 版は multiline を textarea にし、行の数がないとブラウザの既定の 2 行で描く（空なのに 2 行の高さになる）。
+            // 1 行から始め、打つと maxHeight まで伸びる。iPhone・Android は渡さない（multiline のまま伸びる）
+            numberOfLines={Platform.OS === "web" ? 1 : undefined}
+            onContentSizeChange={Platform.OS === "web" ? (e) => setWebInputH(e.nativeEvent.contentSize.height) : undefined}
             // パソコンでは Enter で送る（Shift + Enter で改行。日本語の変換中の Enter は送らない）
             onKeyPress={
               wide
@@ -2246,6 +2252,8 @@ function Composer({
               flex: 1,
               minWidth: 0,
               maxHeight: 120,
+              // Web 版は 1 行から始め、打った行の数だけ伸ばす（textarea は自分では伸びない）。空になったら 1 行に戻す
+              ...(Platform.OS === "web" && webInputH && text ? { height: Math.min(120, Math.ceil(webInputH)) } : null),
               color: colors.fg,
               fontSize: 16,
               lineHeight: 22,
@@ -2261,10 +2269,11 @@ function Composer({
             onPress={canSign ? onOpenStamps : explainReadonly}
             hitSlop={6}
             to={MOTION.pressIcon}
-            style={{ opacity: canSign ? 1 : 0.45 }}
+            // 何行か打って欄が伸びても、左右のボタンと同じく下にそろえる
+            style={{ opacity: canSign ? 1 : 0.45, alignSelf: "flex-end" }}
           >
             <View className="h-[36px] w-[32px] items-center justify-center">
-              <Icon name="smile" size={21} tone="accent" />
+              <Icon name="smile" size={22} tone="accent" />
             </View>
           </Squish>
         </View>
@@ -2282,7 +2291,7 @@ function Composer({
               style={{ opacity: canSign ? 1 : 0.4 }}
             >
               <View className="h-[38px] w-[40px] items-center justify-center">
-                <Icon name="send" size={23} tone="accent" />
+                <Icon name="send" size={22} tone="accent" />
               </View>
             </Squish>
           ) : (
@@ -2296,7 +2305,7 @@ function Composer({
               style={{ opacity: canSign ? 1 : 0.4 }}
             >
               <View className="h-[38px] w-[40px] items-center justify-center">
-                <Txt className="text-[25px] leading-[30px]" maxFontSizeMultiplier={1}>
+                <Txt className="text-[23px] leading-[28px]" maxFontSizeMultiplier={1}>
                   {QUICK_HEART}
                 </Txt>
               </View>

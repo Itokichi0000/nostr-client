@@ -5,7 +5,7 @@ import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, KeyboardAvoidingView, Pressable, ScrollView, TextInput, View } from "react-native";
+import { FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
@@ -292,6 +292,8 @@ function Conversation({ groupId, me }: { groupId: string; me: string }) {
   const muted = useMutedPubkeys();
   const now = useMinuteNow();
   const [text, setText] = useState("");
+  // Web 版の入力欄の高さ（打った行の数だけ伸ばす）
+  const [webInputH, setWebInputH] = useState<number | null>(null);
   const [reply, setReply] = useState<ChatLine | null>(null);
   const [staged, setStaged] = useState<PickedMedia[]>([]);
   const [picking, setPicking] = useState(false);
@@ -681,6 +683,9 @@ function Conversation({ groupId, me }: { groupId: string; me: string }) {
                     onFocus={() => setInputFocused(true)}
                     onBlur={() => setInputFocused(false)}
                     multiline
+                    // Web 版の textarea は rows の既定が 2 で、空でも 2 行の高さになる（DM と同じく 1 行から）
+                    numberOfLines={Platform.OS === "web" ? 1 : undefined}
+            onContentSizeChange={Platform.OS === "web" ? (e) => setWebInputH(e.nativeEvent.contentSize.height) : undefined}
                     maxLength={MAX_TEXT}
                     placeholder={staged.length > 0 ? t("ひとこと添える（なくてもよい）") : "Aa"}
                     placeholderTextColor={colors.sub}
@@ -693,6 +698,8 @@ function Conversation({ groupId, me }: { groupId: string; me: string }) {
                       flex: 1,
                       minWidth: 0,
                       maxHeight: 120,
+              // Web 版は 1 行から始め、打った行の数だけ伸ばす（textarea は自分では伸びない）。空になったら 1 行に戻す
+              ...(Platform.OS === "web" && webInputH && text ? { height: Math.min(120, Math.ceil(webInputH)) } : null),
                       color: colors.fg,
                       fontSize: 16,
                       lineHeight: 22,

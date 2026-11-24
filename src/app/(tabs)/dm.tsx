@@ -250,7 +250,11 @@ const ConversationRow = memo(function ConversationRow({
             {lastText(last)}
           </Txt>
           )}
-          <RelativeTime at={last.createdAt} prefix=" · " tone={unread > 0 && !muted ? "fg" : "sub"} className={`shrink-0 text-[14px] ${unread > 0 ? "font-bold" : ""}`} />
+          {/* 「·」は日本語の書体で全角の幅になるので、前後を同じすき間（gap）で離す。時刻は太くしない */}
+          <Txt tone="sub" className="shrink-0 text-[14px]">
+            ·
+          </Txt>
+          <RelativeTime at={last.createdAt} tone={unread > 0 && !muted ? "fg" : "sub"} className="shrink-0 text-[14px]" />
         </View>
       </View>
       {mentioned ? (
@@ -456,7 +460,7 @@ export default function DmListScreen() {
                 onPress={() => router.push("/dm-starred")}
                 className="h-[36px] w-[36px] items-center justify-center rounded-full"
               >
-                <Icon name="star" size={20} tone="accent" />
+                <Icon name="star" size={21} tone="accent" />
               </Pressable>
               <Pressable
                 accessibilityRole="button"

@@ -41,13 +41,13 @@ function Row({ item, section, locked, count, first }: { item: MenuItem; section:
         router.push(item.path as never);
       }}
     >
-      <View
-        className="flex-row items-center gap-[12px] px-[12px] py-[10px]"
-        style={first ? undefined : { borderTopWidth: 1, borderTopColor: colors.line }}
-      >
+      <View className="flex-row items-center gap-[12px] px-[12px] py-[10px]">
+        {/* 区切り線は名前の左端から（アイコンの下まで引くと、横線ばかりが目立った。設定の一覧と同じ形） */}
+        {first ? null : <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 64, right: 0, height: 1, backgroundColor: colors.line }} />}
+        {/* 下の厚み（3）の分だけ上にもあけて、アイコンを四角の真ん中に置く */}
         <View
           className="items-center justify-center"
-          style={{ width: 40, height: 40, borderRadius: 13, backgroundColor: section.color, borderBottomWidth: 3, borderBottomColor: mixColor(section.color, "#000000", 0.24), opacity: locked ? 0.5 : 1 }}
+          style={{ width: 40, height: 40, borderRadius: 13, paddingTop: 3, backgroundColor: section.color, borderBottomWidth: 3, borderBottomColor: mixColor(section.color, "#000000", 0.24), opacity: locked ? 0.5 : 1 }}
         >
           <Icon name={item.icon} size={20} color="#ffffff" weight={2.2} />
         </View>
@@ -79,7 +79,7 @@ function Section({ section, order, children }: { section: MenuSection; order: nu
   const { colors, light } = useTheme();
   return (
     <Enter playKey="menu" kind="rise" delay={Math.min(order, 4) * 50}>
-      <View className="mx-[14px] gap-[8px]">
+      <View className="mx-[16px] gap-[8px]">
         <View className="flex-row items-center gap-[8px] px-[4px]">
           <View style={{ width: 14, height: 14, borderRadius: 4, backgroundColor: section.color }} />
           <Txt round className="text-[15px]" accessibilityRole="header">
@@ -176,7 +176,7 @@ export function MenuHome({ pubkey }: { pubkey: string }) {
   return (
     <ScrollView ref={scrollRef} className="flex-1 bg-page" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingTop: 12, paddingBottom: 28, gap: 18 }}>
       <SignerBanner />
-      <View className="mx-[14px] flex-row items-center gap-[8px]">
+      <View className="mx-[16px] flex-row items-center gap-[8px]">
         <View className="flex-1">
           <TextField icon="search" surface="panel" value={query} onChangeText={setQuery} placeholder={t("機能をさがす")} accessibilityLabel={t("機能をさがす")} returnKeyType="search" clearButtonMode="while-editing" onSubmitEditing={submit} />
         </View>

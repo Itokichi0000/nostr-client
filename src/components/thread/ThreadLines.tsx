@@ -7,6 +7,7 @@ import { Pressable, View } from "react-native";
 
 import { feedback } from "@/lib/feedback";
 import { useTheme } from "@/theme/ThemeProvider";
+import { usePostLook } from "@/theme/usePostLook";
 import { Enter } from "../Enter";
 import { Icon } from "../icons/Icon";
 import { Txt } from "../Txt";
@@ -91,7 +92,11 @@ export function FoldChip({ count, folded, onToggle }: { count: number; folded: b
   );
 }
 
+/** 札の左の空き：行の本文の頭（行の左右の余白＋アイコン＋間。NoteRow の並べ方と同じ数） */
+const textLeft = (flat: boolean) => (flat ? 14 + 44 + 10 : 16 + 50 + 11);
+
 function FoldChipFace({ count, folded, onPress: press }: { count: number; folded: boolean; onPress: () => void }) {
+  const left = textLeft(usePostLook().layout === "flat");
   if (folded) {
     return (
       <Pressable
@@ -99,8 +104,8 @@ function FoldChipFace({ count, folded, onPress: press }: { count: number; folded
         accessibilityLabel={t("{n} 件の返信を開く", { n: count })}
         hitSlop={6}
         onPress={press}
-        className="mb-[8px] ml-[70px] flex-row items-center gap-[4px] self-start rounded-full bg-soft px-[10px] py-[4px]"
-        style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+        className="mb-[8px] flex-row items-center gap-[4px] self-start rounded-full bg-soft px-[10px] py-[4px]"
+        style={({ pressed }) => ({ marginLeft: left, opacity: pressed ? 0.6 : 1 })}
       >
         <Icon name="chevron-right" size={13} tone="accent" weight={2.4} />
         <Txt tone="accent" className="text-[12px] font-bold">
@@ -115,8 +120,8 @@ function FoldChipFace({ count, folded, onPress: press }: { count: number; folded
       accessibilityLabel={t("返信 {n} 件をたたむ", { n: count })}
       hitSlop={6}
       onPress={press}
-      className="mb-[6px] ml-[70px] flex-row items-center gap-[3px] self-start px-[2px] py-[2px]"
-      style={({ pressed }) => ({ opacity: pressed ? 0.5 : 0.85 })}
+      className="mb-[6px] flex-row items-center gap-[3px] self-start px-[2px] py-[2px]"
+      style={({ pressed }) => ({ marginLeft: left, opacity: pressed ? 0.5 : 0.85 })}
     >
       <Icon name="chevron-down" size={12} tone="sub" weight={2.2} />
       <Txt tone="sub" className="text-[11.5px]">

@@ -205,7 +205,7 @@ export function SafetySettings() {
       </Card>
       <Card title={t("通報と PoW")}>
         <ChoiceRow label={t("フォローしている人の通報")} options={reportItems()} value={sp.reportsFrom} onChange={(v) => set({ reportsFrom: v })} />
-        <ChoiceRow label={t("PoW で通す")} options={powItems()} value={sp.minPow} onChange={(v) => set({ minPow: v })} />
+        <ChoiceRow label={t("PoW で通す")} options={powItems()} value={sp.minPow} onChange={(v) => set({ minPow: v })} layout="segment" />
       </Card>
       <BorrowEditor />
       {sp.trusted.length > 0 ? (

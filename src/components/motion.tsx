@@ -15,6 +15,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { useTheme } from "@/theme/ThemeProvider";
+import { mixColor } from "@/theme/themes";
 import { MOTION, SPRING } from "./motionTokens";
 import { PressGlow, SquishView, useSquish, usePressGlow } from "./pressFx";
 
@@ -224,13 +225,15 @@ export function RowPress({
 
 /** スイッチの見た目（押す動きは包む側）。つまみはばねで横にすべり、すべっている途中は少し伸びる。地の色はつまみについて変わる */
 export function SwitchFace({ on }: { on: boolean }) {
-  const { colors } = useTheme();
+  const { colors, light } = useTheme();
   const reduced = useReducedMotion();
   const x = useSharedValue(on ? 1 : 0);
   useEffect(() => {
     x.set(reduced ? (on ? 1 : 0) : withSpring(on ? 1 : 0, SPRING.toggle));
   }, [on, reduced, x]);
-  const off = colors.line;
+  // ダークでは line と panel がほぼ同じ暗さで、オフのつまみが溝に沈んで見えなかった。溝を少し明るく、つまみは文字の色（iPhone の夜のスイッチと同じ白っぽいつまみ）
+  const off = light ? colors.line : mixColor(colors.line, colors.sub, 0.35);
+  const knob = light ? colors.panel : colors.fg;
   const lit = colors.accent;
   const track = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(Math.min(1, Math.max(0, x.get())), [0, 1], [off, lit]) }));
   // 幅 50・余白 3・つまみ 24 なので、すべる幅は 20
@@ -239,7 +242,7 @@ export function SwitchFace({ on }: { on: boolean }) {
   }));
   return (
     <Animated.View style={[{ height: 30, width: 50, justifyContent: "center", borderRadius: 15, paddingHorizontal: 3 }, track]}>
-      <Animated.View style={[{ height: 24, width: 24, borderRadius: 12, backgroundColor: colors.panel, boxShadow: "0 1px 3px rgba(0,0,0,0.25)" }, thumb]} />
+      <Animated.View style={[{ height: 24, width: 24, borderRadius: 12, backgroundColor: knob, boxShadow: "0 1px 3px rgba(0,0,0,0.25)" }, thumb]} />
     </Animated.View>
   );
 }

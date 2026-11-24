@@ -90,7 +90,7 @@ function Button({ me }: { me: string }) {
             （メガホンは広場の「話題のカード」のボタンと並んでしまう）。
             Web では absolute の点が svg の上に正しく重なるよう、アイコンを View で包む */}
         <View>
-          <Icon name="live" size={16} tone={mine ? "accent" : "sub"} />
+          <Icon name="live" size={16} tone={mine ? "accent" : "fg"} />
         </View>
         {mine ? (
           <View

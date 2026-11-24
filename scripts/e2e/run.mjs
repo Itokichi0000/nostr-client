@@ -4784,7 +4784,7 @@ test("下書き：閉じた投稿は下書きに残り、開くと続きを書�
   await page.goto(`${BASE}/compose`);
   await page.locator("textarea").first().fill("あとで書く下書き");
   await sleep(700);
-  await page.getByLabel("戻る").first().click();
+  await page.getByLabel("閉じる", { exact: true }).filter({ visible: true }).first().click(); // 投稿画面はシートなので、左上は「×」（閉じる）
   await page.goto(`${BASE}/drafts`);
   await until(() => visible(page, "あとで書く下書き"), "下書きの一覧に出ない");
   await page.getByText("あとで書く下書き").click();
@@ -7234,7 +7234,7 @@ test("Amethyst・リスト：非公開でブックマークすると kind 10003 
 
   // 設定で「はじめから非公開」にすると、ふつうの「ブックマーク」も非公開で入る
   await goInApp(page, "/settings?section=lists");
-  await page.getByRole("switch", { name: "ブックマークを、はじめから非公開にする" }).click();
+  await page.getByRole("switch", { name: "新しいブックマークを非公開に" }).click();
   await goInApp(page, `/thread/${later.id}`);
   await until(() => visible(page, "はじめから非公開 e2eambm"), "投稿が開かない", 15_000);
   await noteMenuItem(page, "ブックマーク");
@@ -7534,7 +7534,7 @@ test("Amethyst・通知と投稿：下書きをほかの端末とそろえる（
   await page.goto(`${BASE}/compose`);
   await page.locator("textarea").first().fill("ほかの端末で続きを書く下書き");
   await sleep(700);
-  await page.getByLabel("戻る").first().click();
+  await page.getByLabel("閉じる", { exact: true }).filter({ visible: true }).first().click(); // 投稿画面はシートなので、左上は「×」（閉じる）
   await until(async () => (await query({ kinds: [31234], authors: [me.pk] })).some((e) => e.content), "下書き（kind 31234）がリレーに置かれない", 25_000);
   const wrap = (await query({ kinds: [31234], authors: [me.pk] })).find((e) => e.content);
   const inner = JSON.parse(nip44.decrypt(wrap.content, nip44.getConversationKey(me.sk, me.pk)));
@@ -7638,7 +7638,7 @@ test("Amethyst・通知と投稿：橋渡しされた投稿（NIP-48）に「Act
   const plain = await post("アプリの名前なしの投稿");
   if (plain.tags.some((t) => t[0] === "client")) throw new Error("設定がオフなのに client タグを付けた");
   await page.goto(`${BASE}/settings?section=posting`);
-  await page.getByRole("switch", { name: "投稿にアプリの名前（Noroshi）を付ける" }).click();
+  await page.getByRole("switch", { name: "アプリの名前を付ける" }).click();
   const named = await post("アプリの名前つきの投稿");
   if (!named.tags.some((t) => t[0] === "client" && t[1] === "Noroshi")) throw new Error("設定をオンにしても client タグが付かない");
   return page;
@@ -10165,7 +10165,7 @@ test("Amethyst・細かい動き（書く）：設定の中を探すと、当た
   const box = page.getByLabel("設定をさがす");
   await until(async () => (await box.count()) > 0, "設定の一覧に検索の欄がない", 15_000);
   await box.fill("おやすみ");
-  await until(async () => (await page.getByRole("button", { name: "通知の出し方の設定" }).filter({ visible: true }).count()) > 0, "「おやすみ」で「通知の出し方」が出ない");
+  await until(async () => (await page.getByRole("button", { name: "通知の設定", exact: true }).filter({ visible: true }).count()) > 0, "「おやすみ」で「通知」が出ない");
   if ((await page.getByRole("button", { name: "見た目の設定" }).filter({ visible: true }).count()) > 0) throw new Error("当たらないまとまりまで出ている");
   await uxShot(page, "settings-search");
   // カタカナ・ひらがなのちがいは同じとみる（「ウォレット」を「うぉれっと」で）
@@ -10174,12 +10174,16 @@ test("Amethyst・細かい動き（書く）：設定の中を探すと、当た
   await box.fill("ぜんぜんあたらないことば");
   await until(() => visible(page, /に当たる設定は見つかりませんでした/), "見つからないときに知らせない");
   await box.fill("おやすみ");
-  await page.getByRole("button", { name: "通知の出し方の設定" }).filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: "通知の設定", exact: true }).filter({ visible: true }).first().click();
   await until(async () => (await page.getByRole("switch", { name: "おやすみ時間" }).filter({ visible: true }).count()) > 0, "押してもそのまとまりが開かない");
+  // 一覧に出さないまとまり（キーワード通知）も、探せば当たり、親の画面の下からも開ける
+  await goInApp(page, "/settings");
+  await page.getByLabel("設定をさがす").fill("キーワード");
+  await until(async () => (await page.getByRole("button", { name: "キーワード通知の設定", exact: true }).filter({ visible: true }).count()) > 0, "一覧に出さないまとまりが、探しても当たらない");
   return page;
 });
 
-test("設定：メニューのマス目から開け、一覧はまとまりごとのカード（色の四角・いまの値・よく使うもの）。まとまりの画面は 1 行ずつの形で、スイッチを切り替えると残り、小さな iPhone の幅からはみ出さない", async () => {
+test("設定：メニューのマス目から開け、一覧はまとまりごとのカード（色の四角・いまの値）。まとまりの画面は 1 行ずつの形で、スイッチを切り替えると残り、小さな iPhone の幅からはみ出さない", async () => {
   const me = user("e2e-settings-ui-me");
   await profile(me);
   const page = await open(me, { width: 375, height: 667 });
@@ -10189,19 +10193,23 @@ test("設定：メニューのマス目から開け、一覧はまとまりご�
   await until(async () => (await tile.count()) > 0, "メニューのマス目に設定がない", 15_000);
   await tile.click();
   await until(() => page.getByLabel("設定をさがす").isVisible(), "メニューの設定を押しても、設定の一覧が開かない", 15_000);
-  // まとまりごとのカード（見出しつき）・いちばん上のアカウント・よく使うもの
+  // まとまりごとのカード（見出しつき）・いちばん上のアカウント
   for (const id of ["look", "notify", "safety", "money", "relay", "other"])
     if ((await page.getByTestId(`settings-group-${id}`).count()) === 0) throw new Error(`設定の一覧に、まとまり「${id}」のカードがない`);
-  for (const title of ["見た目と操作", "通知", "安全とプライバシー", "リレーとサーバー"]) if (!(await visible(page, title))) throw new Error(`まとまりの見出し「${title}」がない`);
+  for (const title of ["見た目と操作", "通知と DM", "安全とプライバシー", "リレーとサーバー"]) if (!(await visible(page, title))) throw new Error(`まとまりの見出し「${title}」がない`);
   await until(async () => (await page.getByRole("button", { name: /^アカウント：e2e-settings-ui-me/ }).filter({ visible: true }).count()) > 0, "いちばん上にいまのアカウントのカードがない");
-  for (const label of ["見た目", "通知の出し方", "ミュート", "リレー"])
-    if ((await page.getByRole("button", { name: `${label}（よく使う設定）`, exact: true }).filter({ visible: true }).count()) === 0) throw new Error(`よく使う設定に「${label}」がない`);
-  // 行の右にいまの値（見た目はテーマ、プライバシーロックはオフ）。一覧には説明を並べない
+  // 一覧はしぼってある（2026-11-25 本人の「設定の項目が多すぎる」）：あまり触らないものは親のまとまりの画面から開く
+  const rows = await page.getByRole("button", { name: /の設定$/ }).filter({ visible: true }).count();
+  if (rows > 14) throw new Error(`設定の一覧の行が多すぎる（${rows}）`);
+  for (const hidden of ["重さの記録の設定", "使わないリレーの設定", "検索のリレーの設定", "キーワード通知の設定"])
+    if ((await page.getByRole("button", { name: hidden, exact: true }).filter({ visible: true }).count()) > 0) throw new Error(`一覧に「${hidden}」がまだ並んでいる`);
+  if ((await page.getByRole("button", { name: /（よく使う設定）$/ }).count()) > 0) throw new Error("一覧と重なる「よく使う設定」の四角が残っている");
+  // 行の右の値は、初めの値から変えたときだけ（見た目は「端末に合わせる」のあいだ出さない）。一覧には説明を並べない
   const lookRow = page.getByRole("button", { name: "見た目の設定", exact: true });
-  if (!/端末に合わせる|ライト|ダーク/.test(await lookRow.innerText())) throw new Error(`見た目の行に、いまのテーマが出ない（${await lookRow.innerText()}）`);
+  if (/端末に合わせる|ライト|ダーク/.test(await lookRow.innerText())) throw new Error(`初めの値なのに、見た目の行にテーマが出ている（${await lookRow.innerText()}）`);
   if (await visible(page, "テーマ（ライト・ダーク）・色と投稿の見た目・文字の大きさ")) throw new Error("一覧に長い説明を並べている");
   // どの行も画面の幅に収まる
-  const over = await page.evaluate(() => [...document.querySelectorAll('[role="button"][aria-label$="の設定"], [role="button"][aria-label$="（よく使う設定）"]')].filter((el) => el.getBoundingClientRect().width > 0).map((el) => el.getBoundingClientRect().right).filter((r) => r > 375.5));
+  const over = await page.evaluate(() => [...document.querySelectorAll('[role="button"][aria-label$="の設定"]')].filter((el) => el.getBoundingClientRect().width > 0).map((el) => el.getBoundingClientRect().right).filter((r) => r > 375.5));
   if (over.length > 0) throw new Error(`設定の一覧に、画面の幅からはみ出すものがある（右端 ${Math.round(Math.max(...over))}）`);
   if (process.env.E2E_SHOTS) await page.screenshot({ path: path.join(process.env.E2E_SHOTS, "settings-home.png") });
 
@@ -10229,10 +10237,16 @@ test("設定：メニューのマス目から開け、一覧はまとまりご�
   if ((await page.getByLabel(/^色と投稿の見た目（いまは /).count()) === 0) throw new Error("見た目の設定に「色と投稿の見た目」の行がない");
   if ((await page.getByRole("radio", { name: /^アクセントの色：/ }).filter({ visible: true }).count()) > 0) throw new Error("見た目の設定に、アクセントの色がまだ並んでいる（色と投稿の見た目の画面へ移した）");
 
-  // よく使う設定の「通知」から、通知の出し方へ
+  // 一覧の「通知」から開き、いちばん下の「ほかの通知」からキーワード通知へ
   await goInApp(page, "/settings");
-  await page.getByRole("button", { name: "通知の出し方（よく使う設定）", exact: true }).filter({ visible: true }).first().click();
-  await until(async () => (await page.getByRole("switch", { name: "おやすみ時間" }).filter({ visible: true }).count()) > 0, "よく使う設定の「通知」で、通知の出し方が開かない");
+  await page.getByRole("button", { name: "通知の設定", exact: true }).filter({ visible: true }).first().click();
+  await until(async () => (await page.getByRole("switch", { name: "おやすみ時間" }).filter({ visible: true }).count()) > 0, "一覧の「通知」で、通知の画面が開かない");
+  await page.getByRole("button", { name: "キーワード通知の設定", exact: true }).filter({ visible: true }).first().click();
+  await until(async () => (await page.getByLabel("通知する言葉").filter({ visible: true }).count()) > 0, "通知の画面の下から、キーワード通知が開かない");
+  // リレーの画面のいちばん下の「くわしい設定」から、使わないリレーへ
+  await goInApp(page, "/settings?section=relays");
+  await page.getByRole("button", { name: "使わないリレーの設定", exact: true }).filter({ visible: true }).first().click();
+  await until(async () => (await page.getByLabel("使わないリレーの URL").filter({ visible: true }).count()) > 0, "リレーの画面の下から、使わないリレーが開かない");
 
   // パソコンの左のメニュー：上の並びに設定があるので、「もっと見る」に重ねて出さない
   const wide = await open(me, { width: 1280, height: 860 });
@@ -11579,13 +11593,19 @@ test("遊び機能：設定の一覧から開け、演出をためすと粒が�
   await profile(me);
   const page = await open(me, { width: 375, height: 667 });
   await goInApp(page, "/settings");
-  const row = page.getByRole("button", { name: "遊び機能の設定", exact: true }).filter({ visible: true }).first();
-  await until(async () => (await row.count()) > 0, "設定の一覧に「遊び機能」がない", 15_000);
+  const row = page.getByRole("button", { name: "音・演出・遊びの設定", exact: true }).filter({ visible: true }).first();
+  await until(async () => (await row.count()) > 0, "設定の一覧に「音・演出・遊び」がない", 15_000);
   await row.click();
   await until(() => playSwitch(page, "演出を出す").isVisible(), "遊び機能の画面が開かない", 15_000);
   // はじめ：演出を出す・前からある演出（Zap の花火・流れ星）はオン
   for (const name of ["演出を出す", "Zap で空に花火", "新しいブロックで流れ星"]) if (!(await isOn(playSwitch(page, name)))) throw new Error(`「${name}」がはじめからオンでない`);
   if ((await page.getByTestId("play-group-fx").count()) === 0) throw new Error("演出のまとまりのカードがない");
+  // ほかのまとまりは、はじめはたたんで「オンの数」だけ。押すとその場で開く（80 ほどのスイッチを全部並べない）
+  if (await visible(page, "酔っ払いガード")) throw new Error("遊び機能のまとまりが、はじめから開いている");
+  await page.getByRole("button", { name: "投稿を作るの遊び機能", exact: true }).click();
+  await until(() => playSwitch(page, "酔っ払いガード").isVisible(), "まとまりを押しても開かない");
+  await page.getByRole("button", { name: "投稿を作るの遊び機能", exact: true }).click();
+  await until(async () => !(await visible(page, "酔っ払いガード")), "もう一度押してもたたまない");
 
   // 演出をためす：粒が出る（上限まで）・記録に残る・音も鳴らす・終わると層ごと消える
   await page.evaluate(() => {
@@ -11640,7 +11660,7 @@ test("遊び機能：設定の一覧から開け、演出をためすと粒が�
   await page.reload();
   await until(() => playSwitch(page, "演出を出す").isVisible(), "開き直すと、遊び機能の画面が出ない", 20_000);
   await goInApp(page, "/settings");
-  await until(async () => /演出オフ/.test(await page.getByRole("button", { name: "遊び機能の設定", exact: true }).filter({ visible: true }).first().innerText().catch(() => "")), "開き直すと、演出オフが残っていない", 15_000);
+  await until(async () => /演出オフ/.test(await page.getByRole("button", { name: "音・演出・遊びの設定", exact: true }).filter({ visible: true }).first().innerText().catch(() => "")), "開き直すと、演出オフが残っていない", 15_000);
   await goInApp(page, "/settings?section=play");
   await until(() => playSwitch(page, "演出を出す").isVisible(), "遊び機能の画面が開かない", 15_000);
   if (await isOn(playSwitch(page, "演出を出す"))) throw new Error("開き直すと「演出を出す」がオンに戻っている");
@@ -11942,7 +11962,7 @@ test("メニュー：まとまりごとの一覧カード（名前とひとこ�
   for (const label of ["設定", "コミュニティ", "グループ", "チャンネル", "バッジ", "使い方", "安全（スパム対策）", "ホームのフィード", "アカウントの切り替え"])
     if ((await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) === 0) throw new Error(`メニューに「${label}」がない`);
   for (const label of ["おみくじ", "御朱印帳", "大喜利"]) if ((await page.getByRole("button", { name: label, exact: true }).count()) > 0) throw new Error(`外した「${label}」がメニューに残っている`);
-  for (const text of ["参加して話す、リレーごとのチャットの部屋", "テーマごとの掲示板（投稿と返信）", "だれでもすぐ書ける、公開のチャット"]) if (!(await visible(page, text))) throw new Error(`メニューの一覧に「${text}」の説明がない`);
+  for (const text of ["公開：リレーごとの部屋に参加して話す", "テーマごとの掲示板（投稿と返信）", "公開：だれでもすぐ書けるおしゃべり"]) if (!(await visible(page, text))) throw new Error(`メニューの一覧に「${text}」の説明がない`);
   // さがす：打った言葉に合うものだけ
   await page.getByLabel("機能をさがす").fill("チャット");
   await until(async () => (await page.getByRole("button", { name: "グループ", exact: true }).filter({ visible: true }).count()) > 0, "さがしても、合う機能が残らない");
@@ -12516,7 +12536,7 @@ test("下書き：秘密鍵（nsec1…）の入った文は、投稿の下書き
   await page.locator("textarea").first().fill(`ふつうの書きかけ ${nsec}`);
   await sleep(900);
   if ((await saved()).includes(nsec)) throw new Error("秘密鍵の入った文を、投稿の下書きとして端末に残した");
-  await page.getByLabel("戻る").filter({ visible: true }).first().click();
+  await page.getByLabel("閉じる", { exact: true }).filter({ visible: true }).first().click(); // 投稿画面はシートなので、左上は「×」（閉じる）
   await sleep(600);
   if ((await saved()).includes(nsec)) throw new Error("閉じたときに、秘密鍵の入った文を下書きに残した");
   if (!(await saved()).includes("ふつうの書きかけ")) throw new Error("前に残した下書きまで消えた");
@@ -12560,7 +12580,7 @@ test("下書きはアカウントごと：ほかのアカウントの下書き�
   await goInApp(page, "/compose");
   await page.locator("textarea").first().fill("自分の下書き");
   await sleep(700);
-  await page.getByLabel("戻る").filter({ visible: true }).first().click();
+  await page.getByLabel("閉じる", { exact: true }).filter({ visible: true }).first().click(); // 投稿画面はシートなので、左上は「×」（閉じる）
   await until(async () => (await query({ kinds: [31234], authors: [me.pk] })).some((e) => e.content), "自分の下書き（kind 31234）がリレーに置かれない", 25_000);
   await sleep(1500);
   const texts = (await query({ kinds: [31234], authors: [me.pk] }))
@@ -12714,7 +12734,7 @@ test("リレーのおすすめの組：設定のリレーで「世界向け」�
   // 英語の言葉でも設定を探せる
   await goInApp(page, "/settings");
   await page.getByLabel("Search settings").first().fill("quiet hours");
-  await page.getByRole("button", { name: "Notification options settings" }).first().waitFor({ timeout: 10_000 });
+  await page.getByRole("button", { name: "Notifications settings" }).first().waitFor({ timeout: 10_000 });
   return page;
 });
 
@@ -13581,7 +13601,7 @@ test("酔っ払いガード（遊び機能・初期オフ）：決めた時間�
   const h = new Date().getHours();
   const page = await open(me, { play: { drunkGuard: true }, playOpts: { drunkGuard: { from: h, to: (h + 2) % 24 } } });
   // 設定 →「遊び機能」：オンのあいだ、時間帯の行が出る
-  await goInApp(page, "/settings?section=play");
+  await goInApp(page, "/settings?section=play&group=post");
   await until(async () => (await page.getByRole("button", { name: `酔っ払いガードのはじまり：${h} 時`, exact: true }).filter({ visible: true }).count()) > 0, "設定に、酔っ払いガードの時間帯が出ない", 15_000);
   await page.goto(`${BASE}/compose`);
   const input = page.getByLabel("投稿の本文");
@@ -14544,7 +14564,7 @@ test("署名（遊び機能・初期オフ）：設定で描いて置くと、�
   await Promise.all([profile(me), profile(friend)]);
   const target = await note(friend, "署名の返信先", 60);
   const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` }, play: { signature: true } });
-  await goInApp(page, "/settings?section=play");
+  await goInApp(page, "/settings?section=play&group=draw");
   const draw = page.getByRole("button", { name: "署名を描く", exact: true }).filter({ visible: true }).first();
   await until(async () => (await draw.count()) > 0, "遊び機能の設定に「署名を描く」がない", 15_000);
   if (!(await visible(page, "ほかのクライアントでは、投稿のたびに画像が 1 枚付いて見えます"))) throw new Error("ほかのクライアントでの見え方を書いていない");
@@ -14581,7 +14601,7 @@ test("署名（遊び機能・初期オフ）：設定で描いて置くと、�
   }, "返信が上がらない", 25_000);
   if (reply.content.includes(imeta.url)) throw new Error("返信に署名が付いた");
   // 外すと付かない
-  await goInApp(page, "/settings?section=play");
+  await goInApp(page, "/settings?section=play&group=draw");
   await page.getByRole("button", { name: "署名を外す", exact: true }).filter({ visible: true }).first().click();
   // 確かめ（Web 版はブラウザの confirm。確認ではいつも「OK」）
   await until(() => page.dialogs.some((m) => m.includes("署名を外しますか")), "署名を外す前に確かめない");
@@ -15070,7 +15090,7 @@ test("下書き供養（初期オン）：下書きの一覧の炎のボタン�
   await page.goto(`${BASE}/compose`);
   await page.locator("textarea").first().fill("供養する下書き");
   await sleep(700);
-  await page.getByLabel("戻る").first().click();
+  await page.getByLabel("閉じる", { exact: true }).filter({ visible: true }).first().click(); // 投稿画面はシートなので、左上は「×」（閉じる）
   await page.goto(`${BASE}/drafts`);
   await until(() => visible(page, "供養する下書き"), "下書きの一覧に出ない");
   await page.evaluate(() => (window.__noroshiFx = []));
@@ -15286,7 +15306,7 @@ test("景色・壁紙（初期オフ）：オンにするとホームの一覧�
   await page.getByText("壁紙の上の投稿").first().click();
   await until(() => page.url().includes("/thread/"), "壁紙を敷いたら、投稿が押せない", 10_000);
   // 設定で選ぶ
-  await goInApp(page, "/settings?section=play");
+  await goInApp(page, "/settings?section=play&group=scene");
   const dots = page.getByRole("radio", { name: "壁紙：ドット" }).filter({ visible: true }).first();
   await until(async () => (await dots.count()) > 0, "設定に壁紙の模様の選び方がない", 15_000);
   await dots.click();

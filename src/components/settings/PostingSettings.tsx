@@ -18,7 +18,7 @@ export function PostingSettings() {
       <Card title={t("送るとき")} footer={t("アプリの名前を付けると、どのアプリを使っているかがほかの人にわかります（初めはオフ）。")}>
         <SwitchRow label={t("投稿を 5 秒待ってから上げる")} hint={t("「取り消す」で下書きに戻せます")} value={undoSend} onChange={setUndoSend} />
         <SwitchRow
-          label={t("投稿にアプリの名前（Noroshi）を付ける")}
+          label={t("アプリの名前を付ける")}
           hint={t("ほかの人のアプリに「via Noroshi」と出ます")}
           value={o.clientTag}
           onChange={(v) => o.set({ clientTag: v })}

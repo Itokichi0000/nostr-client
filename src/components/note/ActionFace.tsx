@@ -32,7 +32,7 @@ type Props = {
 /** ボタンの並びの入れもの（詰めて間を均等に） */
 const ROW_DEFAULT: ViewStyle = { maxWidth: 420, justifyContent: "space-between", gap: 4 };
 /** 飾りなし：同じ幅のボタンを均等に並べる（どの投稿でもアイコンの位置がそろう。左のアイコンは本文の頭にそろえる） */
-const ROW_FLAT: ViewStyle = { maxWidth: 440, justifyContent: "space-between", marginLeft: -8, marginRight: -4 };
+const ROW_FLAT: ViewStyle = { maxWidth: 440, justifyContent: "space-between", marginLeft: -8, marginRight: -9 };
 export function actionRowStyle(look: ActionStyleId): ViewStyle {
   return look === "flat" ? ROW_FLAT : ROW_DEFAULT;
 }
@@ -57,14 +57,14 @@ export function ActionFace({ look, kind, icon, glyph, count, active = false, lit
           flexDirection: "row",
           alignItems: "center",
           justifyContent: kind === "more" ? "center" : "flex-start",
-          gap: 5,
+          gap: 4,
           paddingLeft: kind === "more" ? 0 : 8,
         }}
       >
         <View style={{ width: 30, height: 30, marginLeft: -6, marginRight: -6, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: lit ? mixColor(colors.panel, kind === "more" ? colors.fg : color, 0.12) : undefined }}>
           <Pop kind={kind} on={bump}>{glyph ?? <Icon name={icon} size={18} color={lit && kind !== "more" ? color : tint} weight={strong ? 2.4 : 2} />}</Pop>
         </View>
-        {count ? <Count text={count} color={strong ? color : colors.sub} /> : null}
+        {count ? <Count text={count} color={strong ? color : colors.sub} weight={strong ? "font-bold" : "font-medium"} /> : null}
       </View>
     );
   }
@@ -80,7 +80,7 @@ export function ActionFace({ look, kind, icon, glyph, count, active = false, lit
   return (
     <View
       className="h-[35px] flex-row items-center justify-center gap-[4px] rounded-full"
-      style={{ minWidth: kind === "more" ? 38 : 42, paddingHorizontal: count ? 11 : 9, backgroundColor: face, borderBottomWidth: 3.5, borderBottomColor: ledge }}
+      style={{ minWidth: kind === "more" ? 38 : 42, paddingHorizontal: count ? 10 : 9, backgroundColor: face, borderBottomWidth: 3.5, borderBottomColor: ledge }}
     >
       <Pop kind={kind} on={bump}>{glyph ?? <Icon name={icon} size={17} color={fg} weight={2.4} />}</Pop>
       {count ? <Count text={count} color={fg} /> : null}
@@ -103,10 +103,11 @@ function Pop({ kind, on, children }: { kind: ActionKind; on: boolean; children: 
   return <Bump on={on}>{children}</Bump>;
 }
 
-function Count({ text, color }: { text: string; color: string }) {
+/** 数。飾りなしは細め（済んだものだけ太字。灰色のアイコンより字が強くならないように）。桁の幅をそろえる */
+function Count({ text, color, weight = "font-bold" }: { text: string; color: string; weight?: "font-bold" | "font-medium" }) {
   return (
     <RollingCount value={text}>
-      <Txt className="text-[13px] font-bold" style={{ color }} numberOfLines={1}>
+      <Txt className={`text-[13px] ${weight}`} style={{ color, fontVariant: ["tabular-nums"] }} numberOfLines={1}>
         {text}
       </Txt>
     </RollingCount>

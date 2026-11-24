@@ -1,5 +1,6 @@
 // 投げ銭の瓶を置く画面（遊び機能 zapJar。初期オフ）：題・目標の額・締め切り（なし・1 日・1 週間・30 日）・ひとことを決めて、
 // NIP-75 の Zap ゴール（kind 9041）を上げる。入り口は自分のプロフィールのカード（components/profile/play/zapJar.tsx）
+import { playSettingsParams } from "@/lib/play/features";
 import { router } from "expo-router";
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
@@ -37,7 +38,7 @@ export default function JarNewScreen() {
           <EmptyState
             title={t("投げ銭の瓶はオフになっています")}
             body={t("設定 →「遊び機能」でオンにすると、ここで見られます")}
-            action={{ label: t("遊び機能の設定を開く"), icon: "gear", onPress: () => router.push({ pathname: "/settings", params: { section: "play" } }) }}
+            action={{ label: t("遊び機能の設定を開く"), icon: "gear", onPress: () => router.push({ pathname: "/settings", params: playSettingsParams("zapJar") }) }}
           />
         ) : !canSign ? (
           <EmptyState title={t("署名方式でログインすると使えます")} />

@@ -13,6 +13,8 @@ type Props = {
   status?: string;
   /** 渡すと左上に戻るボタンを出す（重ねて開いた画面） */
   onClose?: () => void;
+  /** 左上のボタンの形。"close" はシートの画面（投稿画面など）の「×」（読み上げは「閉じる」）。初めは "back"（「＜」・「戻る」） */
+  closeIcon?: "back" | "close";
   /** 見出しの右に置く部品 */
   right?: ReactNode;
   /** 渡すと、真ん中の見出しの代わりに、戻るボタンのすぐ右へ左寄せで置く（DM の会話の相手のアイコンと名前など） */
@@ -23,7 +25,7 @@ type Props = {
 };
 
 /** 画面の枠：上に見出し（ステータスバーの分をあける）、下にパネルの地の本体 */
-export function Window({ title, status, onClose, right, lead, bare, children }: Props) {
+export function Window({ title, status, onClose, closeIcon = "back", right, lead, bare, children }: Props) {
   const insets = useSafeAreaInsets();
   if (bare) return <View className="flex-1 bg-panel">{children}</View>;
   return (
@@ -35,13 +37,13 @@ export function Window({ title, status, onClose, right, lead, bare, children }: 
             {onClose ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={t("戻る")}
+                accessibilityLabel={closeIcon === "close" ? t("閉じる") : t("戻る")}
                 hitSlop={10}
                 onPress={onClose}
                 className="h-[36px] w-[36px] items-center justify-center rounded-full"
                 style={({ pressed }) => ({ opacity: pressed ? 0.55 : 1 })}
               >
-                <Icon name="chevron-left" size={24} tone="fg" />
+                {closeIcon === "close" ? <Icon name="close" size={22} tone="fg" /> : <Icon name="chevron-left" size={24} tone="fg" />}
               </Pressable>
             ) : null}
           </View>

@@ -38,8 +38,9 @@ const presence: Dict = {
     "Only works when your private key is saved on this device (a signer app would ask you every 5 minutes)",
   // ── 設定
   "オンライン・今ひま": "Online and free to chat",
-  "オンにすると、アプリを開いているあいだ、あなたをフォローしている人の DM の上にあなたの顔が緑の点つきで並びます。閉じると 10 分ほどで消えます。だれでも読める公開の合図です。出すのは秘密鍵をこの端末に保存したログインのときだけです（署名アプリ・ブラウザ拡張では 5 分ごとに確認が出るため）。「今ひま」は DM の上の列の自分の顔から出せます。":
-    "When on, your face shows up with a green dot at the top of DMs for people who follow you while the app is open. It disappears about 10 minutes after you close it. It's a public status anyone can read. It only works when your private key is saved on this device (a signer app or browser extension would ask you every 5 minutes). Set \"free to chat\" from your own face at the top of DMs.",
+  "だれでも読める公開の合図です。「今ひま」は DM の上の列の自分の顔から出せます。": "It's a public status anyone can read. Set \"free to chat\" from your own face at the top of DMs.",
+  "オンにすると、アプリを開いているあいだ、あなたをフォローしている人の DM の上にあなたの顔が緑の点つきで並びます。閉じると 10 分ほどで消えます。出すのは秘密鍵をこの端末に保存したログインのときだけです（署名アプリ・ブラウザ拡張では 5 分ごとに確認が出るため）。":
+    "When on, your face shows up with a green dot at the top of DMs for people who follow you while the app is open. It disappears about 10 minutes after you close it. It only works when your private key is saved on this device (a signer app or browser extension would ask you every 5 minutes).",
   "アプリを開いているあいだ、緑の点で知らせます": "Shows a green dot while the app is open",
 };
 

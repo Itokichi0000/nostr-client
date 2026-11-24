@@ -3,6 +3,7 @@
 // - お金が動くので、送る前に必ず「だれにいくら」を確かめる（Alert）。払えた分だけを数え、払えなかった人を知らせる
 // - つないだウォレット（NWC）があるときだけ。名前を出さない Zap はしない（Zap の画面で選んだときは、ここへの入り口を出さない）
 // - もとの相手（投稿への Zap なら投稿に、人への Zap ならその人に）はいつも 1 人目。足せるのはフォローしている人から 4 人まで
+import { playSettingsParams } from "@/lib/play/features";
 import { useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -49,7 +50,7 @@ export default function ZapSplitScreen() {
           <EmptyState
             title={t("割り勘 Zap はオフになっています")}
             body={t("設定 →「遊び機能」でオンにすると、ここで見られます")}
-            action={{ label: t("遊び機能の設定を開く"), icon: "gear", onPress: () => router.push({ pathname: "/settings", params: { section: "play" } }) }}
+            action={{ label: t("遊び機能の設定を開く"), icon: "gear", onPress: () => router.push({ pathname: "/settings", params: playSettingsParams("splitZap") }) }}
           />
         )}
       </Window>

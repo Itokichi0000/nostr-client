@@ -30,21 +30,13 @@ export function RoundIconButton({
       accessibilityLabel={label}
       hitSlop={8}
       onPress={onPress}
-      style={({ pressed }) => [
-        {
-          width: size,
-          height: size,
-          borderRadius: size / 2,
-          alignItems: "center",
-          justifyContent: "center",
-          opacity: pressed ? 0.7 : 1,
-          backgroundColor: colors.chip,
-        },
-        style,
-      ]}
+      // 関数の style は押したときの淡さだけ（地の色・大きさ・角は中の View に。10-14 章）
+      style={({ pressed }) => [{ opacity: pressed ? 0.7 : 1 }, style]}
     >
-      <Icon name={icon} size={Math.round(size * 0.53)} tone="fg" weight={2.3} />
-      {children}
+      <View style={{ width: size, height: size, borderRadius: size / 2, alignItems: "center", justifyContent: "center", backgroundColor: colors.chip }}>
+        <Icon name={icon} size={Math.round(size * 0.53)} tone="fg" weight={2.3} />
+        {children}
+      </View>
     </Pressable>
   );
 }

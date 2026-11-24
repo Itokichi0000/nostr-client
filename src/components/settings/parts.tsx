@@ -36,7 +36,7 @@ export function RowLine({ inset = ROW_PAD }: { inset?: number }) {
 /** カードの上の小さな見出し */
 export function CardTitle({ children }: { children: string }) {
   return (
-    <Txt tone="sub" accessibilityRole="header" className="px-[28px] pb-[7px] text-[13px] font-bold" maxFontSizeMultiplier={1.4}>
+    <Txt tone="sub" accessibilityRole="header" className="px-[32px] pb-[7px] text-[13px] font-bold" maxFontSizeMultiplier={1.4}>
       {children}
     </Txt>
   );
@@ -52,7 +52,7 @@ export function Footnote({ children, tone = "sub" }: { children: ReactNode; tone
 }
 
 /** 開いているかで 90 度まわる ＞（ぱっと向きを替えない）。iPhone・Android は Animated（画面の側で動く）、Web は CSS の transition */
-function TurnChevron({ open }: { open: boolean }) {
+export function TurnChevron({ open, tone = "accent", size = 13 }: { open: boolean; tone?: "accent" | "sub"; size?: number }) {
   const reduced = useReducedMotion();
   const [v] = useState(() => new RNAnimated.Value(open ? 1 : 0));
   const [rotate] = useState(() => v.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "90deg"] }));
@@ -62,7 +62,7 @@ function TurnChevron({ open }: { open: boolean }) {
     if (reduced) v.setValue(open ? 1 : 0);
     else RNAnimated.timing(v, { toValue: open ? 1 : 0, duration: DURATION.crossfade, easing: RNEasing.bezier(CURVE.out[0], CURVE.out[1], CURVE.out[2], CURVE.out[3]), useNativeDriver: true }).start();
   }, [open, reduced, v]);
-  const icon = <Icon name="chevron-right" size={13} tone="accent" weight={2.4} />;
+  const icon = <Icon name="chevron-right" size={size} tone={tone} weight={tone === "accent" ? 2.4 : undefined} />;
   if (Platform.OS === "web")
     return (
       <View
@@ -133,7 +133,7 @@ className="mx-[16px] overflow-hidden rounded-[16px] border border-line bg-panel"
         <View style={{ marginTop: -HAIR }}>{children}</View>
       </View>
       {footer || more ? (
-        <View className="gap-[4px] px-[28px] pt-[7px]">
+        <View className="gap-[4px] px-[32px] pt-[7px]">
           {typeof footer === "string" ? <Footnote>{footer}</Footnote> : footer}
           {more ? <More>{more}</More> : null}
         </View>
@@ -212,11 +212,13 @@ type RowProps = {
   accessibilityValue?: { text: string };
   accessibilityRole?: "button" | "link";
   disabled?: boolean;
+  /** 押すとその場で開く行の、開いているか（読み上げに伝える） */
+  expanded?: boolean;
   testID?: string;
 };
 
 /** 設定の 1 行。左に名前、右にいまの値・部品・＞ */
-export function Row({ label, hint, icon, iconColor, lead: custom, leadSize = TILE, value, right, onPress, chevron, tone = "fg", bold, accessibilityLabel, accessibilityHint, accessibilityValue, accessibilityRole = "button", disabled, testID }: RowProps) {
+export function Row({ label, hint, icon, iconColor, lead: custom, leadSize = TILE, value, right, onPress, chevron, tone = "fg", bold, accessibilityLabel, accessibilityHint, accessibilityValue, accessibilityRole = "button", disabled, expanded, testID }: RowProps) {
   const { lead, inset } = useLead(icon, iconColor, tone, custom ? { node: custom, size: leadSize } : undefined);
   const body = (
     <>
@@ -246,7 +248,7 @@ export function Row({ label, hint, icon, iconColor, lead: custom, leadSize = TIL
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}
       accessibilityValue={accessibilityValue}
-      accessibilityState={{ disabled: !!disabled }}
+      accessibilityState={expanded === undefined ? { disabled: !!disabled } : { disabled: !!disabled, expanded }}
       disabled={disabled}
       onPress={onPress}
       className={className}
@@ -601,7 +603,7 @@ export function RelayRow({
         <Txt className="text-[14.5px]" numberOfLines={1}>
           {hostOf(url)}
         </Txt>
-        <Txt tone="sub" className="text-[11px]" style={connected ? { color: "#3fb27f" } : undefined}>
+        <Txt tone="sub" className="text-[12px]">
           {connected ? t("接続中") : t("未接続")}
         </Txt>
       </Pressable>

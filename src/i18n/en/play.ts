@@ -6,11 +6,9 @@ import { plural } from "../plural";
 const play: Dict = {
   // ── 設定の一覧
   "遊び機能": "Fun features",
-  "演出・遊びの機能をひとつずつオン・オフ": "Turn effects and fun features on or off one by one",
   "演出オフ": "Effects off",
 
   // ── まとめて
-  "まとめて": "All at once",
   "演出を出す": "Show effects",
   "オフにすると、花火・粒などの演出を全部止めます": "Turning this off stops all effects such as fireworks and particles",
   "演出の音も、ここに従います": "Effect sounds follow this too",
@@ -109,7 +107,6 @@ const play: Dict = {
   // ── 演出をためす
   "演出をためす": "Try the effects",
   "演出をためす：{name}": "Try effect: {name}",
-  "押したところから出ます。これから足す遊び機能が、この演出を使います。": "Effects start from where you tap. Upcoming fun features will use them.",
   "煙": "Smoke",
   "火": "Fire",
   "紙吹雪": "Confetti",

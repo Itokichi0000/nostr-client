@@ -1,4 +1,5 @@
 // みんなで遊ぶ（まとまり live8）の画面で使う小さな部品：オフのときの案内・人の名前の行・公開の注意
+import { playSettingsParams } from "@/lib/play/features";
 import { useProfileValue } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
 import { Pressable, View } from "react-native";
@@ -16,7 +17,7 @@ export function LiveOff({ title }: { title: string }) {
     <EmptyState
       title={t("{name}はオフになっています", { name: title })}
       body={t("設定 →「遊び機能」でオンにすると、ここで使えます")}
-      action={{ label: t("遊び機能の設定を開く"), icon: "gear", onPress: () => router.push({ pathname: "/settings", params: { section: "play" } }) }}
+      action={{ label: t("遊び機能の設定を開く"), icon: "gear", onPress: () => router.push({ pathname: "/settings", params: playSettingsParams(title) }) }}
     />
   );
 }

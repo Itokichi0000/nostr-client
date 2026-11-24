@@ -1,6 +1,6 @@
 # 素材とライセンスの記録
 
-更新日：2026-11-17
+更新日：2026-11-25
 
 Noroshi が使っている素材（アイコン・書体・効果音・絵）と、そのライセンス。
 ライブラリ（npm のパッケージ）のライセンスは README の「使っているライブラリ」にある。素材を足したら、ここに 1 行足す。
@@ -10,6 +10,7 @@ Noroshi が使っている素材（アイコン・書体・効果音・絵）と
 | 素材 | 使いみち | ライセンス | 入手元 |
 | --- | --- | --- | --- |
 | pixelarticons | 画面のアイコン（SVG のパスを同梱） | MIT | https://github.com/halfmage/pixelarticons |
+| Feather（settings の歯車だけ） | 設定の歯車のアイコン（SVG のパスを `src/components/icons/data.ts` に同梱） | MIT | https://github.com/feathericons/feather |
 | M PLUS Rounded 1c | 見出し・名前・数字 | SIL Open Font License 1.1 | Google Fonts |
 
 ## 効果音

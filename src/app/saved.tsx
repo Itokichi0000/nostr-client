@@ -56,6 +56,8 @@ function FolderTabs({ folders, current, onSelect, allCount }: { folders: Bookmar
       accessibilityLabel={t("{name}（{n} 件）", { name: label, n: count })}
       accessibilityState={{ selected }}
       aria-selected={selected}
+      // 見た目は 32 のまま、押せる高さは上下の空き（8）まで広げる
+      hitSlop={{ top: 6, bottom: 6, left: 3, right: 3 }}
       onPress={() => {
         feedback.tap();
         onPress();
@@ -129,18 +131,23 @@ export default function BookmarksScreen() {
         <View className="flex-1">
           <PrivateNote />
           {foldersOn && folders.length > 0 ? <FolderTabs folders={folders} current={open ? open.d : null} onSelect={setFolder} allCount={all.length} /> : null}
-          {bookmarks.length === 0 && open ? (
-            <EmptyState
-              title={t("このフォルダは空です")}
-              body={t("投稿の「⋯」→「そのほか…」→「フォルダに入れる…」で入れられます")}
-              action={{ label: t("すべてを見る"), icon: "bookmark", onPress: () => setFolder(null) }}
-            />
-          ) : bookmarks.length === 0 ? (
-            <EmptyState
-              title={locked ? t("公開のブックマークはありません") : t("ブックマークはまだありません")}
-              body={locked ? t("非公開のブックマークは、署名できるログインにすると出ます") : t("投稿の「⋯」から「ブックマーク」を選ぶと、ここに残ります")}
-              action={{ label: t("ホームで投稿を見る"), icon: "home", onPress: () => router.navigate("/") }}
-            />
+          {bookmarks.length === 0 ? (
+            // 空の画面は縦の真ん中より少し上に（上に張りつけて下を空けない）
+            <View className="flex-1 justify-center" style={{ paddingBottom: 80 }}>
+              {open ? (
+                <EmptyState
+                  title={t("このフォルダは空です")}
+                  body={t("投稿の「⋯」→「そのほか…」→「フォルダに入れる…」で入れられます")}
+                  action={{ label: t("すべてを見る"), icon: "bookmark", onPress: () => setFolder(null) }}
+                />
+              ) : (
+                <EmptyState
+                  title={locked ? t("公開のブックマークはありません") : t("ブックマークはまだありません")}
+                  body={locked ? t("非公開のブックマークは、署名できるログインにすると出ます") : t("投稿の「⋯」から「ブックマーク」を選ぶと、ここに残ります")}
+                  action={{ label: t("ホームで投稿を見る"), icon: "home", onPress: () => router.navigate("/") }}
+                />
+              )}
+            </View>
           ) : (
             <NoteList feed={feed} emptyText={t("投稿が見つかりません")} />
           )}

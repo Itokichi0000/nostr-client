@@ -209,16 +209,14 @@ export function ListsSettings() {
   const { lists } = useMyPeopleLists();
   return (
     <>
-      <Card title={t("ブックマーク")} footer={t("非公開のものは自分あてに暗号化して入れます。投稿の「⋯」→「そのほか」で、そのつど選ぶこともできます。")}>
-        <SwitchRow value={bookmarkPrivate} onChange={setBookmarkPrivate} label={t("ブックマークを、はじめから非公開にする")} hint={t("何をブックマークしたか、ほかの人に見えません")} />
+      <Card footer={t("非公開のものは自分あてに暗号化して入れます。人のリスト（NIP-51）は、ほかのクライアントとそろいます。")}>
+        <SwitchRow value={bookmarkPrivate} onChange={setBookmarkPrivate} label={t("新しいブックマークを非公開に")} hint={t("投稿の「⋯」→「そのほか」で、そのつど選ぶこともできます")} />
         <Row
           icon="lock"
           label={t("非公開のブックマーク")}
           value={priv.locked ? undefined : t("{n} 件", { n: priv.ids.length })}
           hint={priv.locked ? t("まだ読んでいません（署名方式でログインすると読めます）") : undefined}
         />
-      </Card>
-      <Card title={t("リスト")} footer={t("人のリスト（NIP-51）は、ほかのクライアントとそろいます。作ったリストは、ホームのフィードに足せます。")}>
         <Row icon="users" label={t("人のリスト")} value={t("{n} 個", { n: lists.length })} accessibilityLabel={t("人のリストを開く")} onPress={() => router.push("/lists")} />
       </Card>
     </>

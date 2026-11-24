@@ -9,8 +9,11 @@ import { Icon } from "../icons/Icon";
 import { Txt } from "../Txt";
 import { t } from "@/i18n";
 
+// 絵は 72×100 で描き、出すときは縮める（5 つの札が 375 の幅で 1 段に収まるように）
 const W = 72;
 const H = 100;
+const SHOW_W = 52;
+const SHOW_H = Math.round((SHOW_W * H) / W);
 
 /** 見本の絵。色はいまのテーマから（バナーは accent の淡い色） */
 export function LayoutThumb({ id }: { id: ProfileLayoutId }) {
@@ -20,7 +23,7 @@ export function LayoutThumb({ id }: { id: ProfileLayoutId }) {
   const sub = colors.sub;
   const panel = colors.panel;
   return (
-    <Svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>
+    <Svg width={SHOW_W} height={SHOW_H} viewBox={`0 0 ${W} ${H}`}>
       <Rect x={0} y={0} width={W} height={H} rx={10} fill={colors.page} />
       {id === "card" ? (
         <>
@@ -91,7 +94,7 @@ export function LayoutPicker<T extends string>({
   const current = items.find((i) => i.id === value) ?? items[0];
   return (
     <View className="gap-[8px]">
-      <View className="flex-row flex-wrap gap-[10px]">
+      <View className="flex-row flex-wrap gap-[6px]">
         {items.map((it) => {
           const on = it.id === value;
           return (
@@ -106,17 +109,18 @@ export function LayoutPicker<T extends string>({
                 onChange(it.id as T);
               }}
               className="items-center gap-[4px]"
+              style={{ width: SHOW_W + 4 }}
             >
               <View className={`overflow-hidden rounded-[12px] border-2 ${on ? "border-accent" : "border-line"}`}>
                 {it.id === "owner" ? (
-                  <View className="items-center justify-center bg-soft" style={{ width: W, height: H }}>
+                  <View className="items-center justify-center bg-soft" style={{ width: SHOW_W, height: SHOW_H }}>
                     <Icon name="users" size={26} tone="accent" />
                   </View>
                 ) : (
                   <LayoutThumb id={it.id as ProfileLayoutId} />
                 )}
               </View>
-              <Txt tone={on ? "accent" : "sub"} className="text-[11px] font-bold">
+              <Txt tone={on ? "accent" : "sub"} className="text-center text-[11px] font-bold leading-[14px]" numberOfLines={2}>
                 {t(it.name)}
               </Txt>
             </Pressable>

@@ -43,7 +43,7 @@ import { openQuickZapMenu } from "./quickZapMenu";
 import { isCardKind } from "./RichKindCards";
 import { LikeTarget } from "./likeTarget";
 // 細かい動き：数の入れ替わり（行が別の投稿に使い回されたときは動かさない）・時刻を押すと正確な日時
-import { RollScope } from "./RollingCount";
+import { RollingCount, RollScope } from "./RollingCount";
 import { settledFor } from "./rollingDirection";
 import { TimeStamp } from "./TimeStamp";
 // パソコン：名前・アイコンにマウスを乗せると小さなプロフィールのカード
@@ -89,7 +89,7 @@ function NameLine({ pubkey, createdAt, look, collab }: { pubkey: string; created
       </HoverCardAnchor>
       )}
       {nip05 && ok === true && !collab?.length ? (
-        <View className="shrink flex-row items-center gap-[2px]" style={{ minWidth: 0 }}>
+        <View className="shrink flex-row items-center gap-[2px]" style={{ minWidth: 0, maxWidth: look === "flat" ? 110 : 90 }}>
           <Icon name="check" size={12} tone="accent" weight={2.8} />
           <Txt tone="sub" className="shrink text-[12px]" numberOfLines={1}>
             {nip05.replace(/^_@/, "")}
@@ -106,7 +106,7 @@ function NameLine({ pubkey, createdAt, look, collab }: { pubkey: string; created
         </View>
       ) : (
         <View className="ml-auto shrink-0">
-          <TimeStamp key={createdAt} at={createdAt} chip className="text-[11.5px] font-bold" />
+          <TimeStamp key={createdAt} at={createdAt} chip className="text-[12px] font-medium" />
         </View>
       )}
     </View>
@@ -195,6 +195,8 @@ function ReplyContext({ event }: { event: NDKEvent }) {
   // Amethyst・記事と予定：ハイライト・話題・記事・予定の e タグは、返信先ではない（もとの記事などを指す）
   if (isCardKind(event)) return null;
   const parent = tag[0] === "e" && /^[0-9a-f]{64}$/.test(tag[1] ?? "") ? tag[1] : undefined;
+  // 本文（16px 台）との差を詰める：飾りなしは 13px、もちもちの札は 12px
+  const replyText = flat ? "text-[13px]" : "text-[12px]";
   return (
     <View className="flex-row">
       <Pressable
@@ -207,21 +209,21 @@ function ReplyContext({ event }: { event: NDKEvent }) {
         className={`max-w-full flex-row items-center gap-[4px] ${flat ? "" : "rounded-full bg-chip px-[8px] py-[2px]"}`}
         style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
       >
-        <Icon name="corner-left" size={12} tone="sub" weight={2.2} />
-        {pTag ? <Avatar pubkey={pTag} size={14} /> : null}
-        <Txt tone="sub" className="shrink text-[11.5px]" numberOfLines={1}>
+        <Icon name="corner-left" size={flat ? 13 : 12} tone="sub" weight={2.2} />
+        {pTag ? <Avatar pubkey={pTag} size={flat ? 16 : 14} /> : null}
+        <Txt tone="sub" className={`shrink ${replyText}`} numberOfLines={1}>
           {pTag ? (
             // 英語は「Replying to 名前」の順、日本語は「名前 への返信」
             isEnglish() ? (
               <>
                 {t("への返信")}{" "}
-                <Txt tone="fg" className="text-[11.5px] font-bold">
+                <Txt tone="fg" className={`${replyText} font-bold`}>
                   {displayName(profile, pTag)}
                 </Txt>
               </>
             ) : (
               <>
-                <Txt tone="fg" className="text-[11.5px] font-bold">
+                <Txt tone="fg" className={`${replyText} font-bold`}>
                   {displayName(profile, pTag)}
                 </Txt>{" "}
                 {t("への返信")}
@@ -250,6 +252,7 @@ function Action({
   look,
   overlay,
   kick,
+  fluid = false,
 }: {
   kind: ActionKind;
   icon: IconName;
@@ -267,6 +270,8 @@ function Action({
   a11y: string;
   /** ボタンの形（設定 → 見た目） */
   look: ActionStyleId;
+  /** もちもち：中身の幅で枠を決める（数の長い札があって、等幅の枠からはみ出す投稿だけ） */
+  fluid?: boolean;
   /** ボタンの上に重ねる演出（Zap が払えたときの「+21」など） */
   overlay?: ReactNode;
   /**
@@ -279,12 +284,13 @@ function Action({
   const [hover, setHover] = useState(false);
   // 押すとぎゅっと縮み、離すとばねで弾んで戻る（押せる範囲は縮まない）
   const squish = useSquish(MOTION.pressIcon);
-  // もちもちは 4 つの等幅枠の左に置く（数の有無で位置をずらさない）。「⋯」は縮めない
+  // もちもちは 4 つの等幅枠の左に置く（数の有無で位置をずらさない）。
+  // 数の長い札（スタンプ＋数・⚡ 2.1k）がある投稿だけは、等幅だと 375 の幅でとなりに重なるので、中身の幅をもとに分ける（fluid）。「⋯」は縮めない
   return (
     <View style={[
       look === "flat"
         ? { flexShrink: kind === "more" ? 0 : 1 }
-        : kind === "more" ? { flexShrink: 0, alignItems: "flex-end" } : { flex: 1, alignItems: "flex-start" },
+        : kind === "more" ? { flexShrink: 0, alignItems: "flex-end" } : fluid ? { flexGrow: 1, flexShrink: 1, flexBasis: "auto", alignItems: "flex-start" } : { flex: 1, alignItems: "flex-start" },
       overlay ? { zIndex: 5 } : null,
     ]}>
       <Pressable
@@ -449,7 +455,8 @@ export function Reactions({ event, max = 8 }: { event: NDKEvent; max?: number })
  * ＋ は押すと絵文字・スタンプを選ぶ（いくつでも付けられる。付けたものを選ぶと取り消し）。長押しで「よく使う」の先頭（設定で選んだもの）をすぐ送る・取り消す。
  * リアクション済みなら、自分のリアクション（2 つまで）と ＋ を出す。読み取り専用のときは数だけ
  */
-export function NoteActions({ event, name }: { event: NDKEvent; name: string }) {
+/** hideCounts：数を出さない（スレッドの開いた投稿。すぐ上の数の行 FocusStats と同じ数が 2 回並ぶため。読み上げの名前は変えない） */
+export function NoteActions({ event, name, hideCounts = false }: { event: NDKEvent; name: string; hideCounts?: boolean }) {
   countRender("NoteActions");
   const s = useNoteStats(event.id);
   const canSign = useCanSign();
@@ -470,6 +477,11 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
   // 飾りなし：ハートのボタン（X・Bluesky と同じ）。押すと設定のリアクション（初めは ❤️）を付ける・外す、長押しで絵文字・スタンプを選ぶ。
   // ハートでないものを付けていたら、ハートの代わりにそれを出す
   const otherMine = mine.filter((l) => !isHeart(l));
+  // 飾りなしのハートの数は、ハートだけを数える（ほかのスタンプは札に数が出るので、二重に数えない）。読み上げの数は今までどおり全体
+  const hearts = flat ? Object.entries(s.emojis).reduce((n, [l, c]) => (isHeart(l) && c > 0 ? n + c : n), 0) : 0;
+  // ハートの代わりに自分のスタンプ・ワンタップのものを出しているときは、そのアイコンにハートの数を添えると食い違うので、全体の数
+  const flatHeartIcon = flat && otherMine.length === 0 && isHeartQuick(quick.label);
+  const reactCount = flatHeartIcon ? hearts : s.likes;
   // ワンタップで付けるものをハートでないもの（スタンプなど）にしていたら、まだ付けていないあいだは、それを淡く出す（押すと何が付くかわかるように）
   const flatGlyph = !flat ? undefined : otherMine.length > 0 ? (
     <Pending on={!s.mine[otherMine.at(-1)!]?.id}>
@@ -483,17 +495,22 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
   const reactGlyph = flat
     ? flatGlyph
     : mine.length > 0 ? (
-      <View className="flex-row items-center gap-[2px]">
-        {mine.slice(-2).map((l) => (
+      // 自分のスタンプはいちばん新しい 1 つだけ（2 つ並べる・＋ を添えると、375 の幅で ⚡ の札に重なった）。
+      // 押すと足す・取り消すのは今までどおり（読み上げの名前に書いてある）
+      <View className="flex-row items-center">
+        {mine.slice(-1).map((l) => (
           <Pending key={l} on={!s.mine[l]?.id}>
             <ReactionGlyph label={glyphLabel(l)} url={Object.hasOwn(s.emojiUrls, l) ? s.emojiUrls[l] : undefined} size={15} />
           </Pending>
         ))}
-        <Icon name="plus" size={13} color="#fff" weight={2.6} />
       </View>
     ) : undefined;
 
   // 詰めて、間を均等にあける（狭い iPhone のスレッドの返信でもはみ出さない）
+  // もちもちで、等幅の枠に入りきらない札（3 文字からの数・自分のスタンプ＋数）がある投稿だけ、中身の幅で枠を分ける
+  const shown = hideCounts ? [] : [s.replies, s.reposts, reactCount, s.zapSats].filter((n) => n > 0).map((n) => compactNumber(n));
+  const fluid = !flat && (shown.some((c) => c.length >= 3) || (mine.length > 0 && !hideCounts && reactCount > 0));
+
   return (
     <RollScope.Provider value={event.id}>
     <View
@@ -502,9 +519,10 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
     >
       <Action
         look={look}
+        fluid={fluid}
         kind="reply"
         icon="reply"
-        count={s.replies ? compactNumber(s.replies) : undefined}
+        count={!hideCounts && s.replies ? compactNumber(s.replies) : undefined}
         a11y={t("返信 {n}件。返信する", { n: s.replies })}
         onPress={canSign ? () => router.push({ pathname: "/compose", params: { reply: event.id } }) : explainReadonly}
         // 長押し：ふつうの返信か、落書きで返信か（元の投稿の画像・カードの上に描いて返す）
@@ -512,9 +530,10 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
       />
       <Action
         look={look}
+        fluid={fluid}
         kind="repost"
         icon="repost"
-        count={s.reposts ? compactNumber(s.reposts) : undefined}
+        count={!hideCounts && s.reposts ? compactNumber(s.reposts) : undefined}
         active={s.repostedByMe}
         bump={s.repostedByMe && justReacted(event.id)}
         pending={s.repostedByMe && !s.myRepostId}
@@ -524,11 +543,12 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
       />
       <Action
         look={look}
+        fluid={fluid}
         kind="react"
         icon={flat ? (s.likedByMe ? "heart-filled" : "heart") : "plus"}
         glyph={reactGlyph}
         bump={s.likedByMe && justReacted(event.id)}
-        count={s.likes ? compactNumber(s.likes) : undefined}
+        count={!hideCounts && reactCount ? compactNumber(reactCount) : undefined}
         active={s.likedByMe}
         kick={{ fire: failFire(failed, "react"), kind: "shake" }}
         a11y={
@@ -545,10 +565,12 @@ export function NoteActions({ event, name }: { event: NDKEvent; name: string }) 
       />
       <Action
         look={look}
+        fluid={fluid}
         kind="zap"
         icon={s.zappedByMe ? "zap-filled" : "zap"}
-        count={s.zapSats ? compactNumber(s.zapSats) : undefined}
-        active={s.zappedByMe || s.zapSats > 0}
+        count={!hideCounts && s.zapSats ? compactNumber(s.zapSats) : undefined}
+        // 済んだ色は自分が送ったときだけ（ほかの人の Zap は数で示す。リポスト・リアクションと同じ意味にそろえる）
+        active={s.zappedByMe}
         bump={s.zappedByMe && justReacted(event.id)}
         pending={zapping}
         overlay={zapFx}
@@ -571,13 +593,13 @@ const flameTone = (level: BurnLevel) => (level <= 1 ? "sub" : level === 2 ? "acc
 /** のろし中の印（炎と、右上へ立ちのぼるけむり）。炎の段階（燃える投稿）で大きさと色が変わる */
 function Smoke({ level = 2 }: { level?: Exclude<BurnLevel, 0> }) {
   return (
-    <View pointerEvents="none" className="h-[24px] w-[34px]">
-      <View className="absolute bottom-[2px] left-[2px]">
+    <View pointerEvents="none" className="h-[22px] w-[34px]">
+      <View className="absolute bottom-[1px] left-[2px]">
         <Icon name="flame" size={FLAME_SIZE[level]} tone={flameTone(level)} />
       </View>
-      <View className="absolute left-[15px] top-[9px] h-[7px] w-[7px] rounded-full bg-sub" style={{ opacity: 0.35 }} />
-      <View className="absolute left-[20px] top-[3px] h-[9px] w-[9px] rounded-full bg-sub" style={{ opacity: 0.25 }} />
-      <View className="absolute left-[25px] top-[-4px] h-[11px] w-[11px] rounded-full bg-sub" style={{ opacity: 0.16 }} />
+      <View className="absolute left-[15px] top-[10px] h-[7px] w-[7px] rounded-full bg-sub" style={{ opacity: 0.35 }} />
+      <View className="absolute left-[20px] top-[5px] h-[8px] w-[8px] rounded-full bg-sub" style={{ opacity: 0.25 }} />
+      <View className="absolute left-[25px] top-[0px] h-[9px] w-[9px] rounded-full bg-sub" style={{ opacity: 0.16 }} />
     </View>
   );
 }
@@ -620,7 +642,14 @@ function FocusStats({ event }: { event: NDKEvent }) {
     { n: s.zapSats, label: "sats", unit: "sats", tab: "zap" as const },
   ].filter((x) => x.n > 0);
   if (items.length === 0) return null;
+  // 数は投稿の下のボタンと同じく、変わったときにふわっと入れ替わる（開いた投稿の操作の段は数を出さないので、ここで見せる）
+  const num = (x: (typeof items)[number]) => (
+    <RollingCount value={formatNumber(x.n)}>
+      <Txt className="text-[13px] font-bold">{formatNumber(x.n)}</Txt>
+    </RollingCount>
+  );
   return (
+    <RollScope.Provider value={event.id}>
     <View className="flex-row flex-wrap gap-x-[14px] gap-y-[4px] border-t border-line pt-[10px]">
       {items.map((x) =>
         x.tab ? (
@@ -633,20 +662,23 @@ function FocusStats({ event }: { event: NDKEvent }) {
             style={({ pressed }) => ({ opacity: pressed ? 0.55 : 1 })}
           >
             {/* 押せる数には「>」を付ける（押せない「返信」と見分けられるように）。並びは中の View で */}
-            <View className="flex-row items-center gap-[2px]">
-              <Txt tone="sub" className="text-[13px]">
-                <Txt className="text-[13px] font-bold">{formatNumber(x.n)}</Txt> {x.unit}
-              </Txt>
-              <Icon name="chevron-right" size={12} tone="sub" />
+            <View className="flex-row items-center">
+              {num(x)}
+              <Txt tone="sub" className="ml-[4px] text-[13px]">{x.unit}</Txt>
+              <View className="ml-[2px]">
+                <Icon name="chevron-right" size={12} tone="sub" />
+              </View>
             </View>
           </Pressable>
         ) : (
-          <Txt key={x.label} tone="sub" className="text-[13px]">
-            <Txt className="text-[13px] font-bold">{formatNumber(x.n)}</Txt> {x.unit}
-          </Txt>
+          <View key={x.label} className="flex-row items-center">
+            {num(x)}
+            <Txt tone="sub" className="ml-[4px] text-[13px]">{x.unit}</Txt>
+          </View>
         ),
       )}
     </View>
+    </RollScope.Provider>
   );
 }
 
@@ -681,8 +713,9 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
         <ZapBubbles event={event} />
         <FocusStats event={event} />
         {showStats ? (
-          <View className="border-y border-line py-[4px]">
-            <NoteActions event={event} name={name} />
+          // 下の線は返信との区切り（ThreadSeparator）が引くので、上だけ
+          <View className="border-t border-line py-[4px]">
+            <NoteActions event={event} name={name} hideCounts />
           </View>
         ) : null}
       </View>
@@ -715,7 +748,7 @@ function ListBody({ event, name, showStats, hideReplyContext }: { event: NDKEven
         <NoteMain key={event.id} event={event} collapse size="big" />
         <NoteExtras event={event} />
         {showStats ? (
-          <View className={flat ? "gap-[6px] pt-[6px]" : "gap-[8px] pt-[4px]"}>
+          <View className={flat ? "gap-[6px] pt-[2px]" : "gap-[8px] pt-[4px]"}>
             <Reactions event={event} />
             <NoteActions event={event} name={name} />
           </View>
@@ -843,9 +876,13 @@ export function RepostLayout({
   targetId?: string;
   children: ReactNode;
 }) {
+  const layout = usePostLook().layout;
   return (
     <View className="gap-[6px]">
+      {/* 見出しは名前の列に字下げ（くすぶり中の札と同じ。下の投稿のアイコンと縦に重ねない） */}
+      <View style={{ paddingLeft: avatarSizeOf(layout) + (layout === "flat" ? 10 : 11) }}>
       <RepostHead look="smoke" reposters={reposters} author={author} createdAt={createdAt} targetId={targetId} />
+      </View>
       {children}
     </View>
   );
@@ -942,13 +979,15 @@ export const NoteRow = memo(
       >
         {glows ? <PressGlow glow={glow.glow} radius={radius} /> : null}
         {showHot ? (
-          <View className="mb-[6px] flex-row items-center gap-[6px]" style={{ paddingLeft: avatarSizeOf(layout) + (layout === "flat" ? 10 : 11) }}>
-            <View testID={`burn-level-${heat}`} className={`rounded-full px-[9px] py-[2px] ${heat <= 1 ? "bg-chip" : heat === 4 ? "bg-hot" : "bg-soft"}`}>
+          <View className="mb-[4px] flex-row items-center gap-[6px]" style={{ paddingLeft: avatarSizeOf(layout) + (layout === "flat" ? 10 : 11) }}>
+            <View testID={`burn-level-${heat}`} className={`flex-row items-center gap-[4px] rounded-full px-[9px] py-[2px] ${heat <= 1 ? "bg-chip" : heat === 4 ? "bg-hot" : "bg-soft"}`}>
+              {/* くすぶり中は、灰色のけむりの丸が汚れに見えたので、札の中の小さな炎だけ */}
+              {heat <= 1 ? <Icon name="flame" size={12} tone="sub" /> : null}
               <Txt tone={heat <= 1 ? "sub" : heat === 2 ? "accent" : heat === 4 ? "panel" : "hot"} className="text-[11.5px] font-bold">
                 {t(BURN_LABELS[heat as Exclude<BurnLevel, 0>])}
               </Txt>
             </View>
-            <Smoke level={heat as Exclude<BurnLevel, 0>} />
+            {heat >= 2 ? <Smoke level={heat as Exclude<BurnLevel, 0>} /> : null}
           </View>
         ) : null}
         {repost ? (
