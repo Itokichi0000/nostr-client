@@ -171,11 +171,26 @@ export default function HomeFeedsScreen() {
     },
   });
   const remove = (chip: FeedChip) => {
-    const prev = ids;
+    // 「元に戻す」は外したタブだけを元の場所へ戻す（そのあとに足した・外したものは消さない）。
+    // 戻す先は、そのときの保存してある並び（英語の画面の読みかえを書き込まない）
+    const after = ids[ids.indexOf(chip.id) - 1] ?? "follow";
     feedback.tap();
     animateNextLayout();
     setHomeFeeds(ids.filter((x) => x !== chip.id));
-    toast(t("{name} をホームから外しました", { name: feedLabel(chip) }), "ok", { action: undo(prev) });
+    toast(t("{name} をホームから外しました", { name: feedLabel(chip) }), "ok", {
+      action: {
+        label: t("元に戻す"),
+        onPress: () => {
+          const cur = usePrefs.getState().homeFeeds;
+          if (cur.includes(chip.id)) return;
+          const at = cur.indexOf(after);
+          const next = [...cur];
+          next.splice(at < 0 ? next.length : at + 1, 0, chip.id);
+          animateNextLayout();
+          setHomeFeeds(next);
+        },
+      },
+    });
   };
   const add = (id: string, name: string) => {
     feedback.tap();

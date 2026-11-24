@@ -194,8 +194,8 @@ export default function StoryNewScreen() {
     if (stopIfSecret(...entries.map((e) => e.text))) return;
     const opt: StoryOptions = { bg, size, hours, quote: quote ? { id: quote, author: quoted?.pubkey } : undefined };
     let posted = 0;
-    // 封をして届けるとき、届かなかった人の数（写真が何枚でも宛先は同じなので、いちばん多かった回）
-    let missed = 0;
+    // 封をして届けるとき、どれか 1 枚でも届かなかった人（写真ごとに届かなかった人がちがうことがある）
+    const missed = new Set<string>();
     try {
       for (const [k, entry] of entries.entries()) {
         const step = entries.length > 1 ? t("（{k} / {n}）", { k: k + 1, n: entries.length }) : "";
@@ -220,19 +220,21 @@ export default function StoryNewScreen() {
           const failures = await sendPrivateStory(rumor, recipients);
           if (failures.size === recipients.length) throw new Error([...failures.values()][0] ?? t("届けられませんでした"));
           rememberOwnPrivateStory(me, rumor, recipients.filter((p) => !failures.has(p)));
-          missed = Math.max(missed, failures.size);
+          for (const p of failures.keys()) missed.add(p);
         }
         posted++;
       }
       if (audience === "chosen") rememberChosen(me, chosen);
       feedback.sent();
       // 一部の人に届かなかったときは、成功と失敗の知らせを続けて出さず、1 つにまとめる
-      if (missed > 0) toast(t("{ok} 人に届きました。{ng} 人には届きませんでした", { ok: recipients.length - missed, ng: missed }), "error");
+      if (missed.size > 0) toast(t("{ok} 人に届きました。{ng} 人には届きませんでした", { ok: recipients.length - missed.size, ng: missed.size }), "error");
       else toast(posted > 1 ? t("Kemuri を {n} つ上げました", { n: posted }) : t("Kemuri を上げました。{h} 時間で消えます", { h: hours }));
       goBack();
     } catch (e) {
       feedback.error();
       toast(e instanceof Error ? e.message : String(e), "error");
+      // それまでの写真で届かなかった人がいたら、それも知らせる（やり直しの対象から外れるため）
+      if (missed.size > 0) toast(t("{ok} 人に届きました。{ng} 人には届きませんでした", { ok: recipients.length - missed.size, ng: missed.size }), "error");
       // 上がったものは外して、残りだけをやり直せるように
       if (posted > 0 && items.length > 0) {
         setItems(items.slice(posted));
@@ -372,6 +374,8 @@ export default function StoryNewScreen() {
                 onPress={() => {
                   // 0 人のまま選ばせて、上げる段でエラーにしない（読み込み中の null は 0 人と扱わない）
                   if (closeFriends !== null && closeFriends.length === 0) {
+                    // 選んで戻ってきたときも「親しい友達だけ」のままにする（だまって「みんな」で上げない）
+                    setAudience("close");
                     toast(t("先に親しい友達を選びます"));
                     router.push("/close-friends");
                     return;

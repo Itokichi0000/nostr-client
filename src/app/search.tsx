@@ -214,7 +214,8 @@ export default function SearchScreen() {
     // 足さないと、戻ってもフォローのまま（「まだ誰もフォローしていません」）で、押しても何も起きないように見えた
     if (!p.homeFeeds.includes(id)) p.setHomeFeeds([...p.homeFeeds, id]);
     p.setLastFeed(id);
-    goBack();
+    // 「見つける」などから入ったときも、ひとつ前でなくホームへ戻す
+    router.navigate("/");
   };
 
   const openNip05 = async (address: string) => {

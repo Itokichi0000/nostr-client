@@ -97,7 +97,13 @@ let readyTimer: ReturnType<typeof setTimeout> | null = null;
 function markReady(owner: string, timedOut = false) {
   if (readyTimer) clearTimeout(readyTimer);
   readyTimer = null;
-  if (useAlertsStore.getState().owner !== owner || useAlertsStore.getState().ready) return;
+  const st = useAlertsStore.getState();
+  if (st.owner !== owner) return;
+  if (st.ready) {
+    // 8 秒で打ち切ったあとに、遅れて EOSE が届いた：「読み込めませんでした」を外す
+    if (st.timedOut && !timedOut) useAlertsStore.setState({ timedOut: false });
+    return;
+  }
   liveSince = Math.floor(Date.now() / 1000);
   // まとめて書く前のものを書いてから「読み込み終わり」にする（一瞬「通知はまだありません」が出ないように）
   flushItems();
