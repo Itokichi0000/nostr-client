@@ -117,12 +117,12 @@ export const NoteMain = memo(function NoteMain({ event, focus, ...rest }: Conten
       {plays.length > 0 ? (
         <>
           <NotePlayWrap plays={plays} event={event} focus={focus}>
-            <NoteContent event={shown} {...rest} />
+            <NoteContent event={shown} lead={focus} {...rest} />
           </NotePlayWrap>
           <NotePlayBadges plays={plays} event={event} focus={focus} />
         </>
       ) : (
-        <NoteContent event={shown} {...rest} />
+        <NoteContent event={shown} lead={focus} {...rest} />
       )}
       <Marks event={event} edited={!!edit} focus={focus} />
     </>

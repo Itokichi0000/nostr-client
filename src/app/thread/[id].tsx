@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, RefreshControl, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
 import { Loading } from "@/components/Cursor";
+import { Button } from "@/components/Button";
 import { Enter } from "@/components/Enter";
 import { Vanish } from "@/components/Vanish";
 import { Icon } from "@/components/icons/Icon";
@@ -397,11 +398,18 @@ export default function ThreadScreen() {
                     <View className="items-center p-[16px]">
                       <Loading label={t("返信を読み込み中")} />
                     </View>
-                  ) : rows.length === 1 ? (
-                    <View className="items-center px-[16px] py-[20px]">
+                  ) : rows.length === 1 && focus ? (
+                    <View className="items-center gap-[8px] px-[16px] py-[20px]">
                       <Txt tone="sub" className="text-center text-[13px]">
                         {t("返信はまだありません")}
                       </Txt>
+                      <Button
+                        label={t("返信する")}
+                        icon="reply"
+                        size="sm"
+                        style={{ alignSelf: "center" }}
+                        onPress={canSign ? () => router.push({ pathname: "/compose", params: { reply: focus.id } }) : explainReadonly}
+                      />
                     </View>
                   ) : null}
                 </>
