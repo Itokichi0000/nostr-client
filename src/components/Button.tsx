@@ -30,13 +30,15 @@ type Props = Omit<PressableProps, "children" | "style"> & {
    * 渡さないボタンには、動きの入れものを置かない
    */
   celebrate?: number;
+  /** 横の余白とすき間をつめる（1 行にいくつも並べる、幅のせまい段で文字が切れないように） */
+  compact?: boolean;
 };
 
 const HEIGHT = { sm: 30, md: 36, lg: 46 };
 const FONT = { sm: "text-[12.5px]", md: "text-[14px]", lg: "text-[15.5px]" };
 
 /** 角の丸いボタン。押すと沈み、離すとばねで弾んで戻る（motion.tsx の Squish） */
-export function Button({ label, icon, variant = "outline", size = "md", disabled, style, celebrate, ...rest }: Props) {
+export function Button({ label, icon, variant = "outline", size = "md", disabled, style, celebrate, compact, ...rest }: Props) {
   const { colors, light } = useTheme();
   // アプリの口調（設定）。よく出るボタンの文だけを変える（lib/toneTable.ts）
   const say = useSay();
@@ -55,9 +57,9 @@ export function Button({ label, icon, variant = "outline", size = "md", disabled
       faceStyle={({ pressed }) => ({
         // 高さは下限だけ（文字を大きくする設定で、文字がはみ出さないように）
         minHeight: HEIGHT[size],
-        paddingHorizontal: size === "sm" ? 12 : 16,
+        paddingHorizontal: compact ? 10 : size === "sm" ? 12 : 16,
         flexDirection: "row",
-        gap: 6,
+        gap: compact ? 4 : 6,
         alignItems: "center",
         justifyContent: "center",
         borderRadius: r,
