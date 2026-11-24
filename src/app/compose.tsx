@@ -1429,7 +1429,9 @@ export default function ComposeScreen() {
                       label={t("下書き {n} 件", { n: draftCount })}
                       onPress={() => {
                         setMoreOpen(false);
-                        router.push("/drafts");
+                        // 書きかけのまま一覧を重ねると、同じ下書きを 2 つの画面で開けてしまい、
+                        // あとで閉じたほうが古い中身で上書きする。いまの画面は閉じて（閉じるときに保存される）一覧へ
+                        router.replace("/drafts");
                       }}
                     />
                   ) : null}

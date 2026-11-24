@@ -152,8 +152,9 @@ export function EmptyState({
         </Txt>
       ) : null}
       {action ? (
-        <View className="pt-[6px]">
-          <Button label={action.label} icon={action.icon} variant="accent" onPress={action.onPress} />
+        <View className="pt-[6px]" style={{ alignSelf: "center" }}>
+          {/* 縦に並ぶ中の Button には alignSelf を渡す（iPhone で縦に伸びた。CLAUDE.md 10-103 章） */}
+          <Button label={action.label} icon={action.icon} variant="accent" onPress={action.onPress} style={{ alignSelf: "center" }} />
         </View>
       ) : null}
       {children}

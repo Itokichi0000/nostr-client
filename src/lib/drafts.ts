@@ -31,7 +31,8 @@ export function readDraftOpts(raw: unknown): DraftOpts {
   const r = raw as Record<string, unknown>;
   const out: DraftOpts = {};
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined);
-  if (typeof r.warning === "string") out.warning = r.warning.slice(0, 200);
+  // 入力欄に長さの上限はないので、ふつうに打てる長さでは切らない（壊れた値だけを止める）
+  if (typeof r.warning === "string") out.warning = r.warning.slice(0, 2000);
   const expire = num(r.expireSec);
   if (expire) out.expireSec = expire;
   const sendAt = num(r.sendAt);

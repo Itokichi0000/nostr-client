@@ -517,7 +517,7 @@ const home: Dict = {
   "この宛先の会話を開く": "Open a conversation with this recipient",
   "フォローしている人": "People you follow",
   "npub か name@domain を貼ってください": "Paste an npub or name@domain",
-  "だれとでも・{n} 人まで（グループ DM）": "With anyone · up to {n} people (group DM)",
+  "だれとでも・自分のほか {n} 人まで（グループ DM）": "With anyone · up to {n} others (group DM)",
   "White Noise など対応アプリの人と（Marmot）": "With people on White Noise and other supporting apps (Marmot)",
   "検索（名前・最後のメッセージ）": "Search (name or last message)",
 };

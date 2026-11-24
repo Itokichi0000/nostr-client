@@ -676,7 +676,7 @@ test("公開と同じ CSP でも、エラーの画面にならない（アカウ
   for (const route of ["/account-add", "/dm", "/settings", "/"]) {
     await page.goto(`${BASE}${route}`);
     await sleep(2500);
-    if (await visible(page, /noroshi — error/)) throw new Error(`${route} でエラーの画面になった`);
+    if (await visible(page, /画面を表示できませんでした|Couldn.t show this screen/)) throw new Error(`${route} でエラーの画面になった`);
   }
   if (page.errors.length > 0) throw new Error(`CSP で止まった：${page.errors[0]}`);
   return page;

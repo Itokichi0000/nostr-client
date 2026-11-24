@@ -2,7 +2,7 @@ import { useFollows, useProfileValue, useUserProfilesStore } from "@nostr-dev-ki
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { router, useFocusEffect, useScrollToTop } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, RefreshControl, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 import { useShallow } from "zustand/react/shallow";
 
 import { Avatar } from "@/components/Avatar";
@@ -369,6 +369,8 @@ export default function DmListScreen() {
 
   const conv = useConvPrefs();
   const convCount = useMemo(() => Object.keys(state.byPeer).length, [state.byPeer]);
+  // 一覧から外した会話は、探しているときだけ出る。少ない会話でも、外したものがあれば検索欄を出す
+  const hasHidden = useMemo(() => Object.keys(conv.hidden).some((p) => state.byPeer[p]), [conv.hidden, state.byPeer]);
   const [search, setSearch] = useState("");
   // 知らない人からの DM（リクエスト）は別の箱に（安全の設定）
   const isRequest = useDmRequestCheck();
@@ -527,6 +529,8 @@ export default function DmListScreen() {
               </View>
               <Button size="sm" variant="primary" label={t("開く")} accessibilityLabel={t("この宛先の会話を開く")} disabled={!target.trim()} onPress={() => void openNew()} />
             </View>
+            {/* 候補は高さを決めてスクロールさせる（小さな iPhone・キーボードが出ているときに、下のグループの入口を押し出さない） */}
+            <ScrollView style={{ maxHeight: 216, flexGrow: 0 }} keyboardShouldPersistTaps="handled" nestedScrollEnabled scrollsToTop={false}>
             {candidates.map((c) => (
               <RecipientRow key={c.pubkey} pubkey={c.pubkey} name={c.name} nip05={c.nip05} />
             ))}
@@ -546,6 +550,7 @@ export default function DmListScreen() {
                 </Txt>
               )
             ) : null}
+            </ScrollView>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t("グループを作る")}
@@ -563,7 +568,7 @@ export default function DmListScreen() {
                 {t("グループを作る")}
               </Txt>
               <Txt tone="sub" className="shrink text-[11px]" numberOfLines={1}>
-                {t("だれとでも・{n} 人まで（グループ DM）", { n: MAX_GROUP })}
+                {t("だれとでも・自分のほか {n} 人まで（グループ DM）", { n: MAX_GROUP })}
               </Txt>
             </Pressable>
             <Pressable
@@ -594,7 +599,7 @@ export default function DmListScreen() {
           </View>
         ) : null}
         {/* 検索欄は、会話が 1 画面に収まらない数になってから（少ないうちは会話を上に） */}
-        {!composing && (convCount >= SEARCH_FROM || search.trim()) ? (
+        {!composing && (convCount >= SEARCH_FROM || hasHidden || search.trim()) ? (
           <View className="px-[16px] pb-[10px]">
             <TextField
               value={search}
