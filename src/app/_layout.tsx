@@ -241,13 +241,24 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.panel, paddingTop: 64, paddingHorizontal: 16, paddingBottom: 32 }}>
-      <Text style={{ color: colors.accent, fontSize: 20, fontWeight: "bold" }}>₿ Sats-OS / noroshi — error</Text>
+      <Text accessibilityRole="header" style={{ color: colors.accent, fontSize: 20, fontWeight: "bold" }}>
+        {t("画面を表示できませんでした")}
+      </Text>
       {/* のろしくんが土下座してあやまる（設定でオフなら出さない）。文はアプリの口調に合わせる */}
       <ErrorMascot />
       <Text style={{ color: colors.fg, fontSize: 14, marginTop: 12, lineHeight: 22 }}>
-        {say("アプリの中でエラーが起きました。この画面のスクリーンショットを送ってください。")}
+        {say("アプリの中でエラーが起きました。「もう一度」を押してください。直らないときは、アプリを開き直してください。")}
       </Text>
-      <ScrollView style={{ flex: 1, marginTop: 12, borderWidth: 2, borderColor: colors.line, padding: 8 }}>
+      {/* 次にすること（もう一度）は、長いエラーの文より上に */}
+      <Pressable
+        onPress={retry}
+        accessibilityRole="button"
+        style={{ marginTop: 12, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: colors.accent }}
+      >
+        <Text style={{ color: colors.panel, fontSize: 16, fontWeight: "bold" }}>{t("もう一度")}</Text>
+      </Pressable>
+      {/* 場所とエラーの文は、スクリーンショット 1 枚に入るよう、すぐ下に残す */}
+      <ScrollView style={{ flex: 1, marginTop: 16, borderWidth: 1, borderColor: colors.line, borderRadius: 12, padding: 10 }}>
         {/* どの画面で起きたか（Web 版・Mac アプリ） */}
         {typeof globalThis.location?.pathname === "string" ? (
           <Text selectable style={{ color: colors.sub, fontFamily: mono, fontSize: 11, marginBottom: 6 }}>
@@ -261,13 +272,6 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
           {error.stack}
         </Text>
       </ScrollView>
-      <Pressable
-        onPress={retry}
-        accessibilityRole="button"
-        style={{ marginTop: 12, height: 44, alignItems: "center", justifyContent: "center", backgroundColor: colors.accent }}
-      >
-        <Text style={{ color: colors.panel, fontSize: 16 }}>{t("もう一度")}</Text>
-      </Pressable>
     </View>
   );
 }

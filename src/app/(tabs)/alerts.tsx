@@ -594,7 +594,7 @@ export default function AlertsScreen() {
                           ? t("設定の「キーワード通知」の言葉を含む投稿が上がると、ここに出ます")
                           : filter === "post"
                             ? t("プロフィールの「⋯」→「投稿したら知らせる」にした人が投稿すると、ここに出ます")
-                            : t("いいね・返信・リポスト・Zap が届くと、ここに狼煙が上がります")
+                            : t("いいね・返信・リポスト・Zap が届くと、ここに並びます")
                       }
                       action={filter === "keyword" ? { label: t("設定で言葉を足す"), icon: "gear", onPress: () => router.push({ pathname: "/settings", params: { section: "keyword" } }) } : undefined}
                     />

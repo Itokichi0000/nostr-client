@@ -608,7 +608,7 @@ async function openFresh({ width = 390, height = 844, terms = true, locale = "ja
 
 /** ログイン画面（またはアカウントを追加）の「新しく作る」で作る。返すのは作った人の公開鍵 */
 async function createAccount(page, name, password) {
-  // 上の「はじめての方：アカウントを作る」から入る（押したら、下にある「新しく作る」まで送られて見える）
+  // 上の「はじめての方：アカウントを作る」から入る（押したら、同じ場所に「新しく作る」のカードが開く）
   await page.getByText("はじめての方：アカウントを作る").filter({ visible: true }).first().click();
   const field = page.getByLabel("名前", { exact: true });
   await until(async () => {
@@ -628,7 +628,7 @@ async function createAccount(page, name, password) {
   // 控えたと答えるまでは始められず、押すとそのわけをボタンのそばに出す
   await page.getByRole("button", { name: "このアカウントで始める" }).click();
   await until(() => visible(page, /にチェックを入れてください/), "控える前に押しても、わけを知らせない");
-  await page.getByRole("checkbox", { name: "nsec を安全な場所に控えました" }).click();
+  await page.getByRole("checkbox", { name: /安全な場所に控えました/ }).click();
   await page.getByRole("button", { name: "このアカウントで始める" }).click();
   return nip19.decode(npub.trim()).data;
 }
@@ -4263,7 +4263,7 @@ test("DM の一覧：ピン留めで上に固定・通知を切る・一覧か�
 test("はじめての人：作ったばかりのアカウントのホームに、待たずに人を探す・日本語のタイムラインへの案内が出る", async () => {
   const page = await openFresh();
   await createAccount(page, "はじめての人");
-  await until(() => visible(page, "まだ誰もフォローしていません。人を探してフォローすると、ここに投稿が流れます"), "フォロー 0 人のホームに案内が出ない（読み込み中のまま）", 3000);
+  await until(() => visible(page, "気になる人をフォローすると、ここに投稿が流れます"), "フォロー 0 人のホームに案内が出ない（読み込み中のまま）", 3000);
   await page.getByRole("button", { name: "日本語のタイムラインを見る" }).click();
   await until(async () => !(await visible(page, /まだ誰もフォローしていません/)), "「日本語のタイムラインを見る」で日本語のフィードに切り替わらない");
   return page;

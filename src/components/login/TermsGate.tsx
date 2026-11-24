@@ -27,7 +27,8 @@ function DocLink({ doc, label }: { doc: LegalDoc; label: string }) {
       hitSlop={6}
       className="flex-row items-center gap-[4px]"
     >
-      <Txt tone="accent" className="text-[13px] font-bold underline">
+      {/* 淡いオレンジの地の上では、オレンジの文字は薄くて読みにくい。文字は濃く、矢印だけアクセントの色に */}
+      <Txt tone="fg" className="text-[13px] font-bold underline">
         {label}
       </Txt>
       <Icon name="chevron-right" size={14} tone="accent" />

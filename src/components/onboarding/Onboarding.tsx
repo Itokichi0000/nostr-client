@@ -1,6 +1,6 @@
 // はじめて開いたときの使い方ガイド（src/help/guide.json の steps）。1 枚ずつ横にめくるカードで、「次へ」「スキップ」「はじめる」。
 // 終わったら lib/onboarding.ts に覚え、ログイン画面（利用規約への同意）へ進む。あとから見るときは /help（左上の Noroshi・メニュー）
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import Animated, { FadeIn, FadeOut, useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -36,25 +36,29 @@ export function StepArt({ step, size = 132 }: { step: GuideStep; size?: number }
 function Dots({ count, at, onPick }: { count: number; at: number; onPick: (i: number) => void }) {
   const { colors } = useTheme();
   return (
-    <View className="flex-row items-center justify-center gap-[7px]" accessibilityRole="tablist">
+    <View className="flex-row items-center justify-center" accessibilityRole="tablist">
       {Array.from({ length: count }, (_, i) => (
+        // 押す場所は点より大きく（幅 24・高さ 32。となりと重ならないよう、すき間なしで並べる）。点の色は中の View に
         <Pressable
           key={i}
           accessibilityRole="tab"
           accessibilityLabel={t("{n} 枚目", { n: i + 1 })}
           accessibilityState={{ selected: i === at }}
-          hitSlop={6}
           onPress={() => onPick(i)}
-          style={{ width: i === at ? 22 : 8, height: 8, borderRadius: 4, backgroundColor: i === at ? colors.accent : colors.line }}
-        />
+          className="items-center justify-center"
+          style={{ width: i === at ? 34 : 24, height: 32 }}
+        >
+          <View style={{ width: i === at ? 22 : 8, height: 8, borderRadius: 4, backgroundColor: i === at ? colors.accent : colors.line }} />
+        </Pressable>
       ))}
     </View>
   );
 }
 
 /** はじめて開いたときに、画面いっぱいに出す */
-export function OnboardingGuide() {
+export function OnboardingGuide({ top }: { /** 見出しの段の真ん中に置くもの（言葉の切り替え） */ top?: ReactNode }) {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
   const reduced = useReducedMotion();
   const steps = guideText().steps;
   const [at, setAt] = useState(0);
@@ -70,17 +74,23 @@ export function OnboardingGuide() {
   };
   return (
     <View className="absolute inset-0 bg-page" style={{ paddingTop: insets.top, paddingBottom: insets.bottom + 12, zIndex: 50 }} accessibilityViewIsModal>
-      <View className="flex-row items-center justify-between px-[16px] py-[8px]">
-        <Txt tone="sub" className="text-[13px] font-bold">
-          {at + 1} / {steps.length}
-        </Txt>
-        {!last ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={t("使い方をとばす")} hitSlop={10} onPress={done} className="px-[6px] py-[4px]">
-            <Txt tone="sub" className="text-[14px] font-bold">
-              {t("スキップ")}
-            </Txt>
-          </Pressable>
-        ) : null}
+      {/* 左右は同じ幅で伸ばし、真ん中（言葉の切り替え）がずれないように。最後の 1 枚（スキップなし）でも右の場所は残る */}
+      <View className="flex-row items-center gap-[8px] px-[16px] py-[4px]" style={{ minHeight: 44 }}>
+        <View className="flex-1 flex-row">
+          <Txt tone="sub" className="text-[13px] font-bold">
+            {at + 1} / {steps.length}
+          </Txt>
+        </View>
+        {top}
+        <View className="flex-1 flex-row justify-end">
+          {!last ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={t("使い方をとばす")} hitSlop={10} onPress={done} className="min-h-[36px] justify-center px-[6px] py-[4px]">
+              <Txt tone="sub" className="text-[14px] font-bold">
+                {t("スキップ")}
+              </Txt>
+            </Pressable>
+          ) : null}
+        </View>
       </View>
       {/* 1 枚ずつ。押した向きにふわっと入れ替える */}
       {/* Animated.View には className が効かないので、並びは style で付ける */}
@@ -102,7 +112,7 @@ export function OnboardingGuide() {
         <Dots count={steps.length} at={at} onPick={go} />
         <View className="flex-row gap-[10px]" style={{ maxWidth: 420, width: "100%", alignSelf: "center" }}>
           {at > 0 ? (
-            <Squish accessibilityRole="button" accessibilityLabel={t("前へ")} onPress={() => go(at - 1)} className="h-[52px] w-[52px]" faceStyle={{ flex: 1, borderRadius: 26, alignItems: "center", justifyContent: "center", backgroundColor: "transparent", borderWidth: 1.5, borderColor: "#d8d2e0" }}>
+            <Squish accessibilityRole="button" accessibilityLabel={t("前へ")} onPress={() => go(at - 1)} className="h-[52px] w-[52px]" faceStyle={{ flex: 1, borderRadius: 26, alignItems: "center", justifyContent: "center", backgroundColor: "transparent", borderWidth: 1.5, borderColor: colors.line }}>
               <Icon name="chevron-left" size={22} tone="fg" />
             </Squish>
           ) : null}
