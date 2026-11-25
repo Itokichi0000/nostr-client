@@ -285,10 +285,10 @@ export default function StoryNewScreen() {
                   <View className="h-[56px] w-[56px] items-center justify-center rounded-full" style={{ backgroundColor: "rgba(255,255,255,0.25)" }}>
                     <Icon name="image-plus" size={26} color="#fff" />
                   </View>
-                  <Txt className="text-center text-[13px] font-bold" style={{ color: "#fff" }}>
+                  <Txt maxFontSizeMultiplier={1} className="text-center text-[13px] font-bold" style={{ color: "#fff" }}>
                     {t("写真を選ぶ")}
                   </Txt>
-                  <Txt className="text-center text-[11.5px] leading-[17px]" style={{ color: "rgba(255,255,255,0.85)" }}>
+                  <Txt maxFontSizeMultiplier={1} className="text-center text-[11.5px] leading-[17px]" style={{ color: "rgba(255,255,255,0.85)" }}>
                     {t("文字だけの Kemuri にするときは、下にひとことを書きます")}
                   </Txt>
                 </Pressable>
@@ -306,7 +306,7 @@ export default function StoryNewScreen() {
                 </Pressable>
               ) : null}
               <View className="absolute bottom-[10px] left-[10px] rounded-full px-[10px] py-[4px]" style={{ backgroundColor: "rgba(0,0,0,0.45)" }} pointerEvents="none">
-                <Txt className="text-[11px] font-bold" style={{ color: "#fff" }}>
+                <Txt maxFontSizeMultiplier={1} className="text-[11px] font-bold" style={{ color: "#fff" }}>
                   {t("{h} 時間で消える", { h: hours })}
                 </Txt>
               </View>

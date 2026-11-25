@@ -68,7 +68,7 @@ const play: Dict = {
   "縦の短い動画を、縦にはらって続けて見る画面（フォローの人・みんな。メニューに出ます）": "Swipe through short vertical videos, from people you follow or everyone (shows in the menu)",
   "ショート": "Shorts",
   "縦にはらって見る": "Swipe to watch",
-  "フォローの人の縦の短い動画を、続けて見る": "Watch vertical short videos from people you follow",
+  "縦の短い動画を続けて見る": "Watch short vertical videos",
   "いいね {n}件": (v) => plural(v.n, "like", "likes"),
   "いいね {n}件、いいね済み": (v) => `${plural(v.n, "like", "likes")}, liked`,
   "しばらくしてから、もう一度開いてください": "Try opening it again in a little while",

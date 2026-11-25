@@ -92,11 +92,12 @@ function ItemRow({ item, now }: { item: ScheduledItem; now: number }) {
         <Icon name={icon} size={18} tone={capsule ? "panel" : "accent"} />
       </View>
       <View className="flex-1 gap-[3px]">
-        <View className="flex-row items-center gap-[8px]">
+        {/* 狭い幅・大きい文字では、送る状態を次の行へ送る（省かない） */}
+        <View className="flex-row flex-wrap items-center" style={{ columnGap: 8, rowGap: 2 }}>
           <Txt round className="text-[13px]">
             {kindLabel}
           </Txt>
-          <Txt tone={item.status === "failed" ? "hot" : late ? "hot" : "accent"} className="text-[12px] font-bold">
+          <Txt tone={item.status === "failed" ? "hot" : late ? "hot" : "accent"} className="shrink text-[12px] font-bold">
             {item.status === "sending" ? t("送っています…") : item.status === "failed" ? t("送れませんでした") : late ? t("送るのを待っています") : untilText(item.at, now * 1000)}
           </Txt>
         </View>

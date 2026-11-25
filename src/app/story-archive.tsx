@@ -54,13 +54,13 @@ function Tile({ story, width, onPress }: { story: Story; width: number; onPress:
     >
       <StoryBody story={story} compact />
       <View pointerEvents="none" className="absolute left-[6px] top-[6px] rounded-full px-[7px] py-[2px]" style={{ backgroundColor: "rgba(0,0,0,0.5)" }}>
-        <Txt className="text-[10.5px] font-bold" style={{ color: "#fff" }}>
+        <Txt maxFontSizeMultiplier={1} className="text-[10.5px] font-bold" style={{ color: "#fff" }}>
           {dateLabel(story.createdAt)}
         </Txt>
       </View>
       {live ? (
         <View pointerEvents="none" className="absolute right-[6px] top-[6px] rounded-full bg-accent px-[7px] py-[2px]">
-          <Txt tone="panel" className="text-[10px] font-bold">
+          <Txt maxFontSizeMultiplier={1} tone="panel" className="text-[10px] font-bold">
             {t("いま")}
           </Txt>
         </View>
@@ -69,7 +69,7 @@ function Tile({ story, width, onPress }: { story: Story; width: number; onPress:
         {story.close ? <Icon name={story.audience === "chosen" ? "user-plus" : "heart"} size={11} color="#fff" /> : null}
         <View className="flex-1" />
         <Icon name="eye" size={11} color="#fff" />
-        <Txt className="text-[10.5px] font-bold" style={{ color: "#fff" }}>
+        <Txt maxFontSizeMultiplier={1} className="text-[10.5px] font-bold" style={{ color: "#fff" }}>
           {viewers.length}
         </Txt>
       </View>

@@ -64,9 +64,10 @@ function MyProfile({ pubkey }: { pubkey: string }) {
           </View>
         }
       >
-        <SignerBanner />
+        {/* 読み取り専用の知らせは一覧の上に置き、プロフィールと一緒にすべらせる（外に置くと、文字を大きくしたとき画面の大半を占めたままになった） */}
         <ProfileView
           pubkey={pubkey}
+          heading={<SignerBanner />}
           actions={
             <>
               <Button icon="edit" label={t("プロフィールを編集")} style={{ flex: 1 }} onPress={canSign ? () => router.push("/profile-edit") : explainReadonly} />

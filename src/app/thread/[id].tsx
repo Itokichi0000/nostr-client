@@ -134,7 +134,7 @@ function ReplyBar({ targetId, canSign, label }: { targetId: string; canSign: boo
       className={`border-t border-line py-[10px] ${flat ? "px-[14px]" : "px-[16px]"}`}
       style={canSign ? undefined : { opacity: 0.6 }}
     >
-      <View className="h-[44px] flex-row items-center gap-[8px] rounded-full bg-chip px-[14px]">
+      <View className="min-h-[44px] flex-row items-center gap-[8px] rounded-full bg-chip px-[14px] py-[6px]">
         <Icon name="reply" size={18} tone="accent" />
         <Txt tone="sub" className="text-[14px]">
           {label ?? t("返信する")}
@@ -425,7 +425,8 @@ export default function ThreadScreen() {
           <RefreshSmoke refreshing={replies.refreshing} />
           <ScrollTopButton visible={showTop} onPress={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })} />
         </View>
-        {focusId ? <ReplyBar targetId={focusId} canSign={canSign} /> : null}
+        {/* 投稿が見つからなかったとき（null）は、返信の欄を出さない（読めていない投稿への返信になる）。読み込み中は置いたまま（届いたときに一覧の高さが変わらないように） */}
+        {focusId && focus !== null ? <ReplyBar targetId={focusId} canSign={canSign} /> : null}
       </Window>
     </ScreenFrame>
   );

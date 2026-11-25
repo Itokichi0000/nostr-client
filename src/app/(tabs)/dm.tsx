@@ -481,12 +481,13 @@ export default function DmListScreen() {
         {/* 上の 1 行はいつも置く（読み込みが終わって消えると、一覧がすっと上へずれ、長押しの途中の指が外れてただのタップになった） */}
         <View className="flex-row items-center gap-[6px] px-[16px] pb-[8px] pt-[10px]">
           <Icon name="lock" size={13} tone="sub" />
-          <Txt tone="sub" className="flex-1 text-[12px] leading-[18px]" numberOfLines={1}>
+          {/* 1 行に入る長さにする（SE・大きい文字で後ろが切れていた）。読み取り専用のわけは下の空の画面が出す */}
+          <Txt tone="sub" className="flex-1 text-[12px] leading-[18px]" numberOfLines={1} maxFontSizeMultiplier={1.3}>
             {!canSign
-              ? t("DM は署名方式（リモート署名・アプリ内保存）でログインすると使えます")
+              ? t("読み取り専用のログインです")
               : state.pending > 0
                 ? t("メッセージを読み込み中（{n}件）", { n: state.pending })
-                : t("暗号化されています。本文はこの端末の中でだけ読めます")}
+                : t("暗号化済み。本文はこの端末でだけ読めます")}
           </Txt>
         </View>
         {canSign && state.failed > 0 ? (
