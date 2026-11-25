@@ -3391,6 +3391,8 @@ DM：
 - 設定の行の名前を変えたら、`SETTING_KEYWORDS` に新しい名前を足し、前の名前も残す（前の名前で探す人のため）。プライバシーの注意は `footer` に残す（10-82 章）
 - Web 版の複数行の入力欄（DM・グループチャット）は `numberOfLines={1}` で 1 行から始め、`onContentSizeChange` で打った行の数だけ伸ばす（`maxHeight` まで）。textarea は自分では伸びない
 - `RoundIconButton` は、地・大きさ・角を中の View に置く（Pressable の関数の style に地の色を書かない。10-14 章）
+- **共通の `Button` は、大きさ（height・flex・flexGrow・alignSelf: stretch）を渡されていないとき、中身を伸ばさない**（`flexGrow: 0`）。`Squish` は中身に `flexGrow: 1` を付け、iPhone（Yoga）は高さの決まっていない縦の並びの中でも空いている高さいっぱいまで伸ばしていた（空の画面のボタンが画面の下まで縦長に。10-103 章の不具合の本当のわけ。Web 版では起きない）
+- **iPhone の見た目は、この Mac の iPhone シミュレーターで確かめられる**（2026-11-25）：worktree で `EXPO_NO_DOTENV=1 EXPO_PUBLIC_RELAY_MODE=dev EXPO_PUBLIC_DEV_RELAY_URL=ws://localhost:7777 npx expo prebuild --platform ios --clean --no-install` → `pod install` → `xcodebuild … -configuration Release -sdk iphonesimulator CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= build`（署名なしだと Keychain が使えず起動で落ちる）→ `npm run dev-relay -- --seed` → `xcrun simctl install/launch <UDID>` → `xcrun simctl io <UDID> screenshot`。ログインと開く画面は、コミットしない仕掛け（起動の引数 `-simRoute` などを `Settings.get` で読む）で決める。`xcrun simctl openurl` は「〜で開きますか？」が出て押せない。**シミュレーターは専用のものを作って UDID で指す**（`booted` はほかの作業のシミュレーターに当たる）
 
 【要確認】：
 
