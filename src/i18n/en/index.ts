@@ -28,6 +28,7 @@ import presence from "./presence";
 import collab from "./collab";
 import audioRooms from "./audioRooms";
 import forYou from "./forYou";
+import kemuriData from "./kemuriData";
 
 export const EN_PARTS: Record<string, Dict> = {
   common,
@@ -56,6 +57,7 @@ export const EN_PARTS: Record<string, Dict> = {
   collab,
   audioRooms,
   forYou,
+  kemuriData,
 };
 
 export const EN: Dict = Object.assign({}, ...Object.values(EN_PARTS)) as Dict;

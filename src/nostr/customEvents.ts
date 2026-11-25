@@ -50,6 +50,18 @@ export const CUSTOM_TAGS = {
   storyFrom: "noroshi-from",
   /** ほかの人の Kemuri を載せたとき：元の文（元が消えても見えるように） */
   storyFromText: "noroshi-from-text",
+  /** コメントをみんなに見せるか（"everyone"）、上げた人にだけか（"author"）。nostr/storyStickers.ts */
+  storyComments: "noroshi-comments",
+  /** ステッカー（投票・質問・クイズ・絵文字スライダー・カウントダウン・メンション・リンク・「あなたも」）。nostr/storyStickers.ts */
+  storySticker: "noroshi-sticker",
+  /** 置いた文字（位置・大きさ・色・書体・寄せ・回転・地）。nostr/storyStickers.ts */
+  storyText: "noroshi-text",
+  /** 写真・地の上にペンで描いた線（lib/doodleCodec.ts で縮めたもの） */
+  storyInk: "noroshi-ink",
+  /** 「あなたも」のお題をつないで上げた Kemuri：元の Kemuri の id とお題 */
+  storyAddYours: "noroshi-addyours",
+  /** ステッカーの答え（コメント kind 1111 に付ける）：ステッカーの id と値。nostr/storyComments.ts */
+  storyAnswer: "noroshi-answer",
   /** ハイライト（遊び機能 storyHighlights）：Kemuri を期限のない写真の投稿（kind 20）として上げ直したもの。値は元の Kemuri の id */
   storyHighlight: "noroshi-highlight",
   // ── 落書き：kind 1 から描き順のイベント（kind 2773）を指す（nostr/doodleSpec.ts・docs/doodle.md）
