@@ -1,4 +1,5 @@
 // コミュニティ（NIP-72）の一覧：参加しているもの・フォローの人が作った／参加しているもの・最近のもの
+import { HeaderCreateButton } from "@/components/HeaderCreateButton";
 import { useFollows } from "@nostr-dev-kit/react";
 import { Image } from "expo-image";
 import { router } from "expo-router";
@@ -6,7 +7,6 @@ import { useMemo } from "react";
 import { FlatList, Pressable, View } from "react-native";
 
 import { DirectoryState } from "@/components/DirectoryState";
-import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
 import { explainReadonly } from "@/components/note/noteMenu";
 import { EmptyState } from "@/components/Placeholders";
@@ -75,7 +75,7 @@ export default function CommunitiesScreen() {
       <Window
         title={t("コミュニティ")}
         onClose={goBack}
-        right={<Button size="sm" variant="primary" icon="plus" label={t("作る")} compact maxFontSizeMultiplier={1.1} accessibilityLabel={t("コミュニティを作る")} hitSlop={6} onPress={create} />}
+        right={<HeaderCreateButton a11y={t("コミュニティを作る")} onPress={create} />}
       >
         <FlatList
           data={list}

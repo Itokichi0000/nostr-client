@@ -89,7 +89,7 @@ function MyProfile({ pubkey }: { pubkey: string }) {
           }
         />
       </Window>
-      <ComposeFab hidden={fabHidden || !pastCard} />
+      <ComposeFab hidden={fabHidden} away={!pastCard} />
     </View>
   );
 }

@@ -1,11 +1,11 @@
 // ライブ配信（NIP-53 kind 30311）：フォローの人の配信と、フォローの人が出ている配信。ライブ中を先に
+import { HeaderCreateButton } from "@/components/HeaderCreateButton";
 import { useFollows } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
 import { useMemo } from "react";
 import { FlatList, View } from "react-native";
 
 import { DirectoryState } from "@/components/DirectoryState";
-import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
 import { LiveCard } from "@/components/note/AddressableCards";
 import { explainReadonly } from "@/components/note/noteMenu";
@@ -54,7 +54,7 @@ export default function LiveScreen() {
       <Window
         title={t("ライブ配信")}
         onClose={goBack}
-        right={<Button size="sm" variant="primary" icon="plus" label={t("作る")} compact maxFontSizeMultiplier={1.1} accessibilityLabel={t("配信のお知らせを作る")} hitSlop={6} onPress={create} />}
+        right={<HeaderCreateButton a11y={t("配信のお知らせを作る")} onPress={create} />}
       >
         <FlatList
           data={sorted}
