@@ -17785,6 +17785,54 @@ test("スクロールの手ざわり：ずっと下から先頭へ戻るとき�
   return page;
 });
 
+test("はらう手ざわり：境目の上で指がふるえても「コトッ」は 1 回だけ・越えてから逆へはじき戻すと閉じない・越えて止めて離すと閉じる", async () => {
+  const me = user("e2e-swipefeel-me");
+  const author = user("e2e-swipefeel-photo");
+  await profile(author);
+  const target = await note(author, `写真です ${BASE}/e2e/icon-192.png ${BASE}/e2e/icon-512.png`, 60);
+  const page = await open(me);
+  await page.goto(`${BASE}/thread/${target.id}`);
+  const openViewer = async () => {
+    await page.getByLabel(/^画像 1\/2/).filter({ visible: true }).first().click();
+    await until(() => visible(page, "1/2"), "全画面にならない");
+    await sleep(600);
+  };
+  const vp = page.viewportSize();
+  const [x, y0] = [vp.width / 2, vp.height / 2];
+  /** 指の道のり（y の差、または [y の差, 待つ ms]）を動かして離す。重いときに動きがまとめられないよう、大事なところは待つ */
+  const path = async (ys) => {
+    await page.mouse.move(x, y0);
+    await page.mouse.down();
+    for (const step of ys) {
+      const [dy, wait] = Array.isArray(step) ? step : [step, 16];
+      await page.mouse.move(x, y0 + dy);
+      await sleep(wait);
+    }
+    await page.mouse.up();
+    await sleep(800);
+  };
+  const steps = (from, to, n) => Array.from({ length: n }, (_, i) => from + ((to - from) * (i + 1)) / n);
+  const snaps = () => page.evaluate(() => window.__noroshiFeel.filter((f) => f === "snap").length);
+  await openViewer();
+  await page.evaluate(() => (window.__noroshiFeel = []));
+  // 境目（120）の上で行ったり来たり → ゆっくり戻して離す：閉じない・コトッは 1 回だけ
+  // （Web 版の PanResponder は、引き取った位置（最初の 1 歩 ≒ 13px）から数えるので、指はそのぶん先まで動かす）
+  await path([...steps(0, 140, 10), [142, 200], [128, 150], [140, 150], [127, 150], [141, 150], ...steps(141, 30, 20), [30, 200]]);
+  if (!(await visible(page, "1/2"))) throw new Error("境目より手前まで戻して離したのに閉じた");
+  const n = await snaps();
+  if (n !== 1) throw new Error(`境目の上でふるえたときの「コトッ」が ${n} 回（1 回だけのはず）`);
+  // 境目を大きく越えてから、逆へ速くはじき戻して離す：閉じない（途中で止めて戻せる）
+  await path([...steps(0, 200, 10), [200, 150], ...steps(200, 150, 3)]);
+  if (!(await visible(page, "1/2"))) throw new Error("逆へはじき戻したのに閉じた");
+  // 境目を越えて止めてから離す：閉じる（コトッは越えたときの 1 回だけで、離したときに鳴らし直さない）
+  await page.evaluate(() => (window.__noroshiFeel.length = 0));
+  await path([...steps(0, 170, 12), [170, 300]]);
+  await until(async () => !(await visible(page, "1/2")), "境目を越えて離したのに閉じない", 3000);
+  const m = await snaps();
+  if (m !== 1) throw new Error(`越えて離したときの「コトッ」が ${m} 回（1 回だけのはず）`);
+  return page;
+});
+
 // ↑ ここより上に足す（遊び機能の確認）
 
 async function main() {

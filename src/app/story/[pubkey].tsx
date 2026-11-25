@@ -57,8 +57,14 @@ import { canReshare, deleteStory, markStorySeen, sendStoryView, setStoryMuted, u
 // Amethyst・細かい動き（書く）：秘密鍵（nsec1…）を書いたまま送らない
 import { stopIfSecret } from "@/lib/secretGuard";
 import { createTapGate, DOUBLE_TAP_MS } from "@/lib/tapGesture";
+import { armedAt, commits, exitDuration, rubberBand, springVelocity } from "@/lib/gesturePhysics";
 import { t } from "@/i18n";
 import { ACTION_COLORS } from "@/theme/postLook";
+
+/** 下へこれだけはらうと閉じる */
+const STORY_CLOSE_AT = 110;
+/** 横（次・前の人）・上（返事の欄）へこれだけはらうと決まる */
+const STORY_TURN_AT = 60;
 
 /** 返事の欄を押したときに出す、すぐ送れる絵文字 */
 const QUICK_REACTIONS = ["🔥", "😂", "😮", "😢", "👏", "😍"];
@@ -447,7 +453,20 @@ function StoryPerson({
   const crossed = useRef<"close" | "next" | "prev" | "up" | null>(null);
   const crossAt = (g: { dx: number; dy: number }) => {
     const vertical = Math.abs(g.dy) > Math.abs(g.dx);
-    const now = vertical ? (g.dy > 110 ? "close" : g.dy < -60 ? "up" : null) : g.dx < -60 ? "next" : g.dx > 60 ? "prev" : null;
+    // いま越えている境目は、少し手前まで戻るまで外さない（境目の上で指がふるえても鳴らし直さない）
+    const c = crossed.current;
+    const at = (kind: typeof c, d: number, threshold: number) => d > 0 && armedAt(c === kind, d, threshold);
+    const now = vertical
+      ? at("close", g.dy, STORY_CLOSE_AT)
+        ? "close"
+        : at("up", -g.dy, STORY_TURN_AT)
+          ? "up"
+          : null
+      : at("next", -g.dx, STORY_TURN_AT)
+        ? "next"
+        : at("prev", g.dx, STORY_TURN_AT)
+          ? "prev"
+          : null;
     if (now !== crossed.current) {
       crossed.current = now;
       if (now) feedback.snap();
@@ -465,7 +484,7 @@ function StoryPerson({
       // eslint-disable-next-line react-hooks/refs
       PanResponder.create({
         // 前・次を押す場所（Pressable）が先に受け取っていても、指が動いたら引き取る（capture。でないと Web 版ではらえなかった）
-        onMoveShouldSetPanResponderCapture: (_, g) => !blockPan.current && !grabRef.current && (Math.abs(g.dx) > 14 || Math.abs(g.dy) > 14),
+        onMoveShouldSetPanResponderCapture: (_, g) => !blockPan.current && !grabRef.current && (Math.abs(g.dx) > 12 || Math.abs(g.dy) > 12),
         onPanResponderGrant: () => {
           markPanned(pannedAt);
           setHeld(true);
@@ -474,12 +493,12 @@ function StoryPerson({
           markPanned(pannedAt);
           crossAt(g);
           if (Math.abs(g.dy) > Math.abs(g.dx)) {
-            // 下へは指についてくる。上へは少しだけ（返事の欄を出す合図）
-            dragY.set(g.dy > 0 ? g.dy : g.dy / 4);
+            // 下へは指についてくる。上へはゴムのように少しだけ（返事の欄を出す合図）
+            dragY.set(g.dy > 0 ? g.dy : rubberBand(g.dy, 70, 0.3));
             dragX.set(0);
           } else {
-            // 横へは半分の重さでついてくる
-            dragX.set(g.dx / 2);
+            // 横へは半分の重さで、遠くへ引くほど重くついてくる
+            dragX.set(rubberBand(g.dx, 160, 0.5));
             dragY.set(0);
           }
         },
@@ -494,26 +513,26 @@ function StoryPerson({
             fn();
           };
           const vertical = Math.abs(g.dy) > Math.abs(g.dx);
-          // 指をはじいた速さも見る（短く速くはらっても、閉じる・次の人へ移る）
-          const flick = (d: number, v: number) => Math.abs(d) > 30 && Math.abs(v) > 0.8 && Math.sign(d) === Math.sign(v);
-          if (vertical && (g.dy > 110 || (g.dy > 0 && flick(g.dy, g.vy)))) {
+          // 指をはじいた速さから止まるはずの位置を出して決める（短く速くはらっても決まり、逆へはじき戻したら戻る）
+          if (vertical && g.dy > 0 && commits(g.dy, g.vy, STORY_CLOSE_AT, 30)) {
             if (!felt) feedback.snap();
-            // 小さくなりながら下へ抜けて閉じる
+            // 小さくなりながら、指の速さのまま下へ抜けて閉じる
             dragY.set(
-              withTiming(900, { duration: 180, easing: Easing.in(Easing.quad) }, (done) => {
+              withTiming(900, { duration: exitDuration(900 - g.dy, g.vy, 140, 260), easing: Easing.out(Easing.quad) }, (done) => {
                 if (done) runOnJS(goBack)();
               }),
             );
             return;
           }
-          dragY.set(withSpring(0, SPRING.settle));
-          dragX.set(withSpring(0, SPRING.settle));
+          // 離したときの速さを引き継いで戻る（横は半分の重さで動いていたので、速さも半分）
+          dragY.set(withSpring(0, { ...SPRING.settle, velocity: vertical ? springVelocity(g.vy, g.dy > 0 ? 1 : 0.3) : 0 }));
+          dragX.set(withSpring(0, { ...SPRING.settle, velocity: vertical ? 0 : springVelocity(g.vx, 0.5) }));
           if (vertical) {
-            if (g.dy < -60 || (g.dy < 0 && flick(g.dy, g.vy))) go(() => swipeUpRef.current());
+            if (g.dy < 0 && commits(g.dy, g.vy, STORY_TURN_AT, 30)) go(() => swipeUpRef.current());
             return;
           }
-          if (g.dx < -60 || (g.dx < 0 && flick(g.dx, g.vx))) go(() => personRef.current.onNextPerson());
-          else if (g.dx > 60 || (g.dx > 0 && flick(g.dx, g.vx))) go(() => personRef.current.onPrevPerson());
+          if (g.dx < 0 && commits(g.dx, g.vx, STORY_TURN_AT, 30)) go(() => personRef.current.onNextPerson());
+          else if (g.dx > 0 && commits(g.dx, g.vx, STORY_TURN_AT, 30)) go(() => personRef.current.onPrevPerson());
         },
         onPanResponderTerminate: () => {
           setHeld(false);

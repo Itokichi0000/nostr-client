@@ -10,6 +10,7 @@ import { useWindowInsets } from "@/hooks/useWindowInsets";
 import { useKeyboardInset } from "@/hooks/useKeyboardInset";
 import { useWide } from "@/hooks/useWide";
 import { feedback } from "@/lib/feedback";
+import { armedAt, claims, commits, exitDuration, rubberBand, springVelocity } from "@/lib/gesturePhysics";
 import { ThemeScope, useTheme } from "@/theme/ThemeProvider";
 import { Icon, type IconName } from "../icons/Icon";
 import { useTopHost } from "./hostStack";
@@ -109,9 +110,9 @@ function useSheetDrag(open: boolean) {
     // 手の動きのときだけ armed を読む（描くときには読まない）
     const moves = {
       onPanResponderMove: (_e: unknown, g: { dy: number }) => {
-        // 上へはゴムのように少しだけ
-        y.set(g.dy > 0 ? g.dy : g.dy / 4);
-        const over = g.dy > DISMISS_AT;
+        // 下へは指どおり。上へはゴムのように少しだけ伸びる（ぴたっと止めない）
+        y.set(g.dy > 0 ? g.dy : rubberBand(g.dy, 36, 0.3));
+        const over = g.dy > 0 && armedAt(armed.current, g.dy, DISMISS_AT);
         if (over !== armed.current) {
           armed.current = over;
           if (over) feedback.snap();
@@ -121,14 +122,18 @@ function useSheetDrag(open: boolean) {
         const felt = armed.current;
         armed.current = false;
         if (Math.abs(g.dy) > 6) markDragged();
-        // はじいて閉じたとき（境目の手前）も「コトッ」
-        if (g.dy > DISMISS_AT || (g.dy > 30 && g.vy > 1.1)) {
+        // 止まるはずの位置が境目をこえたら閉じる（短く速くはじいても閉じ、引いたまま上へはじき戻したら戻る）
+        if (g.dy > 0 && commits(g.dy, g.vy, DISMISS_AT)) {
+          // はじいて閉じたとき（境目の手前）も「コトッ」
           if (!felt) feedback.snap();
-          y.set(withTiming(600, { duration: 170 }));
+          // 指の速さのまま下へ抜ける
+          const duration = exitDuration(600 - g.dy, g.vy, 120, 240);
+          y.set(withTiming(600, { duration, easing: Easing.out(Easing.quad) }));
           // もう画面の外へ動かしたので、閉じる動きはしない。元の位置へは、次に開いたときに戻す（いま戻すと 1 コマだけ見える）
-          setTimeout(() => closeSheet(undefined, { instant: true }), 150);
+          setTimeout(() => closeSheet(undefined, { instant: true }), duration - 20);
         } else {
-          y.set(withSpring(0, SPRING.settle));
+          // 離したときの速さを引き継いで戻る
+          y.set(withSpring(0, { ...SPRING.settle, velocity: springVelocity(g.vy) }));
         }
       },
       onPanResponderTerminate: () => {
@@ -147,7 +152,7 @@ function useSheetDrag(open: boolean) {
       // eslint-disable-next-line react-hooks/refs
       PanResponder.create({
         // 項目を押すのは項目に任せる。下へはっきり引いたときだけ、行より先に引き取る
-        onMoveShouldSetPanResponderCapture: (_e, g) => atTop.current && g.dy > 10 && g.dy > Math.abs(g.dx) * 1.5,
+        onMoveShouldSetPanResponderCapture: (_e, g) => atTop.current && g.dy > 0 && claims(g.dy, g.dx, 10, 1.5),
         onPanResponderTerminationRequest: () => false,
         ...moves,
       }),

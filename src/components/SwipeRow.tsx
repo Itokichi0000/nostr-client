@@ -8,6 +8,7 @@ import { Animated, PanResponder, Platform, useWindowDimensions, View } from "rea
 import { useReducedMotion } from "react-native-reanimated";
 
 import { feedback } from "@/lib/feedback";
+import { armedAt, claims, commits, resist, springVelocity } from "@/lib/gesturePhysics";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Icon, type IconName } from "./icons/Icon";
 import { SPRING } from "./motionTokens";
@@ -23,16 +24,14 @@ const native = Platform.OS !== "web";
 
 export type SwipeAction = { icon: IconName; label: string; color: string; onAction: () => void };
 
-/** はらった距離を、行を動かす量にする。境目より先はゴムのように重くする */
+/** はらった距離を、行を動かす量にする。境目より先はゴムのように重くする（MAX_PULL に近づくだけで、ぴたっとは止まらない） */
 export function swipeOffset(dx: number): number {
-  const d = Math.abs(dx);
-  const moved = d <= ACT_AT ? d : Math.min(MAX_PULL, ACT_AT + (d - ACT_AT) * 0.35);
-  return Math.sign(dx) * moved;
+  return resist(dx, ACT_AT, MAX_PULL - ACT_AT);
 }
 
-/** 離したときに操作にするか（境目を越えた、または同じ向きに速くはじいた） */
+/** 離したときに操作にするか（止まるはずの位置が境目をこえた。逆へはじき戻したら操作しない） */
 export function releasesAction(dx: number, vx: number): boolean {
-  return Math.abs(dx) >= ACT_AT || (Math.abs(dx) > 32 && Math.abs(vx) > 0.6 && Math.sign(vx) === Math.sign(dx));
+  return commits(dx, vx, ACT_AT, 32);
 }
 
 export function SwipeRow({
@@ -61,9 +60,10 @@ export function SwipeRow({
     latest.current = { left, right, reduced, width };
   });
 
-  const settle = () => {
+  // 離したときの指の速さを、戻るばねに引き継ぐ（指から離れた瞬間に止まって見えない）
+  const settle = (vx = 0) => {
     if (latest.current.reduced) x.setValue(0);
-    else Animated.spring(x, { toValue: 0, ...SPRING.settle, useNativeDriver: native }).start(() => setSide(0));
+    else Animated.spring(x, { toValue: 0, ...SPRING.settle, velocity: springVelocity(vx), useNativeDriver: native }).start(() => setSide(0));
     if (latest.current.reduced) setSide(0);
   };
 
@@ -77,7 +77,7 @@ export function SwipeRow({
           // 指を置いた位置（x0 は引き取ったあとにしか入らないので、いまの位置から戻して求める）
           const start = g.moveX - g.dx;
           if (start < EDGE || start > w - EDGE) return false;
-          if (Math.abs(g.dx) < 12 || Math.abs(g.dx) < Math.abs(g.dy) * 2) return false;
+          if (!claims(g.dx, g.dy)) return false;
           return g.dx > 0 ? !!l : !!r;
         },
         onPanResponderTerminationRequest: () => false,
@@ -91,7 +91,7 @@ export function SwipeRow({
           const dx = (g.dx > 0 && !l) || (g.dx < 0 && !r) ? 0 : g.dx;
           setSide(dx > 0 ? 1 : dx < 0 ? -1 : 0);
           x.setValue(swipeOffset(dx));
-          const over = Math.abs(dx) >= ACT_AT;
+          const over = armedAt(armed.current, dx, ACT_AT);
           if (over !== armed.current) {
             armed.current = over;
             if (over) feedback.snap();
@@ -103,7 +103,7 @@ export function SwipeRow({
           // 時刻はイベントのもの（Web 版ではクリックの timeStamp と同じ時計）
           swipedAt.current = e.nativeEvent.timestamp;
           const action = g.dx > 0 ? latest.current.left : latest.current.right;
-          settle();
+          settle(g.vx);
           if (action && releasesAction(g.dx, g.vx)) {
             if (!felt) feedback.snap();
             action.onAction();
