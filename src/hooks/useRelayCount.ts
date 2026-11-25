@@ -39,6 +39,32 @@ const norm = (url: string) => {
 };
 
 /**
+ * urls のうち、つながっている数。数が変わったときだけ描き直す（公開リレーでは、ほかの人のリレーの一時的な接続が
+ * 数秒おきに出入りするので、useConnectedRelays の一覧を見ると、そのたびに描き直す。設定の一覧の行など、数だけ要るところ用）
+ */
+export function useConnectedCount(urls: string[]): number {
+  const key = urls.join("\n");
+  const count = useMemo(() => {
+    const want = new Set(key ? key.split("\n").map(norm) : []);
+    return () => ndk.pool.connectedRelays().filter((r) => want.has(norm(r.url))).length;
+  }, [key]);
+  const [n, setN] = useState(count);
+  useEffect(() => {
+    const update = () => setN(count());
+    update();
+    ndk.pool.on("relay:connect", update);
+    ndk.pool.on("relay:disconnect", update);
+    const id = setInterval(update, 5000);
+    return () => {
+      ndk.pool.off("relay:connect", update);
+      ndk.pool.off("relay:disconnect", update);
+      clearInterval(id);
+    };
+  }, [count]);
+  return n;
+}
+
+/**
  * 使うと決めたリレー（アプリのリレー＋NIP-65）のうち、つながっている数と全部の数。ホームの「N/M リレー」に使う。
  * 押したときの一覧（relayStatus.ts）と同じものを数える（前はほかの人のリレーへの一時的な接続まで数え、一覧は 6/8 なのに 8/8 と出ていた）
  */
