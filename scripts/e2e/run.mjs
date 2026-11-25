@@ -6104,7 +6104,9 @@ test("下のメニュー：5 つのタブ（マイページで自分のプロフ
   await until(async () => (await page.getByRole("button", { name: "設定", exact: true }).filter({ visible: true }).count()) > 0, "マイページの右上に設定がない");
   await until(async () => (await page.getByRole("button", { name: "QR コード", exact: true }).filter({ visible: true }).count()) > 0, "マイページの右上に QR コードがない");
   await until(() => visible(page, "マイページに出る自分の投稿"), "マイページに自分の投稿が出ない");
-  await until(fabShown, "マイページに投稿のボタンがない");
+  // 投稿のボタンは、名刺を読み過ぎるまで出さない（はじめから出すと、名刺の右下の共有・足あとのボタンに重なって押せなかった。2026-11-25 iPhone で確かめた）
+  await sleep(600);
+  if (await fabShown()) throw new Error("マイページを開いた直後に、名刺のボタンに重なる投稿のボタンが出ている");
   await page.getByRole("button", { name: "設定", exact: true }).filter({ visible: true }).first().click();
   await until(() => page.url().includes("/settings"), "マイページの設定を押しても、設定が開かない");
   await page.goBack();

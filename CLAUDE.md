@@ -3392,6 +3392,9 @@ DM：
 - Web 版の複数行の入力欄（DM・グループチャット）は `numberOfLines={1}` で 1 行から始め、`onContentSizeChange` で打った行の数だけ伸ばす（`maxHeight` まで）。textarea は自分では伸びない
 - `RoundIconButton` は、地・大きさ・角を中の View に置く（Pressable の関数の style に地の色を書かない。10-14 章）
 - **共通の `Button` は、大きさ（height・flex・flexGrow・alignSelf: stretch）を渡されていないとき、中身を伸ばさない**（`flexGrow: 0`）。`Squish` は中身に `flexGrow: 1` を付け、iPhone（Yoga）は高さの決まっていない縦の並びの中でも空いている高さいっぱいまで伸ばしていた（空の画面のボタンが画面の下まで縦長に。10-103 章の不具合の本当のわけ。Web 版では起きない）
+- マイページの浮かせた投稿のボタンは、名刺を読み過ぎてから出す（`ComposeFab` の `away`。10-67 章の「ホームとマイページ」は変えていないが、はじめから出すと名刺の右下の共有・足あとのボタンに重なって押せなかった）。`hidden` は合図（`HideSignal`）なので、真偽を足すときは `away` を使う
+- 見出しの右の「＋ 作る」は `HeaderCreateButton`（文字を大きくする設定では ＋ だけ。見出しの右の枠は幅が決まっている）
+- 下の余白の色：中身の地が `bg-page` の画面は `<ScreenFrame tone="page">`、中身が自分で下をあける画面は `bottom="content"`（iPhone の下の帯が白く切れていた）
 - **iPhone の見た目は、この Mac の iPhone シミュレーターで確かめられる**（2026-11-25）：worktree で `EXPO_NO_DOTENV=1 EXPO_PUBLIC_RELAY_MODE=dev EXPO_PUBLIC_DEV_RELAY_URL=ws://localhost:7777 npx expo prebuild --platform ios --clean --no-install` → `pod install` → `xcodebuild … -configuration Release -sdk iphonesimulator CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= build`（署名なしだと Keychain が使えず起動で落ちる）→ `npm run dev-relay -- --seed` → `xcrun simctl install/launch <UDID>` → `xcrun simctl io <UDID> screenshot`。ログインと開く画面は、コミットしない仕掛け（起動の引数 `-simRoute` などを `Settings.get` で読む）で決める。`xcrun simctl openurl` は「〜で開きますか？」が出て押せない。**シミュレーターは専用のものを作って UDID で指す**（`booted` はほかの作業のシミュレーターに当たる）
 
 【要確認】：
