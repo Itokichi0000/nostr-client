@@ -54,7 +54,7 @@ export function StoryLayers({ texts, stickers, ink, compact = false, onPressStic
       {area && ink ? <InkOverlay ink={ink} /> : null}
       {area
         ? texts?.map((s) => (
-            <PlacedBox key={s.id} x={s.x} y={s.y} rotate={s.rotate} area={area} touchable={false}>
+            <PlacedBox key={s.id} x={s.x} y={s.y} rotate={s.rotate} area={area} touchable={!compact && !!renderText}>
               {renderText?.(s, unit) ?? <StoryTextFace text={s} unit={unit} compact={compact} />}
             </PlacedBox>
           ))

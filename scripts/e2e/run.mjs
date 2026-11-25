@@ -4882,7 +4882,7 @@ test("けむり（ストーリー）：フォローの人の Kemuri がホーム
   // 自分の Kemuri（みんなに）
   await page.goto(`${BASE}/story-new`);
   await page.getByLabel("Kemuri のひとこと").fill("はじめての Kemuri");
-  await page.getByText("Kemuri を上げる").last().click();
+  await page.getByRole("button", { name: "Kemuri を上げる", exact: true }).click();
   await until(
     async () =>
       (await query({ kinds: [20], authors: [me.pk] })).some(
@@ -4902,7 +4902,7 @@ test("けむり（ストーリー）：フォローの人の Kemuri がホーム
   await page.goto(`${BASE}/story-new`);
   await page.getByLabel("Kemuri のひとこと").fill("友達だけに");
   await page.getByRole("radio", { name: /親しい友達だけ（1 人）/ }).click();
-  await page.getByText("Kemuri を上げる").last().click();
+  await page.getByRole("button", { name: "Kemuri を上げる", exact: true }).click();
   await until(async () => (await rumorsFor(close, (r) => r.kind === 20 && r.content === "友達だけに")).length > 0, "親しい友達だけの Kemuri が封をして届かない", 20_000);
   if ((await query({ kinds: [20], authors: [me.pk] })).some((e) => e.content === "友達だけに")) throw new Error("親しい友達だけの Kemuri が、みんなに見える形で上がっている");
   if ((await rumorsFor(friend, (r) => r.kind === 20)).length > 0) throw new Error("親しい友達でない人にも届いている");
@@ -5108,10 +5108,13 @@ test("けむりを上げる：選んだ人だけに封をして届け、地の�
   }
   await page.getByText("2 人に決める").click();
   await until(async () => (await page.getByRole("radio", { name: /選んだ人だけ（2 人）/ }).count()) > 0, "選んだ人の数が出ない");
+  // 地の色・文字の大きさ・消えるまでは、右の道具から開く
+  await page.getByLabel("地の色と文字の大きさ").click();
   await page.getByLabel("地の色：夜").click();
   await page.getByLabel("文字の大きさ：大").click();
+  await page.getByLabel(/^消えるまで：/).click();
   await page.getByLabel("12 時間で消える").click();
-  await page.getByText("Kemuri を上げる").last().click();
+  await page.getByRole("button", { name: "Kemuri を上げる", exact: true }).click();
   const got = async (u) => (await rumorsFor(u, (r) => r.kind === 20 && r.content === "選んだ二人へ"))[0];
   await until(async () => !!(await got(a)) && !!(await got(b)), "選んだ人にけむりが封をして届かない", 20_000);
   const r = await got(a);
@@ -5130,8 +5133,9 @@ test("けむりを上げる：選んだ人だけに封をして届け、地の�
   await until(() => visible(page, "けむりで紹介される投稿"), "紹介する投稿のカードが見本に出ない", 15_000);
   await page.getByLabel("Kemuri のひとこと").fill("これおすすめ");
   await page.getByRole("radio", { name: /^みんな/ }).click();
+  await page.getByLabel(/^消えるまで：/).click();
   await page.getByLabel("6 時間で消える").click();
-  await page.getByText("Kemuri を上げる").last().click();
+  await page.getByRole("button", { name: "Kemuri を上げる", exact: true }).click();
   await until(async () => (await query({ kinds: [20], authors: [me.pk] })).some((e) => e.content === "これおすすめ"), "紹介の Kemuri が上がらない", 15_000);
   const pub = (await query({ kinds: [20], authors: [me.pk] })).find((e) => e.content === "これおすすめ");
   if (!pub.tags.some((t) => t[0] === "q" && t[1] === shared.id)) throw new Error(`紹介する投稿（q タグ）が付いていない：${JSON.stringify(pub.tags)}`);
@@ -5165,7 +5169,7 @@ test("けむりを上げる：写真を 2 枚選ぶと 1 枚ずつの Kemuri に
   await page.getByLabel("Kemuri のひとこと").fill("2 枚目の空");
   // 写真の Kemuri には地の色・文字の大きさを出さない
   if ((await page.getByLabel("地の色：夜").count()) > 0) throw new Error("写真の Kemuri に地の色の選択が出ている");
-  await page.getByText("Kemuri を 2 つ上げる").click();
+  await page.getByRole("button", { name: "Kemuri を 2 つ上げる", exact: true }).click();
   const mine = async () => (await query({ kinds: [20], authors: [me.pk] })).filter((e) => e.tags.some((t) => t[0] === "t" && t[1] === "noroshi-story"));
   await until(async () => (await mine()).length === 2, "写真の Kemuri が 2 つ上がらない", 20_000);
   const list = await mine();
@@ -17378,6 +17382,118 @@ test("Kemuri 2 の土台：置いた文字・ステッカー・動画の Kemuri 
   await until(() => visible(page, "ふつうの DM です"), "DM の一覧が読み込まれない", 20_000);
   if (await visible(page, "封をしたコメント")) throw new Error("Kemuri への封をしたコメントが DM の一覧に出た");
   if (!story.id) throw new Error("Kemuri が上がっていない");
+  return page;
+});
+
+test("Kemuri を作る：文字を置いて指で動かし、ゴミ箱へ運ぶと消え、ステッカー・ペン・コメントの見せ方も付いて上がる", async () => {
+  const me = user("e2e-kemuri-make");
+  await profile(me);
+  const page = await open(me);
+  await page.goto(`${BASE}/story-new`);
+  // 文字を置く（書体・色・地を選ぶ）
+  await page.getByLabel("文字を置く").click();
+  await page.getByLabel("置く文字").fill("置いた文字のテスト");
+  await page.getByLabel("書体：明朝").click();
+  await page.getByLabel("文字の色 5").click();
+  await page.getByLabel(/^文字の地：/).click();
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "kemuri-make-text.png") });
+  await page.getByLabel("完了", { exact: true }).click();
+  const placed = page.getByLabel("置いた文字：置いた文字のテスト");
+  await until(async () => (await placed.count()) > 0, "置いた文字が見本に出ない");
+  // 指で上へ動かす
+  const box = await placed.boundingBox();
+  await dragBy(page, [box.x + box.width / 2, box.y + box.height / 2], [box.x + box.width / 2, box.y + box.height / 2 - 120]);
+  await sleep(300);
+  const moved = await placed.boundingBox();
+  if (!(moved.y < box.y - 60)) throw new Error(`置いた文字を動かしても、位置が変わらない（${box.y} → ${moved.y}）`);
+  // もう 1 つ置いて、ゴミ箱へ運ぶと消える
+  await page.getByLabel("文字を置く").click();
+  await page.getByLabel("置く文字").fill("消す文字");
+  await page.getByLabel("完了", { exact: true }).click();
+  const gone = page.getByLabel("置いた文字：消す文字");
+  await until(async () => (await gone.count()) > 0, "2 つめの文字が見本に出ない");
+  // 文字を打つ幕を閉じた直後のひと押しは、Web 版の押す仕組みが受け取らないことがある（人の指ではすぐには押さない）
+  await sleep(400);
+  const pv = await page.getByLabel("Kemuri の見本").boundingBox();
+  const g = await gone.boundingBox();
+  const trashY = pv.y + pv.height - Math.max(48, pv.height * 0.08);
+  await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+  await page.mouse.down();
+  for (let i = 1; i <= 16; i++) await page.mouse.move(g.x + g.width / 2 + ((pv.x + pv.width / 2 - g.x - g.width / 2) * i) / 16, g.y + g.height / 2 + ((trashY - g.y - g.height / 2) * i) / 16);
+  await until(async () => (await page.getByLabel("離すと消えます").count()) > 0, "ゴミ箱の上に運んでも、ゴミ箱が光らない");
+  await page.mouse.up();
+  await until(async () => (await gone.count()) === 0, "ゴミ箱へ運んでも、文字が消えない");
+  // 投票のステッカー
+  await page.getByLabel("ステッカーを置く").click();
+  await page.getByLabel("投票のステッカー").click();
+  await page.getByLabel("投票の質問").fill("どっちが好き？");
+  await page.getByLabel("選択肢 1", { exact: true }).fill("いぬ");
+  await page.getByLabel("選択肢 2", { exact: true }).fill("ねこ");
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "kemuri-make-sticker.png") });
+  await page.getByLabel("このステッカーを置く").click();
+  await until(async () => (await page.getByLabel("置いたステッカー：投票：どっちが好き？").count()) > 0, "投票のステッカーが見本に出ない");
+  // ペンで描く
+  await page.getByLabel("ペンで描く").click();
+  const pad = await page.getByLabel("ペンで描くところ").boundingBox();
+  await dragBy(page, [pad.x + pad.width * 0.3, pad.y + pad.height * 0.3], [pad.x + pad.width * 0.6, pad.y + pad.height * 0.45]);
+  await page.getByLabel("ペンを終える").click();
+  // コメントは自分にだけ
+  await page.getByLabel("コメント：みんなに見せる").click();
+  await until(async () => (await page.getByLabel("コメント：自分にだけ").count()) > 0, "コメントの見せ方が切り替わらない");
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "kemuri-make.png") });
+  await page.getByRole("button", { name: "Kemuri を上げる", exact: true }).click();
+  const mine = async () => (await query({ kinds: [20], authors: [me.pk] })).find((e) => e.tags.some((t) => t[0] === "noroshi-text"));
+  await until(async () => !!(await mine()), "置いた文字の Kemuri が上がらない", 15_000);
+  const e = await mine();
+  const texts = e.tags.filter((t) => t[0] === "noroshi-text");
+  if (texts.length !== 1 || texts[0][2] !== "置いた文字のテスト") throw new Error(`置いた文字のタグが合わない（ゴミ箱へ運んだ文字が残っている？）：${JSON.stringify(texts)}`);
+  const [, , , , y, , color, font, , , bg] = texts[0];
+  if (font !== "serif" || bg !== "solid" || !/^#[0-9a-f]{6}$/.test(color)) throw new Error(`書体・地・色が付いていない：${JSON.stringify(texts[0])}`);
+  if (!(Number(y) < 380)) throw new Error(`動かした位置が付いていない（y ${y}）`);
+  const poll = e.tags.find((t) => t[0] === "noroshi-sticker" && t[2] === "poll");
+  if (!poll || poll[6] !== "どっちが好き？" || poll[7] !== "いぬ" || poll[8] !== "ねこ") throw new Error(`投票のステッカーが付いていない：${JSON.stringify(e.tags)}`);
+  if (!e.tags.some((t) => t[0] === "noroshi-ink" && t[1].length > 10)) throw new Error("ペンで描いた線（noroshi-ink）が付いていない");
+  if (!e.tags.some((t) => t[0] === "noroshi-comments" && t[1] === "author")) throw new Error("コメントを自分にだけにしたのに、印が付いていない");
+  return page;
+});
+
+test("Kemuri を作る：「あなたも」から開くとお題が上に出て、同じお題をつないで上がる。動画（60 秒まで）は kind 22 で上がる", async () => {
+  const me = user("e2e-kemuri-addyours");
+  const friend = user("e2e-kemuri-addyours-friend");
+  await profile(me);
+  await profile(friend);
+  await contacts(me, [friend]);
+  const origin = await publish(friend, {
+    kind: 20,
+    content: "",
+    created_at: now() - 60,
+    tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)], ["noroshi-sticker", "Add00001", "addyours", "500", "600", "100", "今日のお昼ごはん"]],
+  });
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
+  await page.goto(`${BASE}/story-new?addyours=${origin.id}&prompt=${encodeURIComponent("今日のお昼ごはん")}`);
+  await until(() => visible(page, "あなたも：今日のお昼ごはん"), "「あなたも」のお題が上に出ない");
+  await until(async () => (await page.getByLabel("置いたステッカー：あなたも：今日のお昼ごはん").count()) > 0, "同じお題の「あなたも」が置かれていない");
+  await page.getByLabel("Kemuri のひとこと").fill("おにぎり");
+  await page.getByRole("button", { name: "Kemuri を上げる", exact: true }).click();
+  const got = async () => (await query({ kinds: [20], authors: [me.pk] })).find((e) => e.content === "おにぎり");
+  await until(async () => !!(await got()), "「あなたも」の Kemuri が上がらない", 15_000);
+  const e = await got();
+  if (!e.tags.some((t) => t[0] === "noroshi-addyours" && t[1] === origin.id && t[2] === "今日のお昼ごはん")) throw new Error(`お題のつながり（noroshi-addyours）が付いていない：${JSON.stringify(e.tags)}`);
+  if (!e.tags.some((t) => t[0] === "noroshi-sticker" && t[2] === "addyours" && t[6] === "今日のお昼ごはん")) throw new Error("「あなたも」のステッカーがつながっていない");
+  if (e.tags.some((t) => t[0] === "q")) throw new Error("「あなたも」に q タグ（引用）が付いている");
+  // 動画の Kemuri
+  await page.goto(`${BASE}/story-new`);
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("写真を選ぶ").click()]);
+  await chooser.setFiles([path.join(ROOT, "scripts/e2e/fixtures/clip.webm")]);
+  await until(async () => (await page.getByLabel("動画 1").count()) > 0, "選んだ動画が並ばない");
+  await page.getByLabel("Kemuri のひとこと").fill("動画の Kemuri");
+  await page.getByRole("button", { name: "Kemuri を上げる", exact: true }).click();
+  const vid = async () => (await query({ kinds: [22], authors: [me.pk] })).find((x) => x.content === "動画の Kemuri");
+  await until(async () => !!(await vid()), "動画の Kemuri（kind 22）が上がらない", 20_000);
+  const v = await vid();
+  const im = v.tags.find((t) => t[0] === "imeta");
+  if (!im || !im.some((x) => x.startsWith("m video/"))) throw new Error(`動画の imeta が付いていない：${JSON.stringify(v.tags)}`);
+  if (!v.tags.some((t) => t[0] === "t" && t[1] === "noroshi-story")) throw new Error("動画に Kemuri の印がない");
   return page;
 });
 
