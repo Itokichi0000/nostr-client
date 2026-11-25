@@ -118,7 +118,7 @@ export default function VanishScreen() {
   };
 
   return (
-    <ScreenFrame>
+    <ScreenFrame tone="page">
       <Window title={t("アカウントを消す")} onClose={busy ? undefined : goBack}>
         <ScrollView className="bg-page" keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingTop: 12, paddingBottom: 28 }}>
           <Group title={t("消すと、こうなります")} icon="trash">

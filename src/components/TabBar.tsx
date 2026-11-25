@@ -192,6 +192,7 @@ type Lift = { from: number; name: string; startX: number | null; dx: number; mov
  */
 export function TabBar({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  const { colors, light } = useTheme();
   // 広い画面では左のメニュー（WideFrame）を使う
   const { wide } = useWide();
   const me = useAccount((s) => s.pubkey);
@@ -272,7 +273,8 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
     <View
       accessibilityRole="tablist"
       className="flex-row items-start bg-panel px-[6px]"
-      style={{ paddingTop: 6, paddingBottom: bottom, height: 60 + bottom, boxShadow: "0 -4px 18px rgba(60,30,90,0.07)" }}
+      // ダークの地の上では淡い影が見えず、一覧（同じ panel）と溶けるので、上に line の細い線を引く
+      style={{ paddingTop: 6, paddingBottom: bottom, height: 60 + bottom, boxShadow: light ? "0 -4px 18px rgba(60,30,90,0.07)" : `0 -1px 0 ${colors.line}` }}
       {...responder.panHandlers}
     >
       {lifted ? (
@@ -370,7 +372,8 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
                     )}
                   </TabGlyph>
                 </View>
-                <Txt tone={focused ? "accent" : "sub"} className={`text-center text-[10px] ${focused ? "font-bold" : ""}`} numberOfLines={1}>
+                {/* 決まった幅の枠の中の名前：文字をいちばん大きくしても「マイページ」が切れない上限（10px → 13px） */}
+                <Txt tone={focused ? "accent" : "sub"} className={`text-center text-[10px] ${focused ? "font-bold" : ""}`} numberOfLines={1} maxFontSizeMultiplier={1.3}>
                   {tab.label}
                 </Txt>
               </TabFace>

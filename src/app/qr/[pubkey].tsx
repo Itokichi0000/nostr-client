@@ -119,7 +119,7 @@ export default function QrScreen() {
   const focused = useIsFocused();
 
   return (
-    <ScreenFrame>
+    <ScreenFrame bottom="content">
       <View className="flex-1" style={{ backgroundColor: palette.colors[1] }}>
         {focused ? <StatusBar style="light" /> : null}
         <Backdrop colors={palette.colors} />

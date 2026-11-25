@@ -209,9 +209,9 @@ export default function HomeFeedsScreen() {
   };
 
   return (
-    <ScreenFrame>
+    <ScreenFrame tone="page">
       <Window title={t("ホームのフィード")} onClose={goBack}>
-        <ScrollView className="bg-page" keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingTop: 12, paddingBottom: 32 }}>
+        <ScrollView className="bg-page" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingTop: 12, paddingBottom: 32 }}>
           <View className="px-[28px] pb-[16px]">
             <Footnote>{t("ホームの上に出すフィードを選びます。使うものだけを足すと、切り替えがすっきりします。変更はすぐ保存されます")}</Footnote>
           </View>
