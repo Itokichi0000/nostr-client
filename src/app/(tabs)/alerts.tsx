@@ -21,6 +21,7 @@ import { NoteContent } from "@/components/note/NoteContent";
 import { ReactionGlyph } from "@/components/note/NoteRow";
 import { useMinuteNow } from "@/lib/clock";
 import { RelativeTime } from "@/components/note/TimeStamp";
+import { glideToTop } from "@/lib/glideTop";
 import { useScrollTopSignal } from "@/lib/scrollTopSignal";
 import { HoverCardAnchor } from "@/components/hover/HoverCard";
 import { feedback } from "@/lib/feedback";
@@ -44,7 +45,7 @@ import { ACTION_COLORS } from "@/theme/postLook";
 import { mixColor } from "@/theme/themes";
 import { useTheme } from "@/theme/ThemeProvider";
 import { ListGuard } from "@/components/ListGuard";
-import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
+import { RefreshSmoke, useRefreshTint } from "@/components/RefreshSmoke";
 import { Enter, RowPress, staggerDelay } from "@/components/motion";
 import { openSheet } from "@/components/overlay/ActionSheet";
 import { formatSendTime, untilText } from "@/components/SendTimePicker";
@@ -440,11 +441,14 @@ export default function AlertsScreen() {
   );
   const { colors } = useTheme();
   const listRef = useRef<FlashListRef<AlertItem>>(null);
+  // タブの押し直しで先頭へ：遠いときは近くまで一気に移ってからすべらせる（lib/glideTop.ts）
+  const tabTopRef = useRef({ scrollToTop: () => glideToTop(listRef.current) });
   // 引っぱって更新したときだけくるくるを出す（開いた直後の読み込みでは出さない）
   const [pulled, setPulled] = useState(false);
-  useScrollToTop(listRef);
+  const refreshTintColor = useRefreshTint(colors.accent, colors.sub, pulled && !ready);
+  useScrollToTop(tabTopRef);
   // パソコンの左のメニューで「通知」をもう一度押したら先頭へ
-  useScrollTopSignal(() => listRef.current?.scrollToOffset({ offset: 0, animated: true }));
+  useScrollTopSignal(() => glideToTop(listRef.current));
   // 開いた時点の既読位置で色分けし、見終わったら既読にする
   const [seenAtOpen, setSeenAtOpen] = useState(lastSeen);
 
@@ -614,7 +618,7 @@ export default function AlertsScreen() {
                     });
                     if (useAlertsStore.getState().ready) done();
                   }}
-                  tintColor={refreshTint(colors.accent)}
+                  tintColor={refreshTintColor}
                 />
               }
               keyExtractor={alertKey}

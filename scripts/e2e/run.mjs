@@ -17702,6 +17702,55 @@ test("描き直しの量：リレーの出入り・新着・反応が続いて�
   return page;
 });
 
+test("スクロールの手ざわり：ずっと下から先頭へ戻るときは、近くまで一気に移ってからすべらせる（「先頭へ戻る」・タブの押し直し）", async () => {
+  const me = user("e2e-glide-me");
+  const friend = user("e2e-glide-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  for (let i = 0; i < 60; i++) await note(friend, `すべり ${i} ` + "長めの本文です。".repeat(2 + (i % 3)), 60 * (61 - i));
+  const page = await open(me);
+  await until(() => visible(page, /^すべり 59/), "投稿が出ない", 15_000);
+  // いちばん大きくスクロールしている入れもの（一覧）の位置と、先頭へ戻るあいだの位置の記録
+  const watch = () =>
+    page.evaluate(() => {
+      const box = [...document.querySelectorAll("div")].reduce((a, d) => (d.scrollTop > (a?.scrollTop ?? 0) ? d : a), null);
+      const w = window;
+      w.__glide = [];
+      if (box) box.addEventListener("scroll", () => w.__glide.push(box.scrollTop), { passive: true });
+      return box ? box.scrollTop : 0;
+    });
+  const goDown = async () => {
+    await page.mouse.move(195, 500);
+    for (let i = 0; i < 12; i++) {
+      await page.mouse.wheel(0, 900);
+      await sleep(150);
+    }
+    await sleep(900);
+  };
+  const H = await page.evaluate(() => window.innerHeight);
+  const check = async (label) => {
+    await until(async () => (await topVisible(page, /^すべり \d+/)) === "すべり 59", `${label}で先頭へ戻らない`, 10_000);
+    // すべり終わるのを待つ
+    await until(async () => (await page.evaluate(() => Math.min(Infinity, ...window.__glide))) <= 1, `${label}：先頭まで戻っていない`, 5_000);
+    const seen = await page.evaluate(() => window.__glide);
+    if (!seen.length) throw new Error(`${label}：一覧が動いていない`);
+    // 最初に届く位置は、先頭から 1 画面ほど（遠くから全部をすべらせていない）
+    if (seen[0] > H * 1.6) throw new Error(`${label}：遠くから全部をすべらせている（最初の位置 ${Math.round(seen[0])}・画面 ${H}）`);
+  };
+  await goDown();
+  const far = await watch();
+  if (far < H * 3) throw new Error(`下まで読めていない（${Math.round(far)}）`);
+  await page.getByLabel("先頭へ戻る", { exact: true }).filter({ visible: true }).first().click();
+  await check("「先頭へ戻る」");
+  // ホームのタブをもう一度押したときも同じ
+  await sleep(800);
+  await goDown();
+  if ((await watch()) < H * 3) throw new Error("2 回目に下まで読めていない");
+  await page.getByRole("tab", { name: "ホーム", exact: true }).filter({ visible: true }).first().click();
+  await check("ホームのタブの押し直し");
+  return page;
+});
+
 // ↑ ここより上に足す（遊び機能の確認）
 
 async function main() {

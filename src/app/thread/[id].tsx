@@ -31,7 +31,8 @@ import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { ListGuard } from "@/components/ListGuard";
-import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
+import { RefreshSmoke, useRefreshTint } from "@/components/RefreshSmoke";
+import { glideToTop } from "@/lib/glideTop";
 import { isCardKind } from "@/components/note/RichKindCards";
 // 細かい動き：返信のかたまりをたたむ・深い返信でも線を通す・先頭へ戻るボタン・たたむときに投稿の頭へ戻る
 import { FoldChip, MAX_LINES, ThreadLines, ThreadPathContext, ThreadSeparator, threadIndent } from "@/components/thread/ThreadLines";
@@ -183,6 +184,7 @@ export default function ThreadScreen() {
     paged: false,
     limit: 500,
   });
+  const refreshTintColor = useRefreshTint(colors.accent, colors.sub, replies.refreshing);
   // 返信は、署名を確かめたものだけを人の名前の下に出す（NDK は確かめる前に渡してくる。偽物は確かめたあとも一覧に残っていた）。
   // 開いた投稿と根は useNote が確かめたもの
   const verifiedReplies = useVerifiedOnly(replies.events);
@@ -333,7 +335,7 @@ export default function ThreadScreen() {
                     feedback.refresh();
                     replies.refresh();
                   }}
-                  tintColor={refreshTint(colors.accent)}
+                  tintColor={refreshTintColor}
                 />
               }
               renderItem={({ item }) => {
@@ -425,7 +427,7 @@ export default function ThreadScreen() {
             </RevealTopContext.Provider>
           </ListGuard>
           <RefreshSmoke refreshing={replies.refreshing} />
-          <ScrollTopButton visible={showTop} onPress={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })} />
+          <ScrollTopButton visible={showTop} onPress={() => glideToTop(listRef.current)} />
         </View>
         {/* 投稿が見つからなかったとき（null）は、返信の欄を出さない（読めていない投稿への返信になる）。読み込み中は置いたまま（届いたときに一覧の高さが変わらないように） */}
         {focusId && focus !== null ? <ReplyBar targetId={focusId} canSign={canSign} /> : null}

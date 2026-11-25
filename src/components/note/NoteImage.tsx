@@ -5,7 +5,7 @@ import { Icon } from "../icons/Icon";
 
 import { Txt } from "../Txt";
 import { useWindowInsets } from "@/hooks/useWindowInsets";
-import { IMAGE_FADE_MS } from "@/lib/imageFade";
+import { imageFade, markImageShown } from "@/lib/imageFade";
 import { t } from "@/i18n";
 
 /** 投稿内の画像。line の 2px 枠、chip の地。タップで全体表示 */
@@ -32,8 +32,9 @@ export function NoteImage({ url }: { url: string }) {
             source={url}
             style={{ width: "100%", height: "100%" }}
             contentFit="cover"
-            transition={IMAGE_FADE_MS}
+            transition={imageFade(url)}
             recyclingKey={url}
+            onLoad={() => markImageShown(url)}
             onError={() => setFailed(true)}
           />
         )}

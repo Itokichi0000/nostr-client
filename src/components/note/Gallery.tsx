@@ -15,7 +15,7 @@ import { ThemeScope } from "@/theme/ThemeProvider";
 import { Icon } from "../icons/Icon";
 import { SPRING } from "../motionTokens";
 import { Txt } from "../Txt";
-import { IMAGE_FADE_MS } from "@/lib/imageFade";
+import { imageFade, markImageShown } from "@/lib/imageFade";
 import { TapToLoad, useTapToLoad } from "@/components/media/TapToLoad";
 import { onMemoryPressure } from "@/lib/memoryTrim";
 // 細かい動き：画像の予備の URL・全画面で上下のボタンを隠す・説明（ALT）・画像をコピー・小さな画像からそのまま広げる
@@ -227,13 +227,15 @@ function Tile({
           placeholder={img.meta?.blurhash ? { blurhash: img.meta.blurhash } : undefined}
           style={{ width: "100%", height: "100%" }}
           contentFit="cover"
-          transition={IMAGE_FADE_MS}
+          // もう見た写真は、溶かさずにそのまま出す（戻ってきた行でちらつかない。lib/imageFade.ts）
+          transition={imageFade(src.uri)}
           recyclingKey={src.uri}
           // iPhone：枠の大きさで読む（元の大きさで展開してから縮めると、大きな写真 1 枚で数十 MB をいったん使う）。
           // 枠と写真の縦横比がほぼ同じ 1 枚のときだけ（違うと cover で引き伸ばしてぼやける）
           enforceEarlyResizing={earlyResize}
           onLoad={(e) => {
             src.onLoad();
+            markImageShown(src.uri);
             const { width, height } = e.source;
             if (width > 0 && height > 0) {
               const r = width / height;

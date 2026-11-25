@@ -86,6 +86,11 @@ Reanimated はジェスチャーに合わせて動かすもの（はらう・引
 - 下から出るメニューは、項目を選んで閉じるときはすぐ閉じる（iPhone は閉じ終わるのを待ってから次の操作をするので、動かすと遅れる。Web はフォーカスを取り返す）。背景・✕・戻るで閉じるときだけ、すっと下がる
 - 押した操作が動いているあいだ、Playwright（e2e）は止まるのを待ってから押す。送るボタンなど、すぐ押し直すものは大きさを変える動き（pop）にせず、fade で入れ替える
 - プロフィールのタブを替えても、名刺の登場の動きを出し直さない（`ProfileIntro`）
+- 一覧を先頭へ戻すのは `lib/glideTop.ts` の `glideToTop`（遠ければ先頭から 1 画面ほどまで一気に移ってからすべらせる。
+  タブの押し直しは `useScrollToTop` に `{ current: { scrollToTop } }` を渡す）。`scrollToOffset({ offset: 0, animated: true })` を直に書かない
+- 一覧の写真の transition は `lib/imageFade.ts` の `imageFade(url)`、読み終わったら `markImageShown(url)`（iPhone の expo-image は
+  メモリにある写真も毎回溶かして出すので、戻ってきた行の写真がちらつく。見た写真は二度目からそのまま出す）
+- 引っぱって更新の tintColor は `useRefreshTint`（iPhone は引いているあいだ淡い目盛り、更新がはじまったらけむり）
 
 ## 確かめ方
 

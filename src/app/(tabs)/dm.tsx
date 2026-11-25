@@ -34,6 +34,7 @@ import { hideConversation, loadDraft, setMarkedUnread, setMutedConv, setPinned, 
 import { openConvMuteMenu } from "@/components/dm/convMuteMenu";
 import { MAX_GROUP, markRead, peerUnread, readMark, retryDms, useDmStore } from "@/nostr/dm/store";
 import { isQuiet, isSystem, mentionsMe } from "@/nostr/dm/extras";
+import { glideToTop } from "@/lib/glideTop";
 import { useScrollTopSignal } from "@/lib/scrollTopSignal";
 import { openSheet } from "@/components/overlay/ActionSheet";
 import { feedback } from "@/lib/feedback";
@@ -45,7 +46,7 @@ import { stampByShortcode } from "@/nostr/stamps";
 import { useTheme } from "@/theme/ThemeProvider";
 import { CountBadge, Notice } from "@/components/RoundIconButton";
 import { ListGuard } from "@/components/ListGuard";
-import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
+import { RefreshSmoke, useRefreshTint } from "@/components/RefreshSmoke";
 import { RowPress } from "@/components/motion";
 import { SwipeRow } from "@/components/SwipeRow";
 import { Handle } from "@/components/Handle";
@@ -322,6 +323,7 @@ export default function DmListScreen() {
   const { colors } = useTheme();
   // 引っぱって更新したあいだだけくるくるを出す
   const [pulled, setPulled] = useState(false);
+  const refreshTintColor = useRefreshTint(colors.accent, colors.sub, pulled);
   // 読み込み中の影をいつまでも出さない（リレーにつながっていないと ready にならない）。アカウントごとに待つ
   const [waitedFor, setWaitedFor] = useState<string | null>(null);
   useEffect(() => {
@@ -333,14 +335,16 @@ export default function DmListScreen() {
   const settled = state.ready || (waitedFor !== null && waitedFor === state.owner);
   const [composing, setComposing] = useState(false);
   const listRef = useRef<FlashListRef<ConvItem>>(null);
+  // タブの押し直しで先頭へ：遠いときは近くまで一気に移ってからすべらせる（lib/glideTop.ts）
+  const tabTopRef = useRef({ scrollToTop: () => glideToTop(listRef.current) });
   // ピン留め・一覧から外すで並びが変わるとき、行がすっと動くように（lib/layoutMotion.ts）
   useEffect(() => registerLayoutList(() => listRef.current), []);
-  useScrollToTop(listRef);
+  useScrollToTop(tabTopRef);
   // 会話から戻ってきたら、書きかけの下書きを読み直す（一覧の「下書き：…」）
   const [draftTick, setDraftTick] = useState(0);
   useFocusEffect(useCallback(() => setDraftTick((t) => t + 1), []));
   // パソコンの左のメニューで「DM」をもう一度押したら先頭へ
-  useScrollTopSignal(() => listRef.current?.scrollToOffset({ offset: 0, animated: true }));
+  useScrollTopSignal(() => glideToTop(listRef.current));
   const [target, setTarget] = useState("");
   const [error, setError] = useState<string | null>(null);
   const follows = useFollows();
@@ -669,7 +673,7 @@ export default function DmListScreen() {
                       retryDms();
                       setTimeout(() => setPulled(false), 1200);
                     }}
-                    tintColor={refreshTint(colors.accent)}
+                    tintColor={refreshTintColor}
                     colors={[colors.accent]}
                     progressBackgroundColor={colors.panel}
                   />
