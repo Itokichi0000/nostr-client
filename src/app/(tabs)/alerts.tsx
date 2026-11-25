@@ -34,6 +34,7 @@ import {
   refreshAlerts,
   useAlertSilencer,
   useAlertsStore,
+  wantAllAlerts,
   useNewAlertCount,
   type AlertItem,
   type AlertType,
@@ -415,6 +416,7 @@ export default function AlertsScreen() {
   const items = useAlertsStore((s) => s.items);
   const lastSeen = useAlertsStore((s) => s.lastSeen);
   const ready = useAlertsStore((s) => s.ready);
+  const catchingUp = useAlertsStore((s) => s.catchingUp === true);
   // はじめの読み込みがリレーの返事なしで時間切れになった（「まだありません」と言い切らない）
   const timedOut = useAlertsStore((s) => s.timedOut);
   const newCount = useNewAlertCount();
@@ -450,6 +452,8 @@ export default function AlertsScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      // 読んだ通知も確かめて出す（開くまでは後回しにしている。alerts.ts の wantAllAlerts）
+      wantAllAlerts();
       setSeenAtOpen(useAlertsStore.getState().lastSeen);
       return () => markAlertsSeen();
     }, []),
@@ -644,7 +648,7 @@ export default function AlertsScreen() {
                 ) : null
               }
               ListEmptyComponent={
-                !ready ? (
+                !ready || catchingUp ? (
                   <SkeletonRows count={6} />
                 ) : (
                   // つながっているかは小さな部品だけが見る（画面ごと読むと、接続の出入りのたびに通知の画面を全部描き直していた）

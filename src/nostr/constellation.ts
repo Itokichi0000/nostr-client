@@ -3,7 +3,7 @@
 import { getReplyTag, NDKKind, NDKSubscriptionCacheUsage, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { useEffect, useMemo, useState } from "react";
 
-import { useAlertsStore, type AlertType } from "./alerts";
+import { useAlertsStore, wantAllAlerts, type AlertType } from "./alerts";
 import { useMutedPubkeys } from "./mute";
 import { ndk } from "./ndk";
 
@@ -100,6 +100,8 @@ export function useConstellation(me: string | null): { stars: Star[]; loading: b
     };
   }, [me]);
 
+  // 読んだ通知も星にする（通知は一覧を開くまで確かめを後回しにしている）
+  useEffect(() => wantAllAlerts(), []);
   const alerts = useAlertsStore((s) => s.items);
   const muted = useMutedPubkeys();
   // 前に取ったもの（10 分以内）があれば、それを使う

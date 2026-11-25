@@ -5,6 +5,8 @@ import { getEventHash, verifyEvent, type Event as NostrEvent } from "nostr-tools
 
 import { onMemoryPressure } from "@/lib/memoryTrim";
 
+import { verifyRawInSlices } from "./sigQueue";
+
 export type ZapInfo = {
   /** 送った人（Zap リクエストの署名者） */
   sender: string;
@@ -35,8 +37,8 @@ onMemoryPressure((level) => {
   if (level === "hard") checkedSigs.clear();
 });
 
-/** description を読み、署名の正しい kind 9734 ならそれを返す */
-function parseRequest(description: string): NostrEvent | null {
+/** description を読み、形が正しく、中身から計算した id が合う kind 9734 ならそれを返す（署名はまだ見ていない） */
+function parseRequestShape(description: string): NostrEvent | null {
   let request: NostrEvent;
   try {
     request = JSON.parse(description) as NostrEvent;
@@ -49,12 +51,30 @@ function parseRequest(description: string): NostrEvent | null {
   try {
     // 中身から計算した id と合わなければ、署名を見るまでもなく偽物（計算は署名の確かめよりずっと軽い）
     if (getEventHash(request) !== request.id) return null;
-    const key = `${request.id}:${request.sig}`;
+  } catch {
+    return null;
+  }
+  // 前に偽物とわかった署名
+  if (checkedSigs.get(sigKey(request)) === false) return null;
+  return request;
+}
+
+const sigKey = (request: NostrEvent) => `${request.id}:${request.sig}`;
+function rememberSig(key: string, ok: boolean) {
+  checkedSigs.set(key, ok);
+  if (checkedSigs.size > MAX_CHECKED) checkedSigs.delete(checkedSigs.keys().next().value as string);
+}
+
+/** description を読み、署名の正しい kind 9734 ならそれを返す（署名をその場で確かめる） */
+function parseRequest(description: string): NostrEvent | null {
+  const request = parseRequestShape(description);
+  if (!request) return null;
+  try {
+    const key = sigKey(request);
     let ok = checkedSigs.get(key);
     if (ok === undefined) {
       ok = verifyEvent(request);
-      checkedSigs.set(key, ok);
-      if (checkedSigs.size > MAX_CHECKED) checkedSigs.delete(checkedSigs.keys().next().value as string);
+      rememberSig(key, ok);
     }
     return ok ? request : null;
   } catch {
@@ -72,7 +92,31 @@ function parseRequest(description: string): NostrEvent | null {
  */
 export function readZapReceipt(event: NDKEvent): ZapInfo | null {
   const request = parseRequest(event.tagValue("description") ?? "");
-  if (!request) return null;
+  return request ? infoOf(event, request) : null;
+}
+
+/**
+ * readZapReceipt の、署名の確かめをその場でしない版。中の Zap リクエストの署名は checkZapRequest で確かめてから使う。
+ * 通知のように受領がまとめて何百と届くところで使う（iPhone の Hermes では 1 件 15ms ほどかかり、
+ * その場で確かめると、フォローの多い人の通知を読み込むあいだ JS が数秒止まっていた。2026-11-26）
+ */
+export function previewZapReceipt(event: NDKEvent): { info: ZapInfo; request: NostrEvent } | null {
+  const request = parseRequestShape(event.tagValue("description") ?? "");
+  const info = request ? infoOf(event, request) : null;
+  return request && info ? { info, request } : null;
+}
+
+/** previewZapReceipt が返した Zap リクエストの署名を、署名の確かめの列（sigQueue.ts）で確かめる。soon：先に回す列で */
+export async function checkZapRequest(request: NostrEvent, soon = false): Promise<boolean> {
+  const key = sigKey(request);
+  const known = checkedSigs.get(key);
+  if (known !== undefined) return known;
+  const ok = await verifyRawInSlices(request, soon);
+  rememberSig(key, ok);
+  return ok;
+}
+
+function infoOf(event: NDKEvent, request: NostrEvent): ZapInfo | null {
   const tagOf = (tags: string[][], name: string) => tags.find((t) => t[0] === name && typeof t[1] === "string")?.[1];
   const reqP = tagOf(request.tags, "p");
   const recP = event.tagValue("p");

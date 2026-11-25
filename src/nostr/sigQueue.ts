@@ -47,6 +47,9 @@ function pump() {
     }
     verifyCounters.verified += 1;
     verifyCounters.ms += performance.now() - t0;
+    // 自動の確認（scripts/e2e）：window.__noroshiVerifyTally を置いたときだけ、確かめた数を足す
+    const tally = (globalThis as { __noroshiVerifyTally?: { n: number } }).__noroshiVerifyTally;
+    if (tally) tally.n += 1;
     job.resolve(ok);
   }
   if (urgent.length > 0) schedule();
@@ -111,7 +114,14 @@ const sameContent = (raw: NostrEvent) => {
  * soon：先に回す列に入れる（画面に出す・使う前に確かめるとき）。後回しの列で待っているものも、先に回す列へ移す
  */
 export function verifyInSlices(event: NDKEvent, soon = false): Promise<boolean> {
-  const raw = event.rawEvent() as NostrEvent;
+  return verifyRawInSlices(event.rawEvent() as NostrEvent, soon);
+}
+
+/**
+ * NDKEvent になっていないイベント（Zap の受領の中の Zap リクエストなど）を、同じ列で少しずつ確かめる。
+ * 同じ id と署名は覚えた結果を使う（中身から計算した id も比べる）
+ */
+export function verifyRawInSlices(raw: NostrEvent, soon = false): Promise<boolean> {
   const hit = raw.id ? known.get(raw.id) : undefined;
   if (hit && hit.sig === raw.sig) {
     verifyCounters.reused += 1;

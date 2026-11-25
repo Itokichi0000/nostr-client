@@ -2770,6 +2770,31 @@ test("偽の署名の投稿は、タイムラインに残らない", async () =>
   return page;
 });
 
+test("通知：読んだ通知（開いたときに届く昔のもの）は、通知の一覧を開くまで署名を確かめず、開くと出る", async () => {
+  const me = user("e2e-readalerts-me");
+  const fan = user("e2e-readalerts-fan");
+  const mine = await note(me, "前に反応をもらった投稿", 7200);
+  const old = now() - 3600;
+  for (let i = 0; i < 20; i++) await publish(user(`e2e-readalerts-liker${i}`), { kind: 7, created_at: old + i, content: "+", tags: [["e", mine.id], ["p", me.pk]] });
+  const request = finalizeEvent({ kind: 9734, created_at: old, content: "前の Zap", tags: [["p", me.pk], ["e", mine.id], ["amount", "21000"]] }, fan.sk);
+  await publish(fan, { kind: 9735, created_at: old, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(21)], ["description", JSON.stringify(request)]] });
+  const page = await open(me);
+  // 通知は 30 分前まで読んだことにして開き直す
+  await page.evaluate((k) => localStorage.setItem(k, String(Math.floor(Date.now() / 1000) - 1800)), `sats-os-nostr.alerts.lastSeen.${me.pk}`);
+  await page.context().addInitScript(() => {
+    window.__noroshiVerifyTally = { n: 0 };
+  });
+  await page.goto(page.url());
+  await sleep(5000);
+  const before = await page.evaluate(() => window.__noroshiVerifyTally.n);
+  if (before >= 15) throw new Error(`通知の一覧を開く前に、読んだ通知の署名まで確かめている（${before} 件）`);
+  if ((await page.getByLabel(/通知、未読/).count()) > 0) throw new Error("読んだ通知が未読に数えられた");
+  await page.getByLabel(/^通知/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "21 sats"), "通知の一覧を開いても、読んだ Zap が出ない", 15_000);
+  await until(async () => (await page.evaluate(() => window.__noroshiVerifyTally.n)) - before >= 20, "通知の一覧を開いても、読んだいいねを確かめない", 15_000);
+  return page;
+});
+
 test("偽の Zap の受領（中のリクエストの署名が別人）は、通知に出ない", async () => {
   const me = user("e2e-fakezap-me");
   const fan = user("e2e-fakezap-fan");
@@ -6433,9 +6458,9 @@ test("安全：知らない人の DM はリクエストに分かれて未読に�
   await page.getByRole("radio", { name: "フォローしている人の通報：1 人から" }).click();
   await goInApp(page, "/tag/shieldtest");
   await until(() => visible(page, "ハッシュタグが 12 個"), "スパムらしい投稿がたたまれない", 15_000);
-  // 通報は開いて数秒あとに読む。読み終わるのを待ってから確かめる
-  await sleep(5000);
-  if (await visible(page, "通報された人の投稿")) throw new Error("フォローしている人が通報した人の投稿を出している");
+  // 通報は開いて 8 秒あとに読む（開いた直後の重さを避ける。Services.tsx）。読み終わるのを待ってから確かめる
+  await sleep(3000);
+  await until(async () => !(await visible(page, "通報された人の投稿")), "フォローしている人が通報した人の投稿を出している", 20_000);
   return page;
 });
 
