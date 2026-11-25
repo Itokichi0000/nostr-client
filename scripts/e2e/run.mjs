@@ -14424,10 +14424,8 @@ test("景色・半減期カウントダウン（初期オフ）：オンにす�
   if (calls.length > 0) throw new Error("オフなのに、mempool.space に問い合わせた");
 
   await turnOnPlay(page, { halving: true });
-  await goInApp(page, "/me");
-  const item = page.getByRole("button", { name: /^半減期カウントダウン/ }).filter({ visible: true }).first();
-  await until(async () => (await item.count()) > 0, "オンにしても、メニューに半減期カウントダウンが出ない", 15_000);
-  await item.click();
+  // メニューの遊び場は 2026-11-26 に外した。画面へ直に移る
+  await goInApp(page, "/halving");
   // 976,300 → 次は 1,050,000。残り 73,700 ブロック（10 分に 1 ブロックで 511.8 日 → 512 日）
   await until(async () => (await page.getByTestId("halving-left").filter({ visible: true }).first().innerText().catch(() => "")) === "73,700 ブロック", "残りのブロック数が出ない", 20_000);
   if (!(await visible(page, /^目安：あと約 512 日（\d{4} 年 \d{1,2} 月ごろ）$/))) throw new Error("目安の日数が出ない");
@@ -15215,10 +15213,7 @@ test("景色・ラジオモード（初期オフ・Web だけ）：オンにす�
       },
     });
   });
-  await goInApp(page, "/me");
-  const item = page.getByRole("button", { name: /^ラジオモード/ }).filter({ visible: true }).first();
-  await until(async () => (await item.count()) > 0, "オンなのに、メニューの遊び場にラジオモードがない", 15_000);
-  await item.click();
+  await goInApp(page, "/radio");
   const play = page.getByRole("button", { name: "再生" }).filter({ visible: true }).first();
   await until(() => visible(page, /^2 件の投稿を読めます$/), "読める投稿の数が出ない", 15_000);
   await play.click();
@@ -15883,10 +15878,7 @@ test("反応・今日の焚き火（初期オン）：メニューの遊び場�
   await react4Like(fan, mine, "+");
   await react4Zap(fan, me, mine.id, 210, "おつかれ");
   await sleep(1500);
-  await goInApp(page, "/me");
-  const item = page.getByRole("button", { name: /^今日の焚き火/ }).filter({ visible: true }).first();
-  await until(async () => (await item.count()) > 0, "メニューに今日の焚き火が出ない", 15_000);
-  await item.click();
+  await goInApp(page, "/daily-fire");
   const card = page.getByTestId("daily-fire-card").filter({ visible: true }).first();
   await until(async () => /反応 1、返信 0、もらった Zap 210 sats/.test((await card.getAttribute("aria-label").catch(() => "")) ?? ""), "その日の反応・Zap がカードに出ない", 15_000);
   if (!(await visible(page, "1 回 · 210 sats"))) throw new Error("もらった Zap の行が出ない");
