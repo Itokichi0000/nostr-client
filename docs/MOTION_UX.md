@@ -100,6 +100,10 @@ Reanimated はジェスチャーに合わせて動かすもの（はらう・引
 - 一覧の写真の transition は `lib/imageFade.ts` の `imageFade(url)`、読み終わったら `markImageShown(url)`（iPhone の expo-image は
   メモリにある写真も毎回溶かして出すので、戻ってきた行の写真がちらつく。見た写真は二度目からそのまま出す）
 - 引っぱって更新の tintColor は `useRefreshTint`（iPhone は引いているあいだ淡い目盛り、更新がはじまったらけむり）
+- すばやく押して離しても、沈み・行の塗りは最後まで見せる（`useSquish`・`usePressGlow` が `pressHoldLeft` で、沈みは `MOTION.sinkMs`、
+  塗りは `MOTION.minPressMs` だけ待ってから戻す）。押す前の待ち（`unstable_pressDelay`）のあいだに離しても、塗る前に消えない
+- はじいて閉じる（下から出るメニュー・知らせ）は、決まった長さでなく、はじいた速さのまま残りを進む長さ（`flingMs`）。戻るばねも離した指の速さ（`velocity`）を引き継ぐ。
+  端より先へ引く動きは `rubberBand`（引くほど重くなり、上限より先へは行かない）。Web の戻りの曲線は `cssCurve(CURVE.release)`、長さは `MOTION.releaseMs`（数を直に書かない）
 
 ## 確かめ方
 
