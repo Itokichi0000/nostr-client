@@ -15440,83 +15440,6 @@ test("投稿・狼煙ボタン（初期オン）：ホームの見出しのボ�
   return page;
 });
 
-test("投稿・Kemuri のハイライト（初期オフ）：記録の写真の Kemuri を、期限のない写真の投稿として上げ直してプロフィールに並べる（NIP-51 kind 30006）。タイムラインには出さない", async () => {
-  const me = user("e2e-s2-hl-me");
-  await profile(me);
-  const url = "https://example.com/e2e-highlight.jpg";
-  const story = await publish(me, {
-    kind: 20,
-    content: "夕焼けの丘のハイライト",
-    tags: [["t", "noroshi-story"], ["expiration", String(now() + 3600)], ["imeta", `url ${url}`, "m image/jpeg", "dim 1080x1920"]],
-  });
-  // 記録（端末の中）に、この Kemuri があることにする（ほかの端末で上げたものも、届けば記録に入る）
-  const seedArchive = (p) =>
-    p.evaluate(
-      ([pk, s]) => localStorage.setItem(`noroshi.stories.archive.${pk}`, JSON.stringify([s])),
-      [me.pk, { id: story.id, pubkey: me.pk, createdAt: story.created_at, expires: story.created_at + 3600, text: story.content, image: { url, mime: "image/jpeg", dim: "1080x1920" } }],
-    );
-  // 初期オフ：記録にボタンを出さない
-  const off = await open(me);
-  await seedArchive(off);
-  await off.goto(`${BASE}/story-archive`);
-  const tile = (p) => p.getByLabel(/の Kemuri：夕焼けの丘のハイライト/).first();
-  await until(async () => (await tile(off).count()) > 0, "記録に写真の Kemuri がない", 20_000);
-  await tile(off).click();
-  await off.waitForTimeout(800);
-  if ((await off.getByTestId("story-highlight-add").count()) > 0) throw new Error("オフなのに「ハイライトに入れる」が出た");
-  await off.context().close();
-
-  const page = await open(me, { play: { storyHighlights: true } });
-  await seedArchive(page);
-  await page.goto(`${BASE}/story-archive`);
-  await until(async () => (await tile(page).count()) > 0, "記録に写真の Kemuri がない", 20_000);
-  await tile(page).click();
-  const add = page.getByTestId("story-highlight-add").filter({ visible: true }).first();
-  await until(async () => (await add.count()) > 0, "記録に「ハイライトに入れる」が出ない", 10_000);
-  await add.click();
-  let picture;
-  await until(async () => {
-    picture = (await query({ kinds: [20], authors: [me.pk] })).find((e) => e.tags.some((t) => t[0] === "noroshi-highlight"));
-    return !!picture;
-  }, "写真の投稿として上げ直さない", 15_000);
-  if (picture.tags.find((t) => t[0] === "noroshi-highlight")[1] !== story.id) throw new Error("上げ直した投稿に、元の Kemuri の id がない");
-  if (picture.tags.some((t) => t[0] === "expiration" || (t[0] === "t" && t[1] === "noroshi-story"))) throw new Error("上げ直した投稿に、期限か Kemuri の印が付いている");
-  if (!picture.tags.some((t) => t[0] === "imeta" && t.includes(`url ${url}`))) throw new Error("上げ直した投稿に、写真（imeta）がない");
-  if (picture.content !== "夕焼けの丘のハイライト") throw new Error("上げ直した投稿のひとことが違う");
-  let set;
-  await until(async () => {
-    [set] = await query({ kinds: [30006], authors: [me.pk], "#d": ["noroshi-highlights"] });
-    return !!set;
-  }, "ハイライトの並び（kind 30006）が上がらない", 15_000);
-  if (!set.tags.some((t) => t[0] === "e" && t[1] === picture.id)) throw new Error("並びに、上げ直した写真の投稿が入っていない");
-  await until(() => visible(page, "ハイライトに入れました"), "入れたことがボタンに出ない", 8000);
-  // プロフィールに並ぶ
-  await page.goto(`${BASE}/profile`);
-  await until(async () => (await page.getByTestId("story-highlight").filter({ visible: true }).count()) > 0, "プロフィールにハイライトが並ばない", 20_000);
-  await shotIf(page, "scene2-story-highlights");
-  // 上げ直した写真は、タイムラインに出さない（Kemuri と同じ扱い）
-  await page.goto(BASE);
-  await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 20_000 });
-  await page.waitForTimeout(2500);
-  if (await visible(page, "夕焼けの丘のハイライト")) throw new Error("上げ直した写真の投稿が、タイムラインに出ている");
-  // 自分のハイライトは、押すと「ハイライトから外す」を選べる
-  await page.goto(`${BASE}/profile`);
-  const shown = page.getByTestId("story-highlight").filter({ visible: true }).first();
-  await until(async () => (await shown.count()) > 0, "プロフィールにハイライトが並ばない", 20_000);
-  await shown.click();
-  await page.getByText("ハイライトから外す", { exact: true }).filter({ visible: true }).first().click();
-  await until(() => page.dialogs.some((d) => /ハイライトから外しますか/.test(d)), "外す前に確かめていない", 8000);
-  try {
-    await until(async () => {
-      const [s] = await query({ kinds: [30006], authors: [me.pk], "#d": ["noroshi-highlights"] });
-      return !!s && !s.tags.some((t) => t[0] === "e" && t[1] === picture.id);
-    }, "外しても、並びから消えない", 30_000);
-  } catch (e) {
-    throw new Error(`${e.message}：${(await page.evaluate(() => document.body.innerText.slice(-160)).catch(() => "")).replace(/\s+/g, " ")}`);
-  }
-  return page;
-});
-
 // ── 表示モード（modes2）。mixi・Discord・回覧板・草・早送り・星空・水槽・デスクトップ・文通
 /** 端末の日付（M/D）と、きょうの 0 時（秒） */
 const localToday = () => {
@@ -17378,6 +17301,160 @@ test("Kemuri 2 の土台：置いた文字・ステッカー・動画の Kemuri 
   await until(() => visible(page, "ふつうの DM です"), "DM の一覧が読み込まれない", 20_000);
   if (await visible(page, "封をしたコメント")) throw new Error("Kemuri への封をしたコメントが DM の一覧に出た");
   if (!story.id) throw new Error("Kemuri が上がっていない");
+  return page;
+});
+
+test("Kemuri のハイライト：記録の Kemuri（写真・文字）を名前つきのまとまり（kind 30006）に入れ、プロフィールの丸い列から順に見る。上げ直した投稿はタイムラインに出さない", async () => {
+  const me = user("e2e-s2-hl-me");
+  await profile(me);
+  const url = "https://example.com/e2e-highlight.jpg";
+  const photo = await publish(me, {
+    kind: 20,
+    content: "夕焼けの丘のハイライト",
+    created_at: now() - 120,
+    tags: [["t", "noroshi-story"], ["expiration", String(now() + 3600)], ["imeta", `url ${url}`, "m image/jpeg", "dim 1080x1920"]],
+  });
+  const words = await publish(me, {
+    kind: 20,
+    content: "文字だけのハイライト",
+    created_at: now() - 60,
+    tags: [["t", "noroshi-story"], ["expiration", String(now() + 3600)], ["noroshi-bg", "aurora"]],
+  });
+  // 記録（端末の中）に、この 2 つがあることにする（ほかの端末で上げたものも、届けば記録に入る）
+  const seedArchive = (p) =>
+    p.evaluate(
+      ([pk, list]) => localStorage.setItem(`noroshi.stories.archive.${pk}`, JSON.stringify(list)),
+      [
+        me.pk,
+        [
+          { id: words.id, pubkey: me.pk, createdAt: words.created_at, expires: words.created_at + 3600, text: words.content, bg: "aurora" },
+          { id: photo.id, pubkey: me.pk, createdAt: photo.created_at, expires: photo.created_at + 3600, text: photo.content, image: { url, mime: "image/jpeg", dim: "1080x1920" } },
+        ],
+      ],
+    );
+  // 遊び機能のフラグなしで、いつも使える
+  const page = await open(me);
+  await seedArchive(page);
+  await page.goto(`${BASE}/story-archive`);
+  const tile = (re) => page.getByLabel(re).first();
+  await until(async () => (await tile(/の Kemuri：夕焼けの丘のハイライト/).count()) > 0, "記録に写真の Kemuri がない", 20_000);
+  await tile(/の Kemuri：夕焼けの丘のハイライト/).click();
+  const add = page.getByTestId("story-highlight-add").filter({ visible: true }).first();
+  await until(async () => (await add.count()) > 0, "記録に「ハイライトに入れる」が出ない（遊び機能のフラグを外していない）", 10_000);
+  await add.click();
+  await page.getByText("新しいハイライト…", { exact: true }).filter({ visible: true }).first().click();
+  const name = page.getByLabel("ハイライトの名前").filter({ visible: true }).first();
+  await until(() => name.isVisible(), "新しいハイライトの画面が開かない", 10_000);
+  await name.fill("夏の思い出");
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "highlight-new.png") });
+  await page.getByTestId("highlight-save").filter({ visible: true }).first().click();
+  let picture;
+  await until(async () => {
+    picture = (await query({ kinds: [20], authors: [me.pk] })).find((e) => e.tags.some((t) => t[0] === "noroshi-highlight" && t[1] === photo.id));
+    return !!picture;
+  }, "写真の Kemuri を、期限のない投稿として上げ直さない", 15_000);
+  if (picture.tags.some((t) => t[0] === "expiration" || (t[0] === "t" && t[1] === "noroshi-story"))) throw new Error("上げ直した投稿に、期限か Kemuri の印が付いている");
+  if (!picture.tags.some((t) => t[0] === "imeta" && t.includes(`url ${url}`))) throw new Error("上げ直した投稿に、写真（imeta）がない");
+  let set;
+  await until(async () => {
+    set = (await query({ kinds: [30006], authors: [me.pk] })).find((e) => (e.tags.find((t) => t[0] === "d")?.[1] ?? "").startsWith("noroshi-highlight-"));
+    return !!set;
+  }, "名前つきのまとまり（d noroshi-highlight-<乱数>）が上がらない", 15_000);
+  if (set.tags.find((t) => t[0] === "title")?.[1] !== "夏の思い出") throw new Error(`まとまりの名前が違う（${JSON.stringify(set.tags)}）`);
+  if (set.tags.find((t) => t[0] === "image")?.[1] !== url) throw new Error("まとまりの表紙が、写真になっていない");
+  if (!set.tags.some((t) => t[0] === "e" && t[1] === picture.id)) throw new Error("まとまりに、上げ直した投稿が入っていない");
+  // 文字だけの Kemuri も、記録から同じまとまりに足せる
+  await page.goto(`${BASE}/story-archive`);
+  await until(async () => (await tile(/の Kemuri：文字だけのハイライト/).count()) > 0, "記録に文字の Kemuri がない", 20_000);
+  await tile(/の Kemuri：文字だけのハイライト/).click();
+  await page.getByTestId("story-highlight-add").filter({ visible: true }).first().click();
+  await page.getByText("夏の思い出", { exact: true }).filter({ visible: true }).first().click();
+  let text;
+  await until(async () => {
+    text = (await query({ kinds: [20], authors: [me.pk] })).find((e) => e.tags.some((t) => t[0] === "noroshi-highlight" && t[1] === words.id));
+    return !!text;
+  }, "文字だけの Kemuri を上げ直さない", 15_000);
+  if (!text.tags.some((t) => t[0] === "noroshi-bg" && t[1] === "aurora")) throw new Error("文字だけの Kemuri の地を写していない");
+  await until(async () => {
+    const d = set.tags.find((t) => t[0] === "d")[1];
+    const [s] = await query({ kinds: [30006], authors: [me.pk], "#d": [d] });
+    return !!s && s.tags.filter((t) => t[0] === "e").map((t) => t[1]).join(",") === `${text.id},${picture.id}`;
+  }, "足した Kemuri が、まとまりの先頭に入らない", 15_000);
+  await until(() => visible(page, "「夏の思い出」に入れました"), "入れたことを知らせない", 8000);
+  // プロフィールの名刺の下に、丸い表紙と名前で並ぶ（先頭に「＋ 新しく」）
+  await page.goto(`${BASE}/profile`);
+  const row = page.getByLabel(/^ハイライト：夏の思い出/).filter({ visible: true }).first();
+  await until(async () => (await row.count()) > 0, "プロフィールにハイライトが並ばない", 20_000);
+  if ((await page.getByLabel("新しいハイライトを作る").filter({ visible: true }).count()) === 0) throw new Error("自分のプロフィールに「＋ 新しく」がない");
+  await shotIf(page, "highlight-profile");
+  // 押すと、古いものから順に見る（写真 → 文字）
+  await row.click();
+  await until(() => visible(page, "夕焼けの丘のハイライト"), "ハイライトを見る画面に、1 つ目（古いほう）が出ない", 15_000);
+  await until(async () => (await page.getByLabel("ハイライトの進み 1/2").count()) > 0, "上の棒が 2 本でない");
+  await page.getByRole("button", { name: "次の Kemuri" }).first().click();
+  await until(() => visible(page, "文字だけのハイライト"), "次へ進むと、2 つ目が出ない", 15_000);
+  await shotIf(page, "highlight-viewer");
+  // 上げ直した投稿は、タイムラインに出さない（Kemuri と同じ扱い）
+  await page.goto(BASE);
+  await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 20_000 });
+  await page.waitForTimeout(2500);
+  if (await visible(page, "夕焼けの丘のハイライト")) throw new Error("上げ直した写真の投稿が、タイムラインに出ている");
+  // ほかの人のプロフィールにも並ぶ（「＋ 新しく」は出さない）
+  const friend = user("e2e-s2-hl-friend");
+  await profile(friend);
+  const other = await open(friend);
+  await other.goto(`${BASE}/user/${me.pk}`);
+  await until(async () => (await other.getByLabel(/^ハイライト：夏の思い出（2 件）/).filter({ visible: true }).count()) > 0, "ほかの人のプロフィールにハイライトが並ばない", 20_000);
+  if ((await other.getByLabel("新しいハイライトを作る").count()) > 0) throw new Error("人のプロフィールに「＋ 新しく」が出た");
+  await other.context().close();
+  return page;
+});
+
+test("Kemuri のハイライト：前の版の 1 つだけの並びは「ハイライト」として出し、編集すると名前つきのまとまりへ移す。長押しで消せる", async () => {
+  const me = user("e2e-hl-legacy-me");
+  await profile(me);
+  const url = "https://example.com/e2e-legacy-highlight.jpg";
+  const item = await publish(me, {
+    kind: 20,
+    content: "前の版のハイライト",
+    tags: [["imeta", `url ${url}`, "m image/jpeg"], ["noroshi-highlight", "a".repeat(64)], ["m", "image/jpeg"]],
+  });
+  await publish(me, { kind: 30006, content: "", tags: [["d", "noroshi-highlights"], ["title", "Kemuri のハイライト"], ["e", item.id]] });
+  const page = await open(me);
+  await page.goto(`${BASE}/profile`);
+  const legacy = page.getByLabel("ハイライト：ハイライト（1 件）").filter({ visible: true }).first();
+  await until(async () => (await legacy.count()) > 0, "前の版の並びが「ハイライト」として出ない", 20_000);
+  // 長押し →「ハイライトを編集」で名前を変えると、新しい形へ移す
+  await legacy.click({ delay: 800 });
+  await page.getByText("ハイライトを編集", { exact: true }).filter({ visible: true }).first().click();
+  const name = page.getByLabel("ハイライトの名前").filter({ visible: true }).first();
+  await until(() => name.isVisible(), "編集の画面が開かない", 10_000);
+  await name.fill("旅");
+  await page.getByTestId("highlight-save").filter({ visible: true }).first().click();
+  let moved;
+  await until(async () => {
+    moved = (await query({ kinds: [30006], authors: [me.pk] })).find((e) => (e.tags.find((t) => t[0] === "d")?.[1] ?? "").startsWith("noroshi-highlight-"));
+    return !!moved;
+  }, "前の版の並びを、名前つきのまとまりへ移さない", 15_000);
+  if (moved.tags.find((t) => t[0] === "title")?.[1] !== "旅" || !moved.tags.some((t) => t[0] === "e" && t[1] === item.id)) throw new Error(`移したまとまりが違う（${JSON.stringify(moved.tags)}）`);
+  await until(async () => {
+    const [old] = await query({ kinds: [30006], authors: [me.pk], "#d": ["noroshi-highlights"] });
+    return !!old && !old.tags.some((t) => t[0] === "e");
+  }, "前の版の並びを空にしない", 15_000);
+  // 長押し →「ハイライトを消す」：確かめてから、空にした版と削除（a タグ）を上げる
+  await page.goto(`${BASE}/profile`);
+  const shown = page.getByLabel("ハイライト：旅（1 件）").filter({ visible: true }).first();
+  await until(async () => (await shown.count()) > 0, "移したまとまりがプロフィールに出ない", 20_000);
+  await shown.click({ delay: 800 });
+  await page.getByText("ハイライトを消す", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => page.dialogs.some((d) => /「旅」を消しますか/.test(d)), "消す前に確かめていない", 8000);
+  const d = moved.tags.find((t) => t[0] === "d")[1];
+  await until(async () => {
+    const [s] = await query({ kinds: [30006], authors: [me.pk], "#d": [d] });
+    const del = await query({ kinds: [5], authors: [me.pk] });
+    return !!s && !s.tags.some((t) => t[0] === "e") && del.some((e) => e.tags.some((t) => t[0] === "a" && t[1] === `30006:${me.pk}:${d}`));
+  }, "消しても、まとまりが空にならない・削除が上がらない", 15_000);
+  await until(async () => (await page.getByLabel(/^ハイライト：旅/).count()) === 0, "消したハイライトがプロフィールに残る", 15_000);
   return page;
 });
 

@@ -3,6 +3,7 @@
 //     親しい友達だけのけむりは緑の輪、見たけむりは細い灰色の輪
 //   - 空の合図（NIP-38）は、アイコンの上の小さな吹き出し（Instagram のメモと同じ置き方）。自分の吹き出しを押すと合図を変える
 //   - 長押し：ほかの人は「プロフィール・けむりをミュート」、自分は「新しいけむり・記録・親しい友達」
+//   - 並び：自分 → まだ見ていない人（新しく上がった人が先）→ 合図だけの人 → 見た人。見ているあいだに上がった人は、ぽんっと先頭に出る
 import { useFollows, useProfileValue } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
 import { memo, useEffect, useMemo, useState } from "react";
@@ -105,7 +106,8 @@ export function Ringed({
           <Circle cx={SIZE / 2} cy={SIZE / 2} r={r} fill="none" strokeWidth={stroke} stroke={paint.length > 1 ? `url(#${gid})` : paint[0]} />
         </Svg>
       )}
-      <Avatar pubkey={pubkey} size={hidden ? avatar : Math.min(avatar, Math.round(SIZE - 2 * stroke - 4))} border={border} />
+      {/* アイコンの大きさは、輪の太さ（見た・まだ見ていない）で変えない（Instagram と同じく、見たあとも同じ大きさで、輪とのすき間だけが広がる） */}
+      <Avatar pubkey={pubkey} size={hidden ? avatar : Math.min(avatar, Math.round(SIZE - 2 * px * scale - 6))} border={border} />
     </View>
   );
 }
@@ -153,6 +155,9 @@ const Person = memo(function Person({ pubkey, ring, status, since }: { pubkey: s
   const squish = useSquish(MOTION.pressIcon);
   // 見ているあいだに新しく並んだ人は、ぽんっと出す（決めるのは並んだときの 1 回だけ）
   const [enter] = useState(() => (nowMs() - since > SETTLE_MS ? pubkey : null));
+  // もう並んでいた人が、見ているあいだに新しい Kemuri を上げたときも、1 回だけぽんっと出す（先頭へ動くので目に入るように）
+  const latest = ring?.stories[ring.stories.length - 1];
+  const fresh = latest && latest.createdAt * 1000 > since + SETTLE_MS ? latest.id : null;
   const label = ring
     ? t("{name} の Kemuri {n} 件", { name, n: ring.stories.length }) + (ring.unseen ? t("（まだ見ていない）") : "") + (ring.close ? t("（親しい友達だけ）") : "")
     : t("{name} の合図：{text}", { name, text: status?.text ?? "" });
@@ -189,7 +194,7 @@ const Person = memo(function Person({ pubkey, ring, status, since }: { pubkey: s
       className="items-center gap-[6px] pt-[16px]"
       style={{ width: ITEM_W }}
     >
-      <Enter playKey={enter} kind="pop">
+      <Enter playKey={fresh ?? enter} kind="pop">
         <SquishView style={squish.style}>
           <Ringed pubkey={pubkey} kind={kind} />
         </SquishView>

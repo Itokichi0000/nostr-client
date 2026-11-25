@@ -115,7 +115,6 @@ export const PLAY_FEATURES: PlayFeature[] = [
   { id: "seasonFrame", label: "季節フレーム", desc: "アイコンのまわりに、季節の小さな飾り（春の花・夏の波・秋の葉・冬の雪）を付けます", group: "scene", kind: "feature", defaultOn: false }, // i18n-ignore
   { id: "vanishSmoke", label: "消える投稿の煙", desc: "期限つきの投稿が、見ているあいだに消えるとき、煙になって消えます", group: "post", kind: "fx", defaultOn: true }, // i18n-ignore
   { id: "beacon", label: "狼煙ボタン", desc: "「今ひま」「いるよ」などの空の合図を、ホームの見出しのボタンからすぐ上げられます", group: "post", kind: "feature", defaultOn: true }, // i18n-ignore
-  { id: "storyHighlights", label: "Kemuri のハイライト", desc: "Kemuri の記録から選んだ写真を、消えない写真の投稿として上げ直し、プロフィールに並べます", group: "post", kind: "feature", defaultOn: false }, // i18n-ignore
   // ── 表示モード（modes2。components/modes/<名前>。どれも初期オフ）
   { id: "modeMixi", label: "mixi モード", desc: "左にマイミク（相互フォローの人）、本文は日記のような一覧で並べます", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore
   { id: "modeDiscord", label: "Discord モード", desc: "フォローしているタグをチャンネルにして、選んだタグの投稿を会話の形で読みます", group: "mode", kind: "mode", defaultOn: false }, // i18n-ignore

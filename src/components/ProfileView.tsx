@@ -52,6 +52,7 @@ import { useNip05 } from "@/nostr/nip05";
 import { NoteList } from "./NoteList";
 import { ProfileBadges } from "./ProfileBadges";
 import { ProfilePlayCards } from "./profile/play/host";
+import { ProfileHighlights } from "./profile/ProfileHighlights";
 import { RadioTaiso } from "@/components/profile/RadioTaiso";
 import { ReceivedZaps } from "@/components/profile/ReceivedZaps";
 import { toast } from "./overlay/Toast";
@@ -529,6 +530,8 @@ function ProfileHeader({
         <View className="bg-page">
           {heading}
           <ProfileLayout layout={layout} model={model} />
+          {/* 名刺の下のハイライトの列（丸い表紙と名前。自分なら先頭に「＋ 新しく」） */}
+          <ProfileHighlights pubkey={pubkey} isMe={isMe} />
 
           <View className="gap-[12px] px-[12px] pb-[14px] pt-[12px]">
             {isMe ? null : <PersonNoteCard pubkey={pubkey} />}

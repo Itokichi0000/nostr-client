@@ -232,7 +232,7 @@ const PICTURE_KIND = 20;
 
 /** 写真のありそうな投稿か（署名を確かめる前の、軽い見分け） */
 function maybePhotoPost(e: NDKEvent): boolean {
-  // Kemuri のハイライト（期限なしで上げ直した写真。遊び機能 storyHighlights）は、Kemuri の列に戻さない
+  // Kemuri のハイライト（期限なしで上げ直した写真）は、Kemuri の列に戻さない
   if (e.kind === PICTURE_KIND) return !e.tags.some((t) => t[0] === CUSTOM_TAGS.storyHighlight);
   return e.kind === NDKKind.Text && (MAYBE_IMAGE.test(e.content) || e.tags.some((t) => t[0] === "imeta"));
 }

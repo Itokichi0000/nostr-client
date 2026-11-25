@@ -73,26 +73,6 @@ const playScene2: Dict = {
   "狼煙を上げる": "Raise a beacon",
   "狼煙ボタン（いまの合図：{text}）": (v) => `Beacon button (current status: ${v.text})`,
   "狼煙ボタン：合図をすぐ上げる": "Beacon button: raise a status now",
-
-  // ── ハイライト（components/profile/play/storyHighlights.tsx・components/story/HighlightButton.tsx・nostr/storyHighlights.ts）
-  "Kemuri の記録から選んだ写真を、消えない写真の投稿として上げ直し、プロフィールに並べます": "Re-posts photos you pick from your Kemuri archive as lasting picture posts and lines them up on your profile",
-  "Kemuri のハイライト": "Kemuri highlights",
-  "ハイライトから外す": "Remove from highlights",
-  "ハイライトから外しますか？": "Remove from highlights?",
-  "プロフィールの並びから外します（写真の投稿は残ります）": "It will be removed from your profile's highlights (the picture post stays)",
-  "ハイライトから外しました": "Removed from highlights",
-  "Kemuri の記録から、写真の Kemuri をハイライトに入れると、ここにずっと並びます（記録を開く）": "Add photo Kemuri from your archive to highlights and they'll stay here (open the archive)",
-  "ハイライト（{n} 件）": (v) => `Highlights (${v.n})`,
-  "ハイライトに入れました。プロフィールに並びます": "Added to highlights. It's now on your profile",
-  "ハイライトに入れますか？": "Add to highlights?",
-  "この写真を、消えない写真の投稿として上げ直し、プロフィールに並べます。ほかのアプリでは、ふつうの写真の投稿に見えます。": "This photo will be re-posted as a lasting picture post and shown on your profile. Other apps will see it as a regular picture post.",
-  "入れる": "Add",
-  "ハイライトに入れました": "Added to highlights",
-  "入れています…": "Adding…",
-  "ハイライトに入れる": "Add to highlights",
-  "ハイライトの並びを読み込めませんでした。少しあとでもう一度": "Couldn't load your highlights. Please try again in a moment",
-  "写真のある、みんなに上げた Kemuri だけをハイライトにできます": "Only photo Kemuri shared with everyone can be highlighted",
-  "この Kemuri はもうハイライトに入れました": "This Kemuri is already in your highlights",
 };
 
 
