@@ -54,6 +54,15 @@
 - 行がなくなる・並びが変わる（消した・ミュートした・通報した・ピン留め・一覧から外す・下書きを消す）：`lib/layoutMotion.ts` の `animateNextLayout()` を、
   本人の操作で行が動く直前に呼ぶ（まわりの行がすっと詰まる。iPhone だけ）。FlashList は `registerLayoutList(() => ref.current)` で登録する
 
+はらう・引くの決まり（2026-11-26。`src/lib/gesturePhysics.ts` にそろえた。タブ・DM の行と吹き出し・知らせ・メニュー・写真の全画面・Kemuri）：
+
+- 引き取る：`claims(主な向き, もう片方)`（12px・2 倍。縦横の取り合いのある写真の全画面は 1.6 倍、知らせは 10px・1.5 倍）
+- 境目より先・動けない向き：`resist`・`rubberBand`（iOS の端と同じ式。ぴたっと止めない）。ホームのタブのいちばん端は、外へ少しだけ伸びて戻る（そこが端とわかる。触覚なし）
+- 離したとき：`commits(距離, 速さ, 境目)`。止まるはずの位置（`projected`）で決める。短く速くはじいても決まり、逆へはじき戻したら境目を越えていても戻す
+- 離したあと：戻るばねに `velocity: springVelocity(vx)`、抜けていく動きは `exitDuration(残り, 速さ)` と減速の曲線（指の速さが途切れない）
+- 境目の触覚：`armedAt` で 1 回だけ（境目の上でふるえても、10px 手前まで戻るまで鳴らし直さない）。離して決まったとき、まだ鳴らしていなければそこで 1 回
+- 新しいはらう動きを足すときも、この 4 つを使う。境目・速さの数を画面ごとに書かない
+
 動かし方：iPhone・Android は React Native の Animated（`useNativeDriver: true`。画面の側のスレッドで動く）、Web は CSS（keyframes・transition）。
 Reanimated はジェスチャーに合わせて動かすもの（はらう・引く）と、いつも 1 つしかないもの（下のメニューなど）だけ。
 
@@ -86,6 +95,15 @@ Reanimated はジェスチャーに合わせて動かすもの（はらう・引
 - 下から出るメニューは、項目を選んで閉じるときはすぐ閉じる（iPhone は閉じ終わるのを待ってから次の操作をするので、動かすと遅れる。Web はフォーカスを取り返す）。背景・✕・戻るで閉じるときだけ、すっと下がる
 - 押した操作が動いているあいだ、Playwright（e2e）は止まるのを待ってから押す。送るボタンなど、すぐ押し直すものは大きさを変える動き（pop）にせず、fade で入れ替える
 - プロフィールのタブを替えても、名刺の登場の動きを出し直さない（`ProfileIntro`）
+- 一覧を先頭へ戻すのは `lib/glideTop.ts` の `glideToTop`（遠ければ先頭から 1 画面ほどまで一気に移ってからすべらせる。
+  タブの押し直しは `useScrollToTop` に `{ current: { scrollToTop } }` を渡す）。`scrollToOffset({ offset: 0, animated: true })` を直に書かない
+- 一覧の写真の transition は `lib/imageFade.ts` の `imageFade(url)`、読み終わったら `markImageShown(url)`（iPhone の expo-image は
+  メモリにある写真も毎回溶かして出すので、戻ってきた行の写真がちらつく。見た写真は二度目からそのまま出す）
+- 引っぱって更新の tintColor は `useRefreshTint`（iPhone は引いているあいだ淡い目盛り、更新がはじまったらけむり）
+- すばやく押して離しても、沈み・行の塗りは最後まで見せる（`useSquish`・`usePressGlow` が `pressHoldLeft` で、沈みは `MOTION.sinkMs`、
+  塗りは `MOTION.minPressMs` だけ待ってから戻す）。押す前の待ち（`unstable_pressDelay`）のあいだに離しても、塗る前に消えない
+- はじいて閉じる（下から出るメニュー・知らせ）は、決まった長さでなく、はじいた速さのまま残りを進む長さ（`flingMs`）。戻るばねも離した指の速さ（`velocity`）を引き継ぐ。
+  端より先へ引く動きは `rubberBand`（引くほど重くなり、上限より先へは行かない）。Web の戻りの曲線は `cssCurve(CURVE.release)`、長さは `MOTION.releaseMs`（数を直に書かない）
 
 ## 確かめ方
 

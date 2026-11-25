@@ -2,7 +2,9 @@
 // おもちは、その人の色の厚みのあるぷっくりカード。行（NoteRow）を押すと、カードごとむにっと沈む（FramePress）。
 // 長押しのあいだは、どの枠もゆっくり沈み続け、メニューが開くとぽんと戻る（iPhone の長押しメニューの「のぞき見」。usePeek）
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
-import { View } from "react-native";
+import { Platform, View, type ViewStyle } from "react-native";
+
+import { isInFlight, useInFlight } from "@/nostr/postsInFlight";
 
 import { personColor, type PostFrameId } from "@/theme/postLook";
 import { useTheme } from "@/theme/ThemeProvider";
@@ -38,11 +40,11 @@ export function mochiColors(pubkey: string, panel: string, light: boolean) {
 }
 
 /** おもち：厚みのあるぷっくりカード。影（ぼかし）は付けない（一覧の行ごとに影を描くと重い）。下のふちを太くして厚みに見せる */
-function MochiCard({ pubkey, children }: { pubkey: string; children: ReactNode }) {
+function MochiCard({ pubkey, dim, children }: { pubkey: string; dim: boolean; children: ReactNode }) {
   const { colors, light } = useTheme();
   const { rim, ledge } = mochiColors(pubkey, colors.panel, light);
   return (
-    <View style={{ marginHorizontal: SIDE, marginVertical: GAP }}>
+    <View style={[{ marginHorizontal: SIDE, marginVertical: GAP }, dimStyle(dim)]}>
       <Peek round>
         <View
           testID="post-frame-mochi"
@@ -100,7 +102,8 @@ function freshPost(id: string, createdAt: number | undefined, firstArrival = fal
   const hit = firstShown.get(id);
   // 同じ描き直しの中で 2 回聞かれても同じ答え（HOLD_MS のあいだ）。それより後に出し直したときは動かさない
   if (hit) return { fresh: hit.fresh && now - hit.at < HOLD_MS, delay: hit.delay };
-  const fresh = firstArrival || (now - APP_START > SETTLE_MS && createdAt !== undefined && now / 1000 - createdAt < FRESH_SEC);
+  // 自分がいま上げた投稿（まだ届いていない）は、開いた直後でも必ずふわっと入れる（押した → 一覧の先頭に浮かぶ、をつなげる）
+  const fresh = firstArrival || isInFlight(id) || (now - APP_START > SETTLE_MS && createdAt !== undefined && now / 1000 - createdAt < FRESH_SEC);
   firstShown.set(id, { at: now, fresh, delay: fresh ? delay : 0 });
   if (firstShown.size > MAX_SHOWN) firstShown.delete(firstShown.keys().next().value!);
   return { fresh, delay: fresh ? delay : 0 };
@@ -132,28 +135,40 @@ export function PostFrame({
   const [seen, setSeen] = useState(decide);
   if (seen.key !== enterKey) setSeen(decide());
   const playKey = seen.fresh && enterKey ? enterKey : null;
+  // 自分の投稿で、まだリレーに届いていないあいだは淡く（届いたら濃く。いいね・リポストの Pending と同じ見分け）
+  const dim = useInFlight(enterKey);
   return (
     <Enter playKey={playKey} delay={playKey ? seen.delay : 0}>
-      <Frame frame={frame} pubkey={pubkey}>
+      <Frame frame={frame} pubkey={pubkey} dim={dim}>
         {children}
       </Frame>
     </Enter>
   );
 }
 
-function Frame({ frame, pubkey, children }: { frame: PostFrameId; pubkey: string; children: ReactNode }) {
-  if (frame === "flat") return <FlatRow>{children}</FlatRow>;
-  return <MochiCard pubkey={pubkey}>{children}</MochiCard>;
+function Frame({ frame, pubkey, dim, children }: { frame: PostFrameId; pubkey: string; dim: boolean; children: ReactNode }) {
+  if (frame === "flat") return <FlatRow dim={dim}>{children}</FlatRow>;
+  return <MochiCard pubkey={pubkey} dim={dim}>{children}</MochiCard>;
+}
+
+/**
+ * 送っているあいだの淡さ。Web は CSS の transition（淡くなるのは速く、濃くなるのはゆっくり）。iPhone・Android は値だけ
+ * （行ごとに Animated の部品を置かない。10-63 章）。淡くないときは何も付けない（ふつうの行の style を変えない）
+ */
+const DIM = 0.55;
+function dimStyle(dim: boolean): ViewStyle | null {
+  if (Platform.OS !== "web") return dim ? { opacity: DIM } : null;
+  return { opacity: dim ? DIM : 1, transitionProperty: "opacity", transitionDuration: dim ? "120ms" : "420ms" } as ViewStyle;
 }
 
 /**
  * 飾りなし（区切り線のリスト。X・Bluesky と同じ形）：地はパネルの色、下に細い線。カードのあいだはあけない。
  * 押したとき・長押しのときの沈む動きは、ほかの枠と同じ（Peek）
  */
-function FlatRow({ children }: { children: ReactNode }) {
+function FlatRow({ dim, children }: { dim: boolean; children: ReactNode }) {
   const { colors } = useTheme();
   return (
-    <View testID="post-frame-flat" style={{ backgroundColor: colors.panel, borderBottomWidth: 1, borderBottomColor: colors.line }}>
+    <View testID="post-frame-flat" style={[{ backgroundColor: colors.panel, borderBottomWidth: 1, borderBottomColor: colors.line }, dimStyle(dim)]}>
       <Peek round={false}>{children}</Peek>
     </View>
   );

@@ -15,7 +15,7 @@ import { useMuteFilter } from "@/nostr/mute";
 import { useVerifiedOnly } from "@/nostr/verifyShown";
 import { STORY_TAG } from "@/nostr/stories";
 import type { NoteFeed } from "@/nostr/useNoteFeed";
-import { IMAGE_FADE_MS } from "@/lib/imageFade";
+import { imageFade, markImageShown } from "@/lib/imageFade";
 import { t } from "@/i18n";
 
 type Tile = { key: string; url: string; event: NDKEvent; more: number };
@@ -45,7 +45,7 @@ const TileView = memo(function TileView({ tile, size }: { tile: Tile; size: numb
       style={({ pressed }) => ({ width: size, height: size, opacity: pressed ? 0.8 : 1 })}
       className="overflow-hidden bg-chip"
     >
-      <Image source={{ uri: tile.url }} style={{ width: size, height: size }} contentFit="cover" recyclingKey={tile.url} transition={IMAGE_FADE_MS} />
+      <Image source={{ uri: tile.url }} style={{ width: size, height: size }} contentFit="cover" recyclingKey={tile.url} transition={imageFade(tile.url)} onLoad={() => markImageShown(tile.url)} />
       {tile.more > 0 ? (
         <View className="absolute right-[5px] top-[5px] rounded-full p-[4px]" style={{ backgroundColor: "rgba(0,0,0,0.45)" }}>
           <Icon name="layers" size={12} color="#fff" />

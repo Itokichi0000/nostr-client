@@ -11,7 +11,7 @@ import { useCanSign } from "@/nostr/account";
 import { useTheme } from "@/theme/ThemeProvider";
 import { withAlpha } from "@/theme/themes";
 import { Icon } from "./icons/Icon";
-import { MOTION, Squish } from "./motion";
+import { CURVE, MOTION, Squish, cssCurve } from "./motion";
 import { explainReadonly } from "./note/noteMenu";
 import { t } from "@/i18n";
 
@@ -78,7 +78,7 @@ export function ComposeFab({ hidden: signal, away = false }: { hidden?: HideSign
             transform: [{ translateY: hidden ? SUNK.y : 0 }, { scale: hidden ? SUNK.scale : 1 }],
             transitionProperty: reduced ? undefined : "opacity, transform",
             transitionDuration: hidden ? "160ms" : "260ms",
-            transitionTimingFunction: hidden ? "ease-in" : "cubic-bezier(0.34, 1.45, 0.64, 1)",
+            transitionTimingFunction: hidden ? "ease-in" : cssCurve(CURVE.release),
           } as unknown as ViewStyle
         }
       >

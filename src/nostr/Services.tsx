@@ -173,7 +173,9 @@ export function Services() {
       stop();
       stop = watchReports();
     };
-    const t = setTimeout(run, 1500);
+    // 開いた直後（タイムライン・通知を読み込む 10 秒ほど）を避けて読む。通報の署名の確かめは iPhone で 1 件 15ms ほどかかり、
+    // 開いた直後に百件ほど重なると、画面に出す投稿の確かめと JS を取り合っていた（2026-11-26）
+    const t = setTimeout(run, 8000);
     const again = setInterval(run, 30 * 60_000);
     return () => {
       clearTimeout(t);

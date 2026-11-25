@@ -6,8 +6,10 @@ import { Animated, PanResponder, Platform, View, type StyleProp, type ViewStyle 
 import { useReducedMotion } from "react-native-reanimated";
 
 import { feedback } from "@/lib/feedback";
+import { armedAt, claims, commits, resist, springVelocity } from "@/lib/gesturePhysics";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Icon } from "../icons/Icon";
+import { SPRING } from "../motionTokens";
 
 /** 返信になる距離 */
 export const REPLY_AT = 64;
@@ -17,14 +19,12 @@ const native = Platform.OS !== "web";
 
 /** はらった距離（左が負）を、吹き出しを動かす量にする。境目より先はゴムのように重くする */
 export function pullOffset(dx: number): number {
-  const d = Math.min(0, dx);
-  if (d >= -REPLY_AT) return d;
-  return Math.max(-MAX_PULL, -REPLY_AT - (-d - REPLY_AT) * 0.35);
+  return resist(Math.min(0, dx), REPLY_AT, MAX_PULL - REPLY_AT);
 }
 
-/** 離したときに返信にするか（境目を越えた、または左へ速くはじいた） */
+/** 離したときに返信にするか（止まるはずの位置が境目をこえた。右へはじき戻したら返信しない） */
 export function releasesReply(dx: number, vx: number): boolean {
-  return dx <= -REPLY_AT || (dx < -28 && vx < -0.6);
+  return dx < 0 && commits(dx, vx, REPLY_AT, 28);
 }
 
 export function SwipeReply({
@@ -61,11 +61,12 @@ export function SwipeReply({
     latest.current = { enabled, onReply, reduced };
   });
 
-  const settle = () => {
+  // 離したときの指の速さを、戻るばねに引き継ぐ
+  const settle = (vx = 0) => {
     if (latest.current.reduced) {
       x.setValue(0);
       setDragging(false);
-    } else Animated.spring(x, { toValue: 0, damping: 17, stiffness: 280, mass: 0.8, useNativeDriver: native }).start(() => setDragging(false));
+    } else Animated.spring(x, { toValue: 0, ...SPRING.settle, velocity: springVelocity(vx), useNativeDriver: native }).start(() => setDragging(false));
   };
 
   const responder = useMemo(
@@ -75,7 +76,7 @@ export function SwipeReply({
       PanResponder.create({
         // 吹き出しの中の Pressable（押す・長押し）が先に受け取っていても、左へはっきり動いたら引き取る。
         // 縦の動き（一覧のスクロール）はそのまま一覧に渡す
-        onMoveShouldSetPanResponderCapture: (_e, g) => latest.current.enabled && g.dx < -12 && Math.abs(g.dx) >= Math.abs(g.dy) * 2, // DM の一覧の行（SwipeRow）と同じ条件。ゆるいと斜めの指で縦のスクロールの始まりを奪う
+        onMoveShouldSetPanResponderCapture: (_e, g) => latest.current.enabled && g.dx < 0 && claims(g.dx, g.dy), // DM の一覧の行（SwipeRow）と同じ条件。ゆるいと斜めの指で縦のスクロールの始まりを奪う
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: () => {
           armed.current = false;
@@ -83,7 +84,7 @@ export function SwipeReply({
         },
         onPanResponderMove: (_e, g) => {
           x.setValue(pullOffset(g.dx));
-          const over = g.dx <= -REPLY_AT;
+          const over = armedAt(armed.current, Math.min(0, g.dx), REPLY_AT);
           if (over !== armed.current) {
             armed.current = over;
             if (over) feedback.snap();
@@ -92,7 +93,7 @@ export function SwipeReply({
         onPanResponderRelease: (_e, g) => {
           const felt = armed.current;
           armed.current = false;
-          settle();
+          settle(g.vx);
           if (releasesReply(g.dx, g.vx)) {
             // はじいて境目の手前で決まったときも「コトッ」
             if (!felt) feedback.snap();

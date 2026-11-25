@@ -45,7 +45,8 @@ import { autoTranslate, canTranslateOnDevice } from "@/lib/translate";
 import { useTranslatePrefs } from "@/lib/translatePrefs";
 import { useMinuteNow } from "@/lib/clock";
 import { ListGuard } from "@/components/ListGuard";
-import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
+import { RefreshSmoke, useRefreshTint } from "@/components/RefreshSmoke";
+import { glideToTop } from "@/lib/glideTop";
 import { imagesOf } from "@/lib/parseCache";
 import { trimStats, watchStats } from "@/nostr/stats";
 import { verifyShown } from "@/nostr/verifyShown";
@@ -335,6 +336,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   countRender("NoteList");
   const { colors } = useTheme();
   const frame = usePostLook().frame;
+  const refreshTintColor = useRefreshTint(colors.accent, colors.sub, feed.refreshing);
   // ミュートした人・言葉を含む投稿、この端末で消した投稿は出さない
   const visible = useMuteFilter();
   const deleted = useDeleted((s) => s.ids);
@@ -425,8 +427,11 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
     restoreTimers.current.forEach(clearTimeout);
     restoreTimers.current = [];
     restoreRef.current = null;
-    listRef.current?.scrollToOffset({ offset: 0, animated: true });
+    // 遠いときは近くまで一気に移ってからすべらせる（lib/glideTop.ts）
+    glideToTop(listRef.current);
   });
+  /** タブの押し直し（useScrollToTop）も、同じ戻り方にする */
+  const [tabTopRef] = useState(() => ({ current: { scrollToTop: () => scrollToTop() } }));
 
   // 「ここまで読んだ」：開いたときの印（このあいだは動かさない）と、見えたいちばん新しい投稿の時刻
   const [mark, setMark] = useState(() => ({ id: readMarkId, at: readMarkId ? loadReadMark(readMarkId) : 0 }));
@@ -595,7 +600,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
     listRef.current?.scrollToIndex({ index: markIndex, animated: true, viewPosition: 0.08 });
   };
   // いま開いているタブをもう一度押したら先頭へ
-  useScrollToTop(listRef);
+  useScrollToTop(tabTopRef);
 
   const { setFrozen, showPending } = feed;
   // 「↑ N 件」で新着を差し込んだとき、それまで先頭だった投稿の上に「ここから新しいのろし」の区切りを出す
@@ -843,7 +848,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
                 feedback.refresh();
                 feed.refresh();
               }}
-              tintColor={refreshTint(colors.accent)}
+              tintColor={refreshTintColor}
               colors={[colors.accent]}
               progressBackgroundColor={colors.panel}
             />

@@ -7,6 +7,8 @@ import { useReducedMotion } from "react-native-reanimated";
 import { useWindowInsets } from "@/hooks/useWindowInsets";
 import { useWebKeys } from "@/hooks/useWebKeys";
 import { feedback } from "@/lib/feedback";
+import { armedAt, claims, commits, exitDuration, springVelocity } from "@/lib/gesturePhysics";
+import { createTapGate, DOUBLE_TAP_MS } from "@/lib/tapGesture";
 import { openUrl } from "@/lib/openUrl";
 import { useOverlayOpen } from "@/lib/overlay";
 import type { ImageMeta } from "@/lib/content";
@@ -15,7 +17,7 @@ import { ThemeScope } from "@/theme/ThemeProvider";
 import { Icon } from "../icons/Icon";
 import { SPRING } from "../motionTokens";
 import { Txt } from "../Txt";
-import { IMAGE_FADE_MS } from "@/lib/imageFade";
+import { imageFade, markImageShown } from "@/lib/imageFade";
 import { TapToLoad, useTapToLoad } from "@/components/media/TapToLoad";
 import { onMemoryPressure } from "@/lib/memoryTrim";
 // 細かい動き：画像の予備の URL・全画面で上下のボタンを隠す・説明（ALT）・画像をコピー・小さな画像からそのまま広げる
@@ -227,13 +229,15 @@ function Tile({
           placeholder={img.meta?.blurhash ? { blurhash: img.meta.blurhash } : undefined}
           style={{ width: "100%", height: "100%" }}
           contentFit="cover"
-          transition={IMAGE_FADE_MS}
+          // もう見た写真は、溶かさずにそのまま出す（戻ってきた行でちらつかない。lib/imageFade.ts）
+          transition={imageFade(src.uri)}
           recyclingKey={src.uri}
           // iPhone：枠の大きさで読む（元の大きさで展開してから縮めると、大きな写真 1 枚で数十 MB をいったん使う）。
           // 枠と写真の縦横比がほぼ同じ 1 枚のときだけ（違うと cover で引き伸ばしてぼやける）
           enforceEarlyResizing={earlyResize}
           onLoad={(e) => {
             src.onLoad();
+            markImageShown(src.uri);
             const { width, height } = e.source;
             if (width > 0 && height > 0) {
               const r = width / height;
@@ -345,8 +349,11 @@ export function Gallery({ images }: { images: Img[] }) {
 export const DISMISS_AT = 120;
 /** 離したときに閉じるか */
 export function releasesDismiss(dy: number, vy: number): boolean {
-  return Math.abs(dy) >= DISMISS_AT || (Math.abs(dy) > 40 && Math.abs(vy) > 1 && Math.sign(vy) === Math.sign(dy));
+  // 止まるはずの位置が境目をこえたら閉じる（短く速くはじいても閉じ、途中で逆へはじき戻したら戻る）
+  return commits(dy, vy, DISMISS_AT, 32);
 }
+/** いまの時刻（押した知らせの中で読む） */
+const nowMs = () => Date.now();
 /** ダブルタップで拡大する大きさ（iPhone） */
 const DOUBLE_TAP_ZOOM = 2.5;
 const native = Platform.OS !== "web";
@@ -412,6 +419,7 @@ export function ImageViewer({
   const [drag] = useState(() => new Animated.Value(0));
   const zoomed = useRef(false);
   const closing = useRef(false);
+  const armed = useRef(false);
   // はらい終えた直後の「押す」は数えない（Web 版では、マウスを離したところで押したことになる）
   const dragged = useRef(false);
   const latest = useRef({ onClose, height, reduced });
@@ -424,23 +432,40 @@ export function ImageViewer({
       // eslint-disable-next-line react-hooks/refs
       PanResponder.create({
         // 縦にはっきり動いたときだけ引き取る（横はめくる・拡大した写真は動かす）
-        onMoveShouldSetPanResponderCapture: (_e, g) => !zoomed.current && !closing.current && Math.abs(g.dy) > 14 && Math.abs(g.dy) > Math.abs(g.dx) * 1.6,
+        onMoveShouldSetPanResponderCapture: (_e, g) => !zoomed.current && !closing.current && claims(g.dy, g.dx, 12, 1.6),
         onPanResponderTerminationRequest: () => false,
-        onPanResponderMove: (_e, g) => drag.setValue(g.dy),
+        onPanResponderGrant: () => {
+          armed.current = false;
+        },
+        onPanResponderMove: (_e, g) => {
+          drag.setValue(g.dy);
+          // 閉じる境目を越えた瞬間に 1 回だけ「コトッ」（戻せば外れ、離して閉じたときは鳴らし直さない）
+          const over = armedAt(armed.current, g.dy, DISMISS_AT);
+          if (over !== armed.current) {
+            armed.current = over;
+            if (over) feedback.snap();
+          }
+        },
         onPanResponderRelease: (_e, g) => {
           dragged.current = true;
           setTimeout(() => (dragged.current = false), 400);
+          const felt = armed.current;
+          armed.current = false;
           const { onClose: close, height: h, reduced: r } = latest.current;
           if (releasesDismiss(g.dy, g.vy)) {
             closing.current = true;
-            feedback.snap();
+            if (!felt) feedback.snap();
             if (r) return close();
-            Animated.timing(drag, { toValue: Math.sign(g.dy || 1) * h, duration: 180, useNativeDriver: native }).start(() => close());
+            // 指の速さのまま画面の外へ抜ける
+            const to = Math.sign(g.dy || 1) * h;
+            Animated.timing(drag, { toValue: to, duration: exitDuration(to - g.dy, g.vy), easing: Easing.out(Easing.quad), useNativeDriver: native }).start(() => close());
             return;
           }
-          Animated.spring(drag, { toValue: 0, ...SPRING.settle, useNativeDriver: native }).start();
+          // 離したときの速さを引き継いで、元の位置へ戻る
+          Animated.spring(drag, { toValue: 0, ...SPRING.settle, velocity: springVelocity(g.vy), useNativeDriver: native }).start();
         },
         onPanResponderTerminate: () => {
+          armed.current = false;
           dragged.current = true;
           setTimeout(() => (dragged.current = false), 400);
           Animated.spring(drag, { toValue: 0, ...SPRING.settle, useNativeDriver: native }).start();
@@ -494,19 +519,30 @@ export function ImageViewer({
 
   // iPhone：ダブルタップで拡大・元に戻す（2 本指の拡大は ScrollView がする）。1 回だけなら、少し待ってから上下のボタンを隠す・出す
   const pages = useRef<(ScrollView | null)[]>([]);
-  const lastTap = useRef(0);
+  // 2 回目かどうかは、1 回目を離してから 2 回目に触れるまでで決める（lib/tapGesture.ts。押している長さで窓が短くならない）
+  const [tapGate] = useState(() => createTapGate(DOUBLE_TAP_MS));
   const tapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => void (tapTimer.current && clearTimeout(tapTimer.current)), []);
-  const onTapImage = (i: number, x: number, y: number, now: number) => {
+  const onTapImageIn = () => {
+    if (Platform.OS !== "ios") return;
+    if (tapGate.pressIn(nowMs()) && tapTimer.current) {
+      clearTimeout(tapTimer.current);
+      tapTimer.current = null;
+    }
+  };
+  const onTapImage = (i: number, x: number, y: number) => {
     if (Platform.OS !== "ios") return toggleChrome();
-    if (now - lastTap.current > 280) {
-      lastTap.current = now;
+    if (tapGate.press(nowMs()) === "single") {
       if (tapTimer.current) clearTimeout(tapTimer.current);
-      tapTimer.current = setTimeout(toggleChrome, 290);
+      tapTimer.current = setTimeout(() => {
+        tapTimer.current = null;
+        tapGate.settle();
+        toggleChrome();
+      }, DOUBLE_TAP_MS);
       return;
     }
-    lastTap.current = 0;
     if (tapTimer.current) clearTimeout(tapTimer.current);
+    tapTimer.current = null;
     const sv = pages.current[i] as unknown as { scrollResponderZoomTo?: (r: { x: number; y: number; width: number; height: number; animated?: boolean }) => void } | null;
     if (!sv?.scrollResponderZoomTo) return;
     feedback.tap();
@@ -645,7 +681,8 @@ export function ImageViewer({
                 accessibilityRole="button"
                 accessibilityLabel={img.meta?.alt ? t("画像：{alt}", { alt: img.meta.alt }) : t("画像")}
                 accessibilityHint={chromeOn ? t("押すと上下のボタンを隠します") : t("押すと上下のボタンを出します")}
-                onPress={(e) => onTapImage(i, e.nativeEvent.locationX, e.nativeEvent.locationY, e.nativeEvent.timestamp || Date.now())}
+                onPressIn={onTapImageIn}
+                onPress={(e) => onTapImage(i, e.nativeEvent.locationX, e.nativeEvent.locationY)}
               >
                 <ViewerImage img={img} local={local} width={width} height={pageHeight} />
               </Pressable>

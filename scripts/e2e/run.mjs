@@ -1845,6 +1845,14 @@ test("手ざわり：いいねは届くのを待たずに押した瞬間に手�
   await sleep(900);
   const back = await scaleOf();
   if (Math.abs(back - 1) > 0.005) throw new Error(`離しても元の大きさに戻らない（${back}）`);
+  // すばやく押して離しても、沈んだのが見えてから戻る（MOTION.minPressMs・sinkMs。前は押して離すのが速いと、ほとんど沈まなかった）
+  await page.mouse.down();
+  await page.mouse.up();
+  await sleep(55);
+  const tapped = await scaleOf();
+  if (!(tapped < 0.99)) throw new Error(`すばやく押すと、沈んだのが見えない（${tapped}）`);
+  await sleep(900);
+  if (Math.abs((await scaleOf()) - 1) > 0.005) throw new Error("すばやく押したあと、元の大きさに戻らない");
 
   // スイッチのつまみは、ばねで横にすべる。音の設定の説明に、鳴るときを書いてある。Web 版には触覚の強さを出さない
   await goInApp(page, "/settings?section=effects");
@@ -2767,6 +2775,31 @@ test("偽の署名の投稿は、タイムラインに残らない", async () =>
   await until(() => visible(page, "本物の投稿"), "本物の投稿が出ない", 15_000);
   await sleep(2500);
   if (await visible(page, "偽物の投稿")) throw new Error("署名の偽物がタイムラインに出ている");
+  return page;
+});
+
+test("通知：読んだ通知（開いたときに届く昔のもの）は、通知の一覧を開くまで署名を確かめず、開くと出る", async () => {
+  const me = user("e2e-readalerts-me");
+  const fan = user("e2e-readalerts-fan");
+  const mine = await note(me, "前に反応をもらった投稿", 7200);
+  const old = now() - 3600;
+  for (let i = 0; i < 20; i++) await publish(user(`e2e-readalerts-liker${i}`), { kind: 7, created_at: old + i, content: "+", tags: [["e", mine.id], ["p", me.pk]] });
+  const request = finalizeEvent({ kind: 9734, created_at: old, content: "前の Zap", tags: [["p", me.pk], ["e", mine.id], ["amount", "21000"]] }, fan.sk);
+  await publish(fan, { kind: 9735, created_at: old, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(21)], ["description", JSON.stringify(request)]] });
+  const page = await open(me);
+  // 通知は 30 分前まで読んだことにして開き直す
+  await page.evaluate((k) => localStorage.setItem(k, String(Math.floor(Date.now() / 1000) - 1800)), `sats-os-nostr.alerts.lastSeen.${me.pk}`);
+  await page.context().addInitScript(() => {
+    window.__noroshiVerifyTally = { n: 0 };
+  });
+  await page.goto(page.url());
+  await sleep(5000);
+  const before = await page.evaluate(() => window.__noroshiVerifyTally.n);
+  if (before >= 15) throw new Error(`通知の一覧を開く前に、読んだ通知の署名まで確かめている（${before} 件）`);
+  if ((await page.getByLabel(/通知、未読/).count()) > 0) throw new Error("読んだ通知が未読に数えられた");
+  await page.getByLabel(/^通知/).filter({ visible: true }).first().click();
+  await until(() => visible(page, "21 sats"), "通知の一覧を開いても、読んだ Zap が出ない", 15_000);
+  await until(async () => (await page.evaluate(() => window.__noroshiVerifyTally.n)) - before >= 20, "通知の一覧を開いても、読んだいいねを確かめない", 15_000);
   return page;
 });
 
@@ -6433,9 +6466,9 @@ test("安全：知らない人の DM はリクエストに分かれて未読に�
   await page.getByRole("radio", { name: "フォローしている人の通報：1 人から" }).click();
   await goInApp(page, "/tag/shieldtest");
   await until(() => visible(page, "ハッシュタグが 12 個"), "スパムらしい投稿がたたまれない", 15_000);
-  // 通報は開いて数秒あとに読む。読み終わるのを待ってから確かめる
-  await sleep(5000);
-  if (await visible(page, "通報された人の投稿")) throw new Error("フォローしている人が通報した人の投稿を出している");
+  // 通報は開いて 8 秒あとに読む（開いた直後の重さを避ける。Services.tsx）。読み終わるのを待ってから確かめる
+  await sleep(3000);
+  await until(async () => !(await visible(page, "通報された人の投稿")), "フォローしている人が通報した人の投稿を出している", 20_000);
   return page;
 });
 
@@ -12113,6 +12146,40 @@ test("投稿の速さ：押すとすぐ投稿の画面が閉じ、自分の投�
   return page;
 });
 
+test("投稿の手ざわり：自分の投稿は届くまで淡く出て、リレーに届いたら濃くなる（取り消したものは淡いまま消える）", async () => {
+  const me = user("e2e-postdim-me");
+  const friend = user("e2e-postdim-friend");
+  await profile(me);
+  await profile(friend);
+  await note(friend, "友だちの淡さの投稿", 60);
+  await contacts(me, [friend]);
+  for (const uiStyle of [{ post: "design", actions: "design" }, { post: "simple", actions: "simple" }]) {
+    const page = await open(me, { prefs: { undoSend: true, uiStyle } });
+    await until(() => visible(page, "友だちの淡さの投稿"), "ホームに投稿が出ない", 15_000);
+    // その文の行のまわりの淡さ（祖先の opacity を掛け合わせたもの）
+    const opacityOf = (text) =>
+      page.evaluate((tx) => {
+        const el = [...document.querySelectorAll("div")].find((d) => d.childElementCount === 0 && d.textContent === tx);
+        if (!el) return -1;
+        let o = 1;
+        for (let n = el; n; n = n.parentElement) o *= Number(getComputedStyle(n).opacity);
+        return o;
+      }, text);
+    const body = `淡く出る自分の投稿 ${uiStyle.post}`;
+    await page.getByLabel("投稿する（のろしを上げる）").filter({ visible: true }).first().click();
+    await page.getByLabel("投稿の本文").fill(body);
+    await page.getByRole("button", { name: "のろしを上げる", exact: true }).filter({ visible: true }).last().click();
+    await until(() => visible(page, body), "自分の投稿がホームに出ない", 5000);
+    // 取り消しの時間（5 秒）のあいだは、まだリレーに上げていないので淡い
+    await until(async () => (await opacityOf(body)) > 0 && (await opacityOf(body)) < 0.7, "届く前の自分の投稿が淡くない", 3000);
+    if ((await opacityOf("友だちの淡さの投稿")) < 0.95) throw new Error("ほかの人の投稿まで淡くなった");
+    await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === body), "リレーに届かない", 15_000);
+    await until(async () => (await opacityOf(body)) > 0.95, "届いたあとも自分の投稿が淡いまま", 5000);
+    if ((page.errors ?? []).length > 0) throw new Error(`画面でエラー：${page.errors[0]}`);
+    await page.context().close();
+  }
+});
+
 test("投稿の速さ（リモート署名）：署名アプリの返事が遅くても、押したらすぐ投稿の画面が閉じ、返事が来たら上がる", async () => {
   const me = user("e2e-fast-bunker");
   const bunker = fakeBunker(me);
@@ -13765,10 +13832,8 @@ test("使い捨て投稿（遊び機能・初期オフ・ブラウザと Mac ア
   await until(() => visible(page, "使い捨て投稿はいまは使えません"), "オフのとき、わけを出していない", 10_000);
 
   await turnOnPlay(page, { burner: true });
-  await goInApp(page, "/me");
-  const item = page.getByRole("button", { name: /^使い捨て投稿/ }).filter({ visible: true }).first();
-  await until(async () => (await item.count()) > 0, "オンにしても、メニューに使い捨て投稿が出ない", 15_000);
-  await item.click();
+  // メニューの遊び場は 2026-11-26 に外した。画面へ直に移る
+  await goInApp(page, "/burner");
   await until(() => visible(page, "だれが書いたかは残りませんが、リレーには IP が見えます。消すことはできません。"), "注意の文が出ない", 10_000);
   const input = page.getByLabel("使い捨て投稿の本文").filter({ visible: true }).first();
   const send = page.getByRole("button", { name: "使い捨ての鍵で上げる", exact: true }).filter({ visible: true }).first();
@@ -17699,6 +17764,103 @@ test("描き直しの量：リレーの出入り・新着・反応が続いて�
   const watched = (r) => (r.name === "StoryScreen" ? [r.name] : [r.name, "NoteList", "HomeHeader", "StoriesBar"]);
   const bad = report.flatMap((r) => watched(r).filter((k) => (r.dropAll[k] ?? 0) > 3).map((k) => `${r.name} の ${k} ${r.dropAll[k]} 回`));
   if (bad.length) throw new Error(`リレーの出入り 3 回で、画面ごと描き直した：${bad.join("、")}`);
+  return page;
+});
+
+test("スクロールの手ざわり：ずっと下から先頭へ戻るときは、近くまで一気に移ってからすべらせる（「先頭へ戻る」・タブの押し直し）", async () => {
+  const me = user("e2e-glide-me");
+  const friend = user("e2e-glide-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  for (let i = 0; i < 60; i++) await note(friend, `すべり ${i} ` + "長めの本文です。".repeat(2 + (i % 3)), 60 * (61 - i));
+  const page = await open(me);
+  await until(() => visible(page, /^すべり 59/), "投稿が出ない", 15_000);
+  // いちばん大きくスクロールしている入れもの（一覧）の位置と、先頭へ戻るあいだの位置の記録
+  const watch = () =>
+    page.evaluate(() => {
+      const box = [...document.querySelectorAll("div")].reduce((a, d) => (d.scrollTop > (a?.scrollTop ?? 0) ? d : a), null);
+      const w = window;
+      w.__glide = [];
+      if (box) box.addEventListener("scroll", () => w.__glide.push(box.scrollTop), { passive: true });
+      return box ? box.scrollTop : 0;
+    });
+  const goDown = async () => {
+    await page.mouse.move(195, 500);
+    for (let i = 0; i < 12; i++) {
+      await page.mouse.wheel(0, 900);
+      await sleep(150);
+    }
+    await sleep(900);
+  };
+  const H = await page.evaluate(() => window.innerHeight);
+  const check = async (label) => {
+    await until(async () => (await topVisible(page, /^すべり \d+/)) === "すべり 59", `${label}で先頭へ戻らない`, 10_000);
+    // すべり終わるのを待つ
+    await until(async () => (await page.evaluate(() => Math.min(Infinity, ...window.__glide))) <= 1, `${label}：先頭まで戻っていない`, 5_000);
+    const seen = await page.evaluate(() => window.__glide);
+    if (!seen.length) throw new Error(`${label}：一覧が動いていない`);
+    // 最初に届く位置は、先頭から 1 画面ほど（遠くから全部をすべらせていない）
+    if (seen[0] > H * 1.6) throw new Error(`${label}：遠くから全部をすべらせている（最初の位置 ${Math.round(seen[0])}・画面 ${H}）`);
+  };
+  await goDown();
+  const far = await watch();
+  if (far < H * 3) throw new Error(`下まで読めていない（${Math.round(far)}）`);
+  await page.getByLabel("先頭へ戻る", { exact: true }).filter({ visible: true }).first().click();
+  await check("「先頭へ戻る」");
+  // ホームのタブをもう一度押したときも同じ
+  await sleep(800);
+  await goDown();
+  if ((await watch()) < H * 3) throw new Error("2 回目に下まで読めていない");
+  await page.getByRole("tab", { name: "ホーム", exact: true }).filter({ visible: true }).first().click();
+  await check("ホームのタブの押し直し");
+  return page;
+});
+
+test("はらう手ざわり：境目の上で指がふるえても「コトッ」は 1 回だけ・越えてから逆へはじき戻すと閉じない・越えて止めて離すと閉じる", async () => {
+  const me = user("e2e-swipefeel-me");
+  const author = user("e2e-swipefeel-photo");
+  await profile(author);
+  const target = await note(author, `写真です ${BASE}/e2e/icon-192.png ${BASE}/e2e/icon-512.png`, 60);
+  const page = await open(me);
+  await page.goto(`${BASE}/thread/${target.id}`);
+  const openViewer = async () => {
+    await page.getByLabel(/^画像 1\/2/).filter({ visible: true }).first().click();
+    await until(() => visible(page, "1/2"), "全画面にならない");
+    await sleep(600);
+  };
+  const vp = page.viewportSize();
+  const [x, y0] = [vp.width / 2, vp.height / 2];
+  /** 指の道のり（y の差、または [y の差, 待つ ms]）を動かして離す。重いときに動きがまとめられないよう、大事なところは待つ */
+  const path = async (ys) => {
+    await page.mouse.move(x, y0);
+    await page.mouse.down();
+    for (const step of ys) {
+      const [dy, wait] = Array.isArray(step) ? step : [step, 16];
+      await page.mouse.move(x, y0 + dy);
+      await sleep(wait);
+    }
+    await page.mouse.up();
+    await sleep(800);
+  };
+  const steps = (from, to, n) => Array.from({ length: n }, (_, i) => from + ((to - from) * (i + 1)) / n);
+  const snaps = () => page.evaluate(() => window.__noroshiFeel.filter((f) => f === "snap").length);
+  await openViewer();
+  await page.evaluate(() => (window.__noroshiFeel = []));
+  // 境目（120）の上で行ったり来たり → ゆっくり戻して離す：閉じない・コトッは 1 回だけ
+  // （Web 版の PanResponder は、引き取った位置（最初の 1 歩 ≒ 13px）から数えるので、指はそのぶん先まで動かす）
+  await path([...steps(0, 140, 10), [142, 200], [128, 150], [140, 150], [127, 150], [141, 150], ...steps(141, 30, 20), [30, 200]]);
+  if (!(await visible(page, "1/2"))) throw new Error("境目より手前まで戻して離したのに閉じた");
+  const n = await snaps();
+  if (n !== 1) throw new Error(`境目の上でふるえたときの「コトッ」が ${n} 回（1 回だけのはず）`);
+  // 境目を大きく越えてから、逆へ速くはじき戻して離す：閉じない（途中で止めて戻せる）
+  await path([...steps(0, 200, 10), [200, 150], ...steps(200, 150, 3)]);
+  if (!(await visible(page, "1/2"))) throw new Error("逆へはじき戻したのに閉じた");
+  // 境目を越えて止めてから離す：閉じる（コトッは越えたときの 1 回だけで、離したときに鳴らし直さない）
+  await page.evaluate(() => (window.__noroshiFeel.length = 0));
+  await path([...steps(0, 170, 12), [170, 300]]);
+  await until(async () => !(await visible(page, "1/2")), "境目を越えて離したのに閉じない", 3000);
+  const m = await snaps();
+  if (m !== 1) throw new Error(`越えて離したときの「コトッ」が ${m} 回（1 回だけのはず）`);
   return page;
 });
 

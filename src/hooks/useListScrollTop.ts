@@ -3,13 +3,16 @@
 import { useScrollToTop } from "expo-router";
 import { useRef } from "react";
 
+import { glideToTop, type TopScrollable } from "@/lib/glideTop";
+
 import { useScrollTopSignal } from "@/lib/scrollTopSignal";
 
-type Scrollable = { scrollToOffset: (p: { offset: number; animated?: boolean }) => void };
 
-export function useListScrollTop<T extends Scrollable>() {
+export function useListScrollTop<T extends TopScrollable>() {
   const ref = useRef<T>(null);
-  useScrollToTop(ref);
-  useScrollTopSignal(() => ref.current?.scrollToOffset({ offset: 0, animated: true }));
+  // 遠いときは近くまで一気に移ってからすべらせる（lib/glideTop.ts）
+  const tabTopRef = useRef({ scrollToTop: () => glideToTop(ref.current) });
+  useScrollToTop(tabTopRef);
+  useScrollTopSignal(() => glideToTop(ref.current));
   return ref;
 }

@@ -3406,6 +3406,8 @@ DM：
 - 知らない人の調べ（`shield.ts` の lookup）は、フォロー一覧（kind 3）を多く受け取らない（`lookupLimit`：何人も調べるとき 15、1 人なら 2）・ふだんと索引のリレーだけ（`readRelaySet("index")`）・全員見つかったら待たない。1 つ 20〜50KB の kind 3 を何百も受け取ると、iPhone で 4〜9 秒止まる（2026-11-26）
 - `ScreenOverlays` は見えている画面（`useIsFocused`）だけに置く（上に画面を開いたあとも下の置き場が「いちばん上」に残り、上の画面のメニュー・知らせが出なかった）
 - 公開リレーでの重さは、iPhone シミュレーターを公開リレーの設定でビルドし、コミットしない仕掛けで `diagnostics.ts` の記録をアプリの中のファイル（`expo-file-system` の Documents）に書いて、`xcrun simctl get_app_container … data` で取り出して見られる（Release では console.log がシステムのログに出ない）
+- はらう・引く動きは `lib/gesturePhysics.ts`（`claims`・`rubberBand`・`commits`・`springVelocity`・`exitDuration`・`armedAt`）にそろえる。新しくはらう動きを足すときも、これを使う（画面ごとに境目・ばねの計算を書かない）
+- Zap の受領の中のリクエストの署名は、その場で確かめない（`zapReceipt.ts` の `previewZapReceipt`・`checkZapRequest`、`sigQueue.ts` の `verifyRawInSlices`）。読んだ通知の署名は、通知の一覧・星座を開くまで確かめない（`alerts.ts` の `wantAllAlerts`）。開いた直後に何百件を急ぎの列に積むと、iPhone で数秒止まる（2026-11-26）
 【要確認】：
 
 - iPhone で、シンプルの投稿の下のボタン（数の字を細く・アイコンと数の間を 4）・リポストの見出しの字下げが見やすいか

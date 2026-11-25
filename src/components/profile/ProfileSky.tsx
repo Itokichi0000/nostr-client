@@ -5,7 +5,7 @@ import { Pressable } from "react-native";
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 
 import { useNow } from "@/lib/clock";
-import { IMAGE_FADE_MS } from "@/lib/imageFade";
+import { imageFade, markImageShown } from "@/lib/imageFade";
 import { skyAt } from "@/lib/sky";
 import { useSvgId } from "@/lib/svgId";
 import { useTheme } from "@/theme/ThemeProvider";
@@ -43,7 +43,7 @@ export function ProfileSky({
       className="overflow-hidden bg-chip"
     >
       {banner ? (
-        <Image source={banner} style={{ width: "100%", height: "100%" }} contentFit="cover" transition={IMAGE_FADE_MS} />
+        <Image source={banner} style={{ width: "100%", height: "100%" }} contentFit="cover" transition={imageFade(banner)} onLoad={() => markImageShown(banner)} />
       ) : (
         <Svg width="100%" height={H} viewBox="0 0 390 150" preserveAspectRatio="none">
           <Defs>

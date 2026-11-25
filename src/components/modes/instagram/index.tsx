@@ -10,7 +10,7 @@ import { imagesOf } from "@/components/home/PhotoGrid";
 import { Icon } from "@/components/icons/Icon";
 import { EmptyState } from "@/components/Placeholders";
 import { t } from "@/i18n";
-import { IMAGE_FADE_MS } from "@/lib/imageFade";
+import { imageFade, markImageShown } from "@/lib/imageFade";
 import { STORY_TAG } from "@/nostr/stories";
 import { registerViewMode, type ViewModeProps } from "../registry";
 import { useLiveFeed } from "../modes2Feed";
@@ -31,7 +31,7 @@ const TileView = memo(function TileView({ tile, size }: { tile: Tile; size: numb
       style={({ pressed }) => ({ width: size, height: size, opacity: pressed ? 0.8 : 1 })}
       className="overflow-hidden bg-chip"
     >
-      <Image source={{ uri: tile.url }} style={{ width: size, height: size }} contentFit="cover" recyclingKey={tile.url} transition={IMAGE_FADE_MS} />
+      <Image source={{ uri: tile.url }} style={{ width: size, height: size }} contentFit="cover" recyclingKey={tile.url} transition={imageFade(tile.url)} onLoad={() => markImageShown(tile.url)} />
       {tile.more > 0 ? (
         <View className="absolute right-[5px] top-[5px] rounded-full p-[4px]" style={{ backgroundColor: "rgba(0,0,0,0.45)" }}>
           <Icon name="layers" size={12} color="#fff" />
