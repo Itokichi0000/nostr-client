@@ -80,9 +80,12 @@ export function closeSheet(then?: () => void, opts?: { instant?: boolean }) {
 /** はらって閉じる：見出しのあたりを下へ引くとメニューがついてきて、この距離を越えて離すと閉じる */
 const DISMISS_AT = 90;
 
-/** はらって閉じたばかりの時刻（Web 版では、引いて離したときにブラウザの click も行に届くので、そのあいだの押すを捨てる） */
+/**
+ * はらって閉じたばかりの時刻（Web 版では、引いて離したときにブラウザの click も行に届くので、そのあいだの押すを捨てる）。
+ * iPhone・Android は、引き取った時点で行の押すが取り消されるので捨てない（引いて戻したすぐあとの押しを捨てていた）
+ */
 let lastDragAt = 0;
-const justDragged = () => Date.now() - lastDragAt < 400;
+const justDragged = () => Platform.OS === "web" && Date.now() - lastDragAt < 400;
 const markDragged = () => {
   lastDragAt = Date.now();
 };

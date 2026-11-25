@@ -12297,6 +12297,20 @@ test("癖になる動き：投稿の写真をダブルタップでいいね（�
   await sleep(1500);
   if ((await query({ kinds: [7], authors: [me.pk], "#e": [target.id] })).length !== 1) throw new Error("付けたあとのダブルタップで、いいねをもう 1 つ送った");
   if ((await query({ kinds: [5], authors: [me.pk] })).length > 0) throw new Error("付けたあとのダブルタップで、いいねを取り消した");
+  // ゆっくりめのダブルタップ（押す 120ms・間 170ms・押す 130ms。離すから離すまでは 300ms）も、2 回目に触れたのが
+  // 離してから 260ms のうちならダブルタップ（前は離すから離すまでで数え、全画面が開いて 2 回目がその上に届いていた）
+  await until(async () => (await page.getByTestId("double-tap-heart").count()) === 0, "ハートが消えない", 3000);
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await page.mouse.down();
+  await sleep(120);
+  await page.mouse.up();
+  await sleep(170);
+  await page.mouse.down();
+  await sleep(130);
+  await page.mouse.up();
+  await until(async () => (await page.getByTestId("double-tap-heart").count()) > 0, "ゆっくりめのダブルタップでハートが出ない", 3000);
+  await sleep(600);
+  if (await visible(page, "icon-512.png")) throw new Error("ゆっくりめのダブルタップで全画面が開いた");
   return page;
 });
 
