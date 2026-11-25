@@ -14,6 +14,7 @@ import { ThemeScope, useTheme } from "@/theme/ThemeProvider";
 import { Icon, type IconName } from "../icons/Icon";
 import { useTopHost } from "./hostStack";
 import { CURVE, DURATION, PopIn, PressGlow, SPRING, usePressGlow } from "../motion";
+import { flingMs, rubberBand } from "../motionTokens";
 import { Txt, type Tone } from "../Txt";
 import { t } from "@/i18n";
 
@@ -109,8 +110,8 @@ function useSheetDrag(open: boolean) {
     // 手の動きのときだけ armed を読む（描くときには読まない）
     const moves = {
       onPanResponderMove: (_e: unknown, g: { dy: number }) => {
-        // 上へはゴムのように少しだけ
-        y.set(g.dy > 0 ? g.dy : g.dy / 4);
+        // 上へはゴムのように：引くほど重くなり、少しより先へは行かない（iPhone のシートの上の端と同じ）
+        y.set(g.dy > 0 ? g.dy : rubberBand(g.dy, 60));
         const over = g.dy > DISMISS_AT;
         if (over !== armed.current) {
           armed.current = over;
@@ -124,11 +125,14 @@ function useSheetDrag(open: boolean) {
         // はじいて閉じたとき（境目の手前）も「コトッ」
         if (g.dy > DISMISS_AT || (g.dy > 30 && g.vy > 1.1)) {
           if (!felt) feedback.snap();
-          y.set(withTiming(600, { duration: 170 }));
+          // はじいた速さのまま、指から離れて下へすべり落ちる（速くはじけば速く。決まった長さだと、速いはじきが一瞬止まって見えた）
+          const ms = flingMs(600 - g.dy, g.vy, 110, 240);
+          y.set(withTiming(600, { duration: ms, easing: Easing.out(Easing.quad) }));
           // もう画面の外へ動かしたので、閉じる動きはしない。元の位置へは、次に開いたときに戻す（いま戻すと 1 コマだけ見える）
-          setTimeout(() => closeSheet(undefined, { instant: true }), 150);
+          setTimeout(() => closeSheet(undefined, { instant: true }), Math.max(80, ms - 20));
         } else {
-          y.set(withSpring(0, SPRING.settle));
+          // 戻るときも、離した指の速さを引き継ぐ（指を止めてから離したのか、上へ戻しながら離したのかで、戻り方が変わる）
+          y.set(withSpring(0, { ...SPRING.settle, velocity: g.vy * 1000 }));
         }
       },
       onPanResponderTerminate: () => {

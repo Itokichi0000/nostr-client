@@ -1845,6 +1845,14 @@ test("手ざわり：いいねは届くのを待たずに押した瞬間に手�
   await sleep(900);
   const back = await scaleOf();
   if (Math.abs(back - 1) > 0.005) throw new Error(`離しても元の大きさに戻らない（${back}）`);
+  // すばやく押して離しても、沈んだのが見えてから戻る（MOTION.minPressMs・sinkMs。前は押して離すのが速いと、ほとんど沈まなかった）
+  await page.mouse.down();
+  await page.mouse.up();
+  await sleep(55);
+  const tapped = await scaleOf();
+  if (!(tapped < 0.99)) throw new Error(`すばやく押すと、沈んだのが見えない（${tapped}）`);
+  await sleep(900);
+  if (Math.abs((await scaleOf()) - 1) > 0.005) throw new Error("すばやく押したあと、元の大きさに戻らない");
 
   // スイッチのつまみは、ばねで横にすべる。音の設定の説明に、鳴るときを書いてある。Web 版には触覚の強さを出さない
   await goInApp(page, "/settings?section=effects");

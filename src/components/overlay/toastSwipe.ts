@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, PanResponder, Platform } from "react-native";
 
 import { feedback } from "@/lib/feedback";
-import { SPRING } from "../motionTokens";
+import { SPRING, flingMs } from "../motionTokens";
 
 const AWAY_AT = 70;
 const native = Platform.OS !== "web";
@@ -48,10 +48,13 @@ export function useToastSwipe(enabled: boolean, reduced: boolean, onAway: () => 
               away.current();
               return;
             }
-            Animated.timing(x, { toValue: Math.sign(g.dx || 1) * 420, duration: 180, useNativeDriver: native }).start(() => away.current());
+            // はじいた速さのまま、画面の外へすべって消える
+            const to = Math.sign(g.dx || 1) * 420;
+            Animated.timing(x, { toValue: to, duration: flingMs(to - g.dx, g.vx, 100, 220), useNativeDriver: native }).start(() => away.current());
             return;
           }
-          Animated.spring(x, { toValue: 0, ...SPRING.settle, useNativeDriver: native }).start();
+          // 戻るときも、離した指の速さを引き継ぐ
+          Animated.spring(x, { toValue: 0, ...SPRING.settle, velocity: g.vx, useNativeDriver: native }).start();
         },
         onPanResponderTerminate: () => {
           Animated.spring(x, { toValue: 0, ...SPRING.settle, useNativeDriver: native }).start();

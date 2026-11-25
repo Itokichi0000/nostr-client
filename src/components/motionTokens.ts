@@ -14,6 +14,17 @@ export const MOTION = {
   peek: 0.955,
   /** 沈みきるまでの時間（長押しが決まるころに沈みきる） */
   peekMs: 420,
+  /** 押した行をふわっと塗るまで */
+  glowInMs: 70,
+  /** 離したあと、塗りがゆっくり消えるまで */
+  glowOutMs: 320,
+  /**
+   * すばやく押して離したときも、塗り・沈みをこれだけは見せる（ミリ秒）。押して離すのが 1 コマで終わると、
+   * 押す前の待ち（unstable_pressDelay）の分も含めて、何も起きなかったように見えていた（iPhone の一覧・ボタンは、軽く触れても一瞬光る）
+   */
+  minPressMs: 110,
+  /** Web で、離したあと少し行きすぎて戻るまで（SPRING.release とだいたい同じ長さ） */
+  releaseMs: 420,
 } as const;
 
 /** ばね（Reanimated の withSpring に渡す値）。用途ごとに 1 つずつ */
@@ -69,6 +80,8 @@ export const CURVE = {
   inOut: [0.45, 0, 0.25, 1],
   /** 少しだけ行きすぎて、ぷにっと落ち着く（Web でばねの代わり） */
   springy: [0.34, 1.4, 0.64, 1],
+  /** Web で、押したものを離したときの戻り（SPRING.release の代わり。springy より少しだけ強く弾む） */
+  release: [0.34, 1.45, 0.64, 1],
 } as const;
 
 /** CSS の cubic-bezier(...) の文字列にする */
@@ -104,3 +117,32 @@ export const ENTRANCE = {
   initialRows: 4,
   initialWindowMs: 1000,
 } as const;
+
+/**
+ * 端より先へ引いたときのゴムのような伸び（iPhone のスクロールの端と同じ式）。引いた量が大きくなるほど伸びにくくなり、
+ * dimension より先へは行かない。offset は端を越えた分（正でも負でも）
+ */
+export function rubberBand(offset: number, dimension: number, c = 0.55): number {
+  if (!Number.isFinite(offset) || dimension <= 0) return 0;
+  const d = Math.abs(offset);
+  const out = (1 - 1 / ((d * c) / dimension + 1)) * dimension;
+  return Math.sign(offset) * out;
+}
+
+/**
+ * はじいて閉じるとき、画面の外まですべる長さ（ミリ秒）。はじいた速さ（px/ms、PanResponder の vx・vy）のまま
+ * 残りの距離を進む長さにする。速くはじけば速く、そっと離せばゆっくり（決まった長さだと、速くはじいたのに一瞬止まって見えた）
+ */
+export function flingMs(remaining: number, velocity: number, min = 110, max = 260): number {
+  const v = Math.abs(velocity);
+  const r = Math.abs(remaining);
+  if (!Number.isFinite(r) || r === 0) return min;
+  if (!Number.isFinite(v) || v < 0.05) return max;
+  return Math.round(Math.min(max, Math.max(min, r / v)));
+}
+
+/** 押してから ms 経ったときに、見せる時間の残り（すばやく押して離したとき、塗り・沈みを最後まで見せる分） */
+export function pressHoldLeft(elapsedMs: number, minMs: number = MOTION.minPressMs): number {
+  if (!Number.isFinite(elapsedMs) || elapsedMs < 0) return minMs;
+  return Math.max(0, minMs - elapsedMs);
+}

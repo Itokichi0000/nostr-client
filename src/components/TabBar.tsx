@@ -16,7 +16,7 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { Avatar } from "./Avatar";
 import { Icon, type IconName } from "./icons/Icon";
 import { Kick, useIncreases } from "./Flair";
-import { Bump, MOTION, RELEASE, SINK, SPRING } from "./motion";
+import { Bump, CURVE, MOTION, RELEASE, SINK, SPRING, cssCurve } from "./motion";
 import { Txt } from "./Txt";
 import { t } from "@/i18n";
 
@@ -78,7 +78,7 @@ function TabFaceNative({ shift, lifted, dragging, focused, pressed, children }: 
 }
 
 /** 離したときの戻り方（少しだけ行きすぎて戻る。SPRING とだいたい同じ） */
-const WEB_SPRING = "cubic-bezier(0.34, 1.45, 0.64, 1)";
+const WEB_SPRING = cssCurve(CURVE.release);
 
 /**
  * Web 版（Mac アプリも）のタブの動き。ブラウザの CSS の transition で動かす。下のメニューはいつも見えていて、
@@ -102,7 +102,7 @@ function TabFaceWeb({ shift, lifted, dragging, pressed, children }: TabFaceProps
     gap: 3,
     transform: [{ scale: down && !reduced ? MOTION.pressIcon : 1 }],
     transitionProperty: reduced ? undefined : "transform",
-    transitionDuration: down ? `${MOTION.sinkMs}ms` : "420ms",
+    transitionDuration: down ? `${MOTION.sinkMs}ms` : `${MOTION.releaseMs}ms`,
     transitionTimingFunction: down ? "ease-out" : WEB_SPRING,
   } as unknown as ViewStyle;
   return (
