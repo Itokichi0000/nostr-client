@@ -74,11 +74,24 @@ function Overlay({ story, compact, overlay }: { story: Story; compact: boolean; 
 
 type VideoModule = NonNullable<ReturnType<typeof videoModule>>;
 
+/** 動画の音を消す・出す（片づけ終わった player は投げることがある） */
+function setPlayerMuted(player: { muted: boolean }, on: boolean) {
+  player.muted = on;
+}
+
 /** 動画の Kemuri を再生する（くり返さない・音あり）。見せられるようになったら onReady。ほかの画面を上に開いたら止める */
-function StoryVideoPlayer({ url, mod, paused, onReady }: { url: string; mod: VideoModule; paused?: boolean; onReady?: () => void }) {
+function StoryVideoPlayer({ url, mod, paused, muted, onReady }: { url: string; mod: VideoModule; paused?: boolean; muted?: boolean; onReady?: () => void }) {
   const player = mod.useVideoPlayer(url, (p) => {
     p.loop = false;
+    p.muted = !!muted;
   });
+  useEffect(() => {
+    try {
+      setPlayerMuted(player, !!muted);
+    } catch {
+      // 片づけ終わった player
+    }
+  }, [player, muted]);
   useEffect(() => {
     const sub = player.addListener("statusChange", ({ status }) => {
       if (status === "readyToPlay" || status === "error") onReady?.();
@@ -110,7 +123,7 @@ function StoryVideoPlayer({ url, mod, paused, onReady }: { url: string; mod: Vid
 }
 
 /** 動画の Kemuri：小さなマス・動画の部品がないビルド・封をした動画（まだ開けない）は表紙の絵 */
-function StoryVideo({ story, compact, paused, onReady }: { story: Story; compact: boolean; paused?: boolean; onReady?: () => void }) {
+function StoryVideo({ story, compact, paused, muted, onReady }: { story: Story; compact: boolean; paused?: boolean; muted?: boolean; onReady?: () => void }) {
   const v = story.video!;
   const mod = videoModule();
   const playable = !compact && !!mod && !v.key;
@@ -121,7 +134,7 @@ function StoryVideo({ story, compact, paused, onReady }: { story: Story; compact
   return (
     <View className="flex-1" pointerEvents="none" style={{ backgroundColor: "#000" }}>
       {playable && mod ? (
-        <StoryVideoPlayer url={v.url} mod={mod} paused={paused} onReady={onReady} />
+        <StoryVideoPlayer url={v.url} mod={mod} paused={paused} muted={muted} onReady={onReady} />
       ) : v.poster ? (
         <Image source={{ uri: v.poster }} style={{ width: "100%", height: "100%" }} contentFit={compact ? "cover" : "contain"} accessibilityLabel={t("動画")} />
       ) : (
@@ -145,6 +158,7 @@ export function StoryBody({
   compact = false,
   onReady,
   paused,
+  muted,
   overlay,
 }: {
   story: Story;
@@ -152,6 +166,8 @@ export function StoryBody({
   onReady?: () => void;
   /** 動画の Kemuri を止める（押しているあいだ・画面を離れたとき） */
   paused?: boolean;
+  /** 動画の Kemuri の音を消す */
+  muted?: boolean;
   /** 重ねるもの（ステッカーを押す・答えの集計・作る画面で動かす形） */
   overlay?: StoryOverlayProps;
 }) {
@@ -167,7 +183,7 @@ export function StoryBody({
   if (story.video)
     return (
       <View className="flex-1" pointerEvents="box-none">
-        <StoryVideo story={story} compact={compact} paused={paused} onReady={onReady} />
+        <StoryVideo story={story} compact={compact} paused={paused} muted={muted} onReady={onReady} />
         <Overlay story={story} compact={compact} overlay={overlay} />
         {story.text && !compact ? (
           <View pointerEvents="none" className="absolute bottom-[24px] left-[16px] right-[16px] rounded-[16px] px-[14px] py-[10px]" style={{ backgroundColor: "rgba(0,0,0,0.45)" }}>

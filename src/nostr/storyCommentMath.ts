@@ -57,7 +57,7 @@ export type StoryResponseKind =
   | { type: "reaction"; content: string; emojiUrl: string | null };
 
 /** 読み分けるイベント・rumor の形 */
-export type ResponseEvent = { id?: string; pubkey: string; kind?: number; content: string; tags: string[][]; created_at?: number };
+export type ResponseEvent = { id?: string; pubkey: string; kind?: number; content: string; tags: string[][]; created_at?: number; sig?: string };
 
 /**
  * その Kemuri へのコメント・答え・リアクションか見分ける。違うもの・形の合わないものは null。

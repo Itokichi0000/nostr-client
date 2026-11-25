@@ -59,6 +59,8 @@ export type StoryResponse = {
   tags: string[][];
   /** 封をして届いた・封をして送った（上げた人にしか見えない）もの */
   sealed: boolean;
+  /** 公開のものの署名（コメントにハートを付けるとき、確かめたイベントとして渡す）。封をしたものにはない */
+  sig?: string;
   what: StoryResponseKind;
 };
 
@@ -120,6 +122,7 @@ function makeItem(storyId: string, ev: ResponseEvent & { id: string }, sealed: b
     content: ev.content,
     tags: ev.tags,
     sealed,
+    ...(!sealed && typeof ev.sig === "string" ? { sig: ev.sig } : null),
     what,
   };
 }
@@ -328,7 +331,7 @@ export function useStoryComments(story: StoryTarget | null | undefined): StoryCo
     const out: StoryComment[] = [];
     for (const r of Object.values(items)) {
       if (r.what.type !== "comment" || !visible(r, owner, muted, deleted)) continue;
-      const event = new NDKEvent(undefined, { id: r.id, pubkey: r.pubkey, kind: r.kind, content: r.content, tags: r.tags, created_at: r.createdAt, sig: "" });
+      const event = new NDKEvent(undefined, { id: r.id, pubkey: r.pubkey, kind: r.kind, content: r.content, tags: r.tags, created_at: r.createdAt, sig: r.sig ?? "" });
       const verdict: ShieldVerdict = r.pubkey === owner ? null : shield(event);
       if (verdict?.mode === "hide") continue;
       out.push({ id: r.id, pubkey: r.pubkey, createdAt: r.createdAt, text: r.what.text, parent: r.what.parent, sealed: r.sealed, folded: verdict ? verdict.reasons : null, event });

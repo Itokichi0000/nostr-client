@@ -2,8 +2,9 @@
 // 位置は Kemuri の画面の左上を 0、右下を 1000 とした値（置いたものの中心）。大きさは画面の幅に合わせる（幅 390 のとき 100% が基準）。
 // ステッカーは押せる形の土台：onPressSticker を渡すと押せる（読み上げの名前つき）。答えの集計は results で渡す（StickerFace がそのまま描く）。
 // 色は useTheme のトークン（ステッカーの札）。置いた文字の色は Kemuri の中身の色（タグに入っている値）
-import { memo, useMemo, useState, type ReactNode } from "react";
-import { Pressable, View, type LayoutChangeEvent } from "react-native";
+import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Animated, Easing, Pressable, View, type LayoutChangeEvent } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 import Svg from "react-native-svg";
 
 import { useProfileValue } from "@nostr-dev-kit/react";
@@ -16,6 +17,7 @@ import { decodeDoodle } from "@/lib/doodleCodec";
 import { displayName } from "@/lib/format";
 import { hostLabel } from "@/lib/urlParts";
 import { countdownLeft, MAX_INK_CHARS, percentOf, STORY_COORD, type StickerResult, type StorySticker, type StoryText } from "@/nostr/storyStickers";
+import { ACTION_COLORS } from "@/theme/postLook";
 import { useTheme } from "@/theme/ThemeProvider";
 import { storyFontFamily, storyTextPaint } from "@/theme/storyLook";
 
@@ -184,7 +186,20 @@ function StickerPress({ sticker, onPress, children }: { sticker: StorySticker; o
 }
 
 /** ステッカーの札（unit：幅 390 を 1 とした大きさに、ステッカーの大きさを掛けたもの） */
-export const StickerFace = memo(function StickerFace({ sticker, unit, compact = false, result }: { sticker: StorySticker; unit: number; compact?: boolean; result?: StickerResult }) {
+export const StickerFace = memo(function StickerFace({
+  sticker,
+  unit,
+  compact = false,
+  result,
+  onChoose,
+}: {
+  sticker: StorySticker;
+  unit: number;
+  compact?: boolean;
+  result?: StickerResult;
+  /** 投票・クイズの選択肢を押したとき（見る画面。渡すと選択肢が押せる。答えたあとは押せない） */
+  onChoose?: (index: number) => void;
+}) {
   const { colors } = useTheme();
   const u = Math.max(0.25, unit);
   const px = (n: number) => Math.round(n * u);
@@ -207,20 +222,20 @@ export const StickerFace = memo(function StickerFace({ sticker, unit, compact = 
               const isRight = sticker.type === "quiz" && answered && i === sticker.correct;
               const isWrongMine = sticker.type === "quiz" && answered && counts?.mine === i && i !== sticker.correct;
               const isMine = counts?.mine === i;
-              return (
-                <View
-                  key={i}
-                  style={{
-                    borderRadius: px(10),
-                    backgroundColor: colors.chip,
-                    borderWidth: isMine || isRight ? Math.max(1, px(2)) : 0,
-                    borderColor: isWrongMine ? colors.hot : colors.accent,
-                    overflow: "hidden",
-                    minHeight: px(32),
-                    justifyContent: "center",
-                  }}
-                >
-                  {answered && pct !== null ? <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${pct}%`, backgroundColor: colors.soft }} /> : null}
+              const rowStyle = {
+                borderRadius: px(10),
+                backgroundColor: colors.chip,
+                borderWidth: isMine || isRight ? Math.max(1, px(2)) : 0,
+                // クイズ：正解は緑、自分のちがう答えは赤
+                borderColor: isRight ? ACTION_COLORS.repost : isWrongMine ? colors.hot : colors.accent,
+                overflow: "hidden" as const,
+                minHeight: px(32),
+                justifyContent: "center" as const,
+              };
+              const fill = isRight ? ACTION_COLORS.repost : isWrongMine ? colors.hot : colors.soft;
+              const inner = (
+                <>
+                  {answered && pct !== null ? <GrowBar pct={pct} color={fill} faint={isRight || isWrongMine} /> : null}
                   <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: px(10) }}>
                     <Txt maxFontSizeMultiplier={1} numberOfLines={1} style={{ flex: 1, fontSize: px(13), color: colors.fg, fontWeight: "600" }}>
                       {o}
@@ -231,6 +246,23 @@ export const StickerFace = memo(function StickerFace({ sticker, unit, compact = 
                       </Txt>
                     ) : null}
                   </View>
+                </>
+              );
+              if (onChoose && !answered)
+                return (
+                  <Pressable
+                    key={i}
+                    accessibilityRole="button"
+                    accessibilityLabel={t("{q} に「{o}」と答える", { q: sticker.question, o })}
+                    onPress={() => onChoose(i)}
+                    style={rowStyle}
+                  >
+                    {inner}
+                  </Pressable>
+                );
+              return (
+                <View key={i} style={rowStyle} accessibilityLabel={answered && pct !== null ? t("{o}：{pct}%", { o, pct }) : undefined}>
+                  {inner}
                 </View>
               );
             })}
@@ -313,6 +345,23 @@ export const StickerFace = memo(function StickerFace({ sticker, unit, compact = 
       );
   }
 });
+
+/** 投票・クイズの割合の棒。答えたとき 0 から伸びる（React Native の Animated。ステッカーは 10 個までなので重くない） */
+function GrowBar({ pct, color, faint }: { pct: number; color: string; faint: boolean }) {
+  const reduced = useReducedMotion();
+  const [v] = useState(() => new Animated.Value(reduced ? 1 : 0));
+  useEffect(() => {
+    if (reduced) return;
+    const a = Animated.timing(v, { toValue: 1, duration: 520, easing: Easing.out(Easing.cubic), useNativeDriver: true });
+    a.start();
+    return () => a.stop();
+  }, [v, reduced]);
+  return (
+    <View pointerEvents="none" style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${pct}%` }}>
+      <Animated.View style={{ flex: 1, backgroundColor: color, opacity: faint ? 0.28 : 1, transformOrigin: "left", transform: [{ scaleX: v }] }} />
+    </View>
+  );
+}
 
 /** 残りの時間の文（日・時間・分） */
 export function countdownText(left: number): string {
