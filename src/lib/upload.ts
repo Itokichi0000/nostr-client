@@ -26,6 +26,8 @@ export type PickedMedia = {
   file?: Blob;
   /** はじめの説明（alt）。アプリの中で作った絵（ドット絵など）が付ける。本人が書き直せる */
   alt?: string;
+  /** 動画の長さ（秒。写真を選ぶ部品が教えてくれたときだけ） */
+  duration?: number;
 };
 export type UploadedMedia = { url: string; sha256: string; mime: string; size: number; width?: number; height?: number; alt?: string };
 
@@ -81,6 +83,8 @@ export async function pickMedia({ base64 = false, crop }: { base64?: boolean; cr
     height: a.height || undefined,
     size: a.fileSize || undefined,
     file: a.file ?? undefined,
+    // expo-image-picker の duration はミリ秒
+    duration: a.type === "video" && typeof a.duration === "number" && a.duration > 0 ? a.duration / 1000 : undefined,
   }));
 }
 
