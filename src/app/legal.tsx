@@ -15,7 +15,7 @@ export default function LegalScreen() {
   const legal = legalText();
   const text = legal[which];
   return (
-    <ScreenFrame>
+    <ScreenFrame tone="page">
       <Window title={text.title} onClose={goBack}>
         <ScrollView className="bg-page" contentContainerStyle={{ padding: 18, paddingBottom: 32, gap: 16 }}>
           <View className="gap-[6px]">

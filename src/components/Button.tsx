@@ -32,13 +32,15 @@ type Props = Omit<PressableProps, "children" | "style"> & {
   celebrate?: number;
   /** 横の余白とすき間をつめる（1 行にいくつも並べる、幅のせまい段で文字が切れないように） */
   compact?: boolean;
+  /** 文字を大きくする設定での上限（見出しの右など、決まった幅の枠に置くとき。渡さなければ本文と同じ） */
+  maxFontSizeMultiplier?: number;
 };
 
 const HEIGHT = { sm: 30, md: 36, lg: 46 };
 const FONT = { sm: "text-[12.5px]", md: "text-[14px]", lg: "text-[15.5px]" };
 
 /** 角の丸いボタン。押すと沈み、離すとばねで弾んで戻る（motion.tsx の Squish） */
-export function Button({ label, icon, variant = "outline", size = "md", disabled, style, celebrate, compact, ...rest }: Props) {
+export function Button({ label, icon, variant = "outline", size = "md", disabled, style, celebrate, compact, maxFontSizeMultiplier, ...rest }: Props) {
   const { colors, light } = useTheme();
   // アプリの口調（設定）。よく出るボタンの文だけを変える（lib/toneTable.ts）
   const say = useSay();
@@ -65,6 +67,8 @@ export function Button({ label, icon, variant = "outline", size = "md", disabled
         // 高さ・広がり（height・flex など）を渡されていないボタンは中身の高さのまま。渡されたボタンは今までどおりその大きさいっぱいに塗る
         ...(sized ? null : { flexGrow: 0 }),
         paddingHorizontal: compact ? 10 : size === "sm" ? 12 : 16,
+        // 文字を大きくしたとき、文字が下の厚いふちに付かないよう上下にも少しあける（ふだんの大きさでは高さの下限のほうが大きいので変わらない）
+        paddingVertical: size === "sm" ? 4 : 6,
         flexDirection: "row",
         gap: compact ? 4 : 6,
         alignItems: "center",
@@ -90,7 +94,7 @@ export function Button({ label, icon, variant = "outline", size = "md", disabled
         glyph
       )}
       {label ? (
-        <Txt tone={filled ? "panel" : variant === "accent" ? "accent" : "fg"} className={`${FONT[size]} font-bold`} numberOfLines={1}>
+        <Txt tone={filled ? "panel" : variant === "accent" ? "accent" : "fg"} className={`${FONT[size]} font-bold`} numberOfLines={1} maxFontSizeMultiplier={maxFontSizeMultiplier} style={LABEL}>
           {say(label)}
         </Txt>
       ) : null}
@@ -105,3 +109,5 @@ export function Button({ label, icon, variant = "outline", size = "md", disabled
 }
 
 const ROW: ViewStyle = { flexDirection: "row" };
+/** 幅が足りないときは、はみ出さずに「…」で切る（横に並ぶ段・決まった幅の枠の中） */
+const LABEL = { flexShrink: 1, minWidth: 0 } as const;

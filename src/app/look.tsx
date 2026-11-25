@@ -52,7 +52,8 @@ export default function LookScreen() {
       <Window title={t("色と投稿の見た目")} onClose={goBack}>
         {/* 見本は上に置いたまま（選び方だけを動かす）。高すぎると選び方が見えないので、画面の 4 割ほどまで */}
         <View className="border-b border-line bg-page" style={{ maxHeight: Math.max(240, height * 0.4) }}>
-          <ScrollView>
+          {/* iPhone は scrollsToTop の ScrollView が 2 つあると、ステータスバーを押しても先頭に戻らない。戻すのは下の選び方だけ */}
+          <ScrollView scrollsToTop={false}>
             <LookPreview />
           </ScrollView>
           <PreviewFade />

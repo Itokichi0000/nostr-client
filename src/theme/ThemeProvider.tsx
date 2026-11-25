@@ -1,6 +1,6 @@
 import { vars } from "nativewind";
-import { createContext, useContext, useMemo, type ReactNode } from "react";
-import { useColorScheme, View, type StyleProp, type ViewStyle } from "react-native";
+import { createContext, useContext, useEffect, useMemo, type ReactNode } from "react";
+import { Appearance, Platform, useColorScheme, View, type StyleProp, type ViewStyle } from "react-native";
 
 import { usePrefs } from "@/lib/prefs";
 import { resolveSkin, type Skin } from "./skins";
@@ -35,6 +35,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const base = skinTheme(resolved.skin, resolved.dark, resolved.palette);
   const theme = useMemo(() => themeWithAccent(base, accent), [base, accent]);
   const style = useMemo(() => vars(cssVarsFor(theme)), [theme]);
+  // 選んだ明るさを iPhone・Android の画面にも伝える（キーボード・確かめのダイアログ・ステータスバーが端末の明るさのままにならないように）。
+  // 「端末に合わせる」では unspecified に戻すので、useColorScheme は今までどおり端末の値を返す
+  const dark = resolved.dark;
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    Appearance.setColorScheme(mode === "system" ? "unspecified" : dark ? "dark" : "light");
+  }, [mode, dark]);
 
   return (
     <ThemeContext.Provider value={theme}>

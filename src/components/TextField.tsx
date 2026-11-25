@@ -13,7 +13,7 @@ export function TextField({ className = "", icon, surface = "chip", onFocus, onB
   surface?: "chip" | "panel";
   ref?: Ref<TextInput>;
 }) {
-  const { colors } = useTheme();
+  const { colors, light } = useTheme();
   const [focused, setFocused] = useState(false);
   return (
     <View
@@ -33,6 +33,10 @@ export function TextField({ className = "", icon, surface = "chip", onFocus, onB
         selectionColor={colors.accent}
         // Android の入力欄に出る下線を消す（縁は外の View で出している）
         underlineColorAndroid="transparent"
+        // iPhone のキーボードをアプリの明るさに合わせる（端末がライトでアプリがダークのとき、白いキーボードが浮かないように）
+        keyboardAppearance={light ? "light" : "dark"}
+        // 文字をいちばん大きくしても、欄の中で虫めがねより大きく浮かない上限（さがす画面の欄と同じ）。呼ぶ側で上書きできる
+        maxFontSizeMultiplier={1.3}
         autoCapitalize="none"
         autoCorrect={false}
         spellCheck={false}

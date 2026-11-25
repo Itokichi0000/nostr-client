@@ -234,7 +234,7 @@ export default function RelayInfoScreen() {
   };
 
   return (
-    <ScreenFrame>
+    <ScreenFrame tone="page">
       <Window title={t("リレーの情報")} onClose={goBack}>
         <ScrollView className="bg-page" contentContainerStyle={{ paddingTop: 12, paddingBottom: 28 }}>
           {!url ? (
