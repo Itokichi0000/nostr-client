@@ -115,6 +115,7 @@ function Shell() {
             <Stack.Screen name="events" />
             {/* 左の端から右へはらうのは「前の人」（iOS の戻る操作にしない。閉じるのは下へはらう） */}
             <Stack.Screen name="story/[pubkey]" options={{ animation: "fade", gestureEnabled: false, contentStyle: { backgroundColor: "#000" } }} />
+            <Stack.Screen name="highlight/[naddr]" options={{ animation: "fade", gestureEnabled: false, contentStyle: { backgroundColor: "#000" } }} />
             <Stack.Screen name="story-new" />
             <Stack.Screen name="story-reshare" />
             <Stack.Screen name="story-archive" />

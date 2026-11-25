@@ -21,6 +21,7 @@ import { isStoryTextSize, STORY_BGS, type StoryTextSize } from "@/theme/storyLoo
 
 import { sendFootprint } from "./dm/store";
 import { remember } from "./eventCache";
+import { forgetStoryResponses } from "./storyComments";
 import { signsWithoutAsking } from "./footprints";
 import { useDeleted } from "./hidden";
 import { isMuted, useMutedPubkeys } from "./mute";
@@ -32,8 +33,28 @@ import { verified } from "./sigQueue";
 import { signAndPublishReplaceable, signEvent, withSignerTimeout } from "./signers";
 import { t } from "@/i18n";
 import { CUSTOM_D, CUSTOM_KINDS, CUSTOM_TAGS } from "./customEvents";
+import {
+  addYoursTag,
+  commentsTag,
+  inkTag,
+  readAddYours,
+  readCommentsMode,
+  readInk,
+  readStickers,
+  readTexts,
+  stickerTags,
+  textTags,
+  type StoryAddYours,
+  type StoryCommentsMode,
+  type StorySticker,
+  type StoryText,
+} from "./storyStickers";
 
 export const STORY_KIND = 20;
+/** 動画の Kemuri（NIP-71 の短い動画）。60 秒まで */
+export const STORY_VIDEO_KIND = 22;
+export const STORY_KINDS = [STORY_KIND, STORY_VIDEO_KIND];
+export const MAX_STORY_VIDEO_SEC = 60;
 export const STORY_TAG = CUSTOM_TAGS.story;
 export const STORY_SEC = 24 * 3600;
 export const CLOSE_FRIENDS_KIND = 30000;
@@ -54,6 +75,8 @@ const FROM_TEXT_TAG = CUSTOM_TAGS.storyFromText;
 export type Story = {
   id: string;
   pubkey: string;
+  /** 20（写真・文字）か 22（動画）。前の版で端末に残したものにはないので、ないときは 20 */
+  kind?: 20 | 22;
   createdAt: number;
   expires: number;
   text: string;
@@ -70,6 +93,16 @@ export type Story = {
   quote?: string;
   /** ほかの人の Kemuri を載せたもの（Instagram の「ストーリーズに追加」）。元の人と、文字だけの元の文 */
   from?: { pubkey: string; text?: string };
+  /** 動画の Kemuri（kind 22）。親しい友達だけのものは暗号化して置く（key・nonce・hash で開く）。poster は表紙の絵 */
+  video?: { url: string; mime: string; dim?: string; duration?: number; poster?: string; key?: string; nonce?: string; hash?: string };
+  /** コメント・リアクション・答えを、みんなに見せるか・上げた人にだけか（封をしたものはいつも author） */
+  comments?: StoryCommentsMode;
+  /** ステッカー・置いた文字・手描きの線（nostr/storyStickers.ts。描くのは components/story/StoryLayers.tsx） */
+  stickers?: StorySticker[];
+  texts?: StoryText[];
+  ink?: string;
+  /** 「あなたも」のお題をつないで上げたもの */
+  addYours?: StoryAddYours;
   /** 自分の封をしたけむりを届けた人（端末の中だけ。rumor には入れない） */
   to?: string[];
   /** フォローの人のふつうの写真つき投稿から作ったもの（元の投稿の id）。消すのは投稿の画面から */
@@ -120,7 +153,7 @@ function readJson<T>(key: string, fallback: T): T {
 
 /** イベント（または rumor）のタグから、けむりを読む。けむりでないものは null */
 export function parseStory(e: { id?: string; pubkey: string; created_at?: number; content: string; tags: string[][]; kind?: number }, close = false): Story | null {
-  if (e.kind !== STORY_KIND || !e.id) return null;
+  if ((e.kind !== STORY_KIND && e.kind !== STORY_VIDEO_KIND) || !e.id) return null;
   if (!e.tags.some((t) => t[0] === "t" && t[1] === STORY_TAG)) return null;
   const createdAt = e.created_at ?? 0;
   if (createdAt > nowSec() + FUTURE_GRACE || contentWarning(e.tags) !== null) return null;
@@ -128,33 +161,63 @@ export function parseStory(e: { id?: string; pubkey: string; created_at?: number
   // 24 時間より長くは残さない（期限のないもの・遠い先の期限も 24 時間で消す）
   const expires = Math.min(Number.isFinite(exp) && exp > 0 ? exp : createdAt + STORY_SEC, createdAt + STORY_SEC);
   const imeta = e.tags.find((t) => t[0] === "imeta");
+  const isVideo = e.kind === STORY_VIDEO_KIND;
   let image: Story["image"];
+  let video: Story["video"];
   if (imeta) {
     const field = (k: string) => imeta.find((v) => v.startsWith(`${k} `))?.slice(k.length + 1);
     const url = field("url");
-    const mime = field("m") ?? "image/jpeg";
+    const mime = field("m") ?? (isVideo ? "video/mp4" : "image/jpeg");
     const key = field("decryption-key");
     const nonce = field("decryption-nonce");
     const enc = !!key && !!nonce && field("encryption-algorithm") === "aes-gcm";
-    if (url && isMediaUrl(url) && mime.startsWith("image/"))
-      image = { url, mime, dim: field("dim"), ...(enc ? { key, nonce, hash: field("x") } : {}) };
+    const sealed = enc ? { key, nonce, hash: field("x") } : {};
+    if (!isVideo && url && isMediaUrl(url) && mime.startsWith("image/")) image = { url, mime, dim: field("dim"), ...sealed };
+    if (isVideo && url && isMediaUrl(url) && mime.startsWith("video/")) {
+      const dur = Number(field("duration"));
+      // 60 秒をこえる動画は Kemuri として扱わない（長さが書いていないものは、見る画面が 60 秒で次へ送る）
+      if (Number.isFinite(dur) && dur > MAX_STORY_VIDEO_SEC + 0.5) return null;
+      const poster = field("image");
+      video = {
+        url,
+        mime,
+        dim: field("dim"),
+        ...(Number.isFinite(dur) && dur > 0 ? { duration: dur } : {}),
+        ...(poster && isMediaUrl(poster) ? { poster } : {}),
+        ...sealed,
+        ...(!enc && field("x") ? { hash: field("x") } : {}),
+      };
+    }
   }
+  // 動画の Kemuri は動画がなければ Kemuri でない
+  if (isVideo && !video) return null;
   const text = e.content.slice(0, 500);
   const q = tagValue(e.tags, "q");
   const quote = q && HEX.test(q) ? q : undefined;
   const fromPk = tagValue(e.tags, FROM_TAG);
   const from = fromPk && HEX.test(fromPk) ? { pubkey: fromPk, text: tagValue(e.tags, FROM_TEXT_TAG)?.slice(0, 500) || undefined } : undefined;
-  if (!image && !text.trim() && !quote && !from?.text) return null;
+  const stickers = readStickers(e.tags);
+  const texts = readTexts(e.tags);
+  const ink = readInk(e.tags);
+  if (!image && !video && !text.trim() && !quote && !from?.text && stickers.length === 0 && texts.length === 0 && !ink) return null;
   const bg = tagValue(e.tags, BG_TAG);
   const size = tagValue(e.tags, SIZE_TAG);
+  const addYours = readAddYours(e.tags);
   return {
     id: e.id,
     pubkey: e.pubkey,
+    kind: isVideo ? STORY_VIDEO_KIND : STORY_KIND,
     createdAt,
     expires,
     text,
     image,
+    ...(video ? { video } : {}),
     close,
+    comments: readCommentsMode(e.tags, close),
+    ...(stickers.length > 0 ? { stickers } : {}),
+    ...(texts.length > 0 ? { texts } : {}),
+    ...(ink ? { ink } : {}),
+    ...(addYours ? { addYours } : {}),
     ...(close && tagValue(e.tags, AUDIENCE_TAG) === "chosen" ? { audience: "chosen" as const } : {}),
     ...(bg && STORY_BGS.some((b) => b.id === bg) ? { bg } : {}),
     ...(isStoryTextSize(size) ? { size } : {}),
@@ -169,7 +232,7 @@ const PICTURE_KIND = 20;
 
 /** 写真のありそうな投稿か（署名を確かめる前の、軽い見分け） */
 function maybePhotoPost(e: NDKEvent): boolean {
-  // Kemuri のハイライト（期限なしで上げ直した写真。遊び機能 storyHighlights）は、Kemuri の列に戻さない
+  // Kemuri のハイライト（期限なしで上げ直した写真）は、Kemuri の列に戻さない
   if (e.kind === PICTURE_KIND) return !e.tags.some((t) => t[0] === CUSTOM_TAGS.storyHighlight);
   return e.kind === NDKKind.Text && (MAYBE_IMAGE.test(e.content) || e.tags.some((t) => t[0] === "imeta"));
 }
@@ -529,6 +592,8 @@ export function forgetStories(owner: string) {
     saveTimer = null;
   }
   for (const key of [closeKey, seenKey, mutedKey, viewsKey, archiveKey, chosenKey, viewedKey]) kv.removeItem(key(owner));
+  // 封をして届いた・送ったコメント・答え・リアクション（storyComments.ts）
+  forgetStoryResponses(owner);
 }
 
 export function markStorySeen(id: string) {
@@ -633,8 +698,8 @@ function startPublicStories(authors: string[]): PublicStoriesWatch {
     pending = [];
   };
   const onEvent = (e: NDKEvent) => {
-    // 写真のない投稿がほとんどなので、署名を確かめる前に落とす
-    if (!maybePhotoPost(e)) return;
+    // 写真のない投稿がほとんどなので、署名を確かめる前に落とす（動画の Kemuri は parseStory が見分ける）
+    if (!maybePhotoPost(e) && e.kind !== STORY_VIDEO_KIND) return;
     // id が中身と合うか・署名が正しいかを確かめてから使う（verified が id を中身から計算し直す）
     void verified(e).then((ok) => {
       if (!ok) return;
@@ -674,7 +739,7 @@ function startPublicStories(authors: string[]): PublicStoriesWatch {
       [known, from],
     ] as const) {
       if (people.length === 0) continue;
-      reads.push(ndk.subscribe({ kinds: [STORY_KIND], authors: [...people], since }, { closeOnEose: true, cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, onEvent }));
+      reads.push(ndk.subscribe({ kinds: STORY_KINDS, authors: [...people], since }, { closeOnEose: true, cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, onEvent }));
       reads.push(readPhotosOf([...people], since));
     }
     while (reads.length > 20) reads.shift()?.stop();
@@ -684,7 +749,7 @@ function startPublicStories(authors: string[]): PublicStoriesWatch {
   const listen = () => {
     live?.stop();
     live = ndk.subscribe(
-      { kinds: [STORY_KIND], authors: who, since: nowSec() - 60 },
+      { kinds: STORY_KINDS, authors: who, since: nowSec() - 60 },
       { closeOnEose: false, cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, onEvent },
     );
   };
@@ -788,7 +853,21 @@ export function useStoryRings(authors: Set<string> | null, withMuted = false): S
 // ─── 上げる・消す ─────────────────────────────────────
 
 /** けむりの写真。親しい友達だけのものは暗号化して置いたもの（key・nonce） */
-export type StoryMedia = { url: string; mime: string; sha256?: string; width?: number; height?: number; key?: string; nonce?: string };
+export type StoryMedia = {
+  url: string;
+  mime: string;
+  sha256?: string;
+  width?: number;
+  height?: number;
+  key?: string;
+  nonce?: string;
+  /** 動画の長さ（秒。60 秒まで）と表紙の絵（https） */
+  duration?: number;
+  poster?: string;
+};
+
+/** 動画の Kemuri として上げるか（mime が video/*） */
+export const isVideoMedia = (m: StoryMedia | undefined) => !!m && m.mime.startsWith("video/");
 
 /** けむりの見た目と紹介する投稿・消えるまでの時間 */
 export type StoryOptions = {
@@ -798,6 +877,13 @@ export type StoryOptions = {
   hours?: number;
   /** ほかの人の Kemuri を載せるとき：元の id・人・文字だけの元の文 */
   from?: { id: string; pubkey: string; text?: string };
+  /** コメントをみんなに見せるか・自分にだけか（封をした Kemuri では使わない。いつも本人にだけ） */
+  comments?: StoryCommentsMode;
+  stickers?: StorySticker[];
+  texts?: StoryText[];
+  /** 手描きの線（lib/doodleCodec.ts の encodeDoodle で縮めたもの） */
+  ink?: string;
+  addYours?: StoryAddYours;
 };
 
 function storyTags(media: StoryMedia | undefined, at: number, opt: StoryOptions = {}): string[][] {
@@ -809,10 +895,19 @@ function storyTags(media: StoryMedia | undefined, at: number, opt: StoryOptions 
   } else if (opt.quote && HEX.test(opt.quote.id)) tags.push(opt.quote.author && HEX.test(opt.quote.author) ? ["q", opt.quote.id, "", opt.quote.author] : ["q", opt.quote.id]);
   if (!media && opt.bg && STORY_BGS.some((b) => b.id === opt.bg)) tags.push([BG_TAG, opt.bg]);
   if (!media && opt.size) tags.push([SIZE_TAG, opt.size]);
+  if (opt.comments === "author") tags.push(commentsTag("author"));
+  if (opt.stickers?.length) tags.push(...stickerTags(opt.stickers));
+  if (opt.texts?.length) tags.push(...textTags(opt.texts));
+  const ink = inkTag(opt.ink);
+  if (ink) tags.push(ink);
+  const addYours = opt.addYours ? addYoursTag(opt.addYours) : null;
+  if (addYours) tags.push(addYours);
   if (media) {
     const im = ["imeta", `url ${media.url}`, `m ${media.mime}`];
     if (media.sha256) im.push(`x ${media.sha256}`);
     if (media.width && media.height) im.push(`dim ${media.width}x${media.height}`);
+    if (isVideoMedia(media) && media.duration && media.duration > 0) im.push(`duration ${Math.min(MAX_STORY_VIDEO_SEC, Math.round(media.duration * 10) / 10)}`);
+    if (isVideoMedia(media) && media.poster && isMediaUrl(media.poster)) im.push(`image ${media.poster}`);
     if (media.key && media.nonce) im.push("encryption-algorithm aes-gcm", `decryption-key ${media.key}`, `decryption-nonce ${media.nonce}`);
     tags.push(im);
   }
@@ -823,7 +918,7 @@ function storyTags(media: StoryMedia | undefined, at: number, opt: StoryOptions 
 export async function postPublicStory(text: string, media?: StoryMedia, opt?: StoryOptions): Promise<void> {
   if (!ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
   const at = nowSec();
-  const ev = new NDKEvent(ndk, { kind: STORY_KIND, content: text.trim(), tags: storyTags(media, at, opt), created_at: at });
+  const ev = new NDKEvent(ndk, { kind: isVideoMedia(media) ? STORY_VIDEO_KIND : STORY_KIND, content: text.trim(), tags: storyTags(media, at, opt), created_at: at });
   await signEvent(ev);
   await publishFast(ev);
   const s = parseStory(ev.rawEvent() as Parameters<typeof parseStory>[0]);
@@ -836,9 +931,10 @@ export async function postPublicStory(text: string, media?: StoryMedia, opt?: St
  */
 export function buildPrivateStory(owner: string, text: string, media?: StoryMedia, opt?: StoryOptions & { chosen?: boolean }): NDKEvent {
   const at = nowSec();
-  const tags = storyTags(media, at, opt);
+  // 封をした Kemuri のコメントはいつも本人にだけ（noroshi-comments は付けない。読むときに author と決まる）
+  const tags = storyTags(media, at, { ...opt, comments: undefined });
   if (opt?.chosen) tags.push([AUDIENCE_TAG, "chosen"]);
-  const rumor = new NDKEvent(ndk, { kind: STORY_KIND, content: text.trim(), tags, created_at: at, pubkey: owner });
+  const rumor = new NDKEvent(ndk, { kind: isVideoMedia(media) ? STORY_VIDEO_KIND : STORY_KIND, content: text.trim(), tags, created_at: at, pubkey: owner });
   rumor.id = rumor.getEventHash();
   return rumor;
 }
@@ -853,22 +949,38 @@ export function rememberOwnPrivateStory(owner: string, rumor: NDKEvent, to: stri
 
 /** 記録のけむりを、もう一度みんなに上げる（みんなに上げたものだけ。封をして届けたものを公開にしない） */
 export async function repostStory(s: Story): Promise<void> {
-  if (s.close || s.image?.key) throw new Error(t("親しい友達・選んだ人だけの Kemuri は、みんなに上げ直せません"));
-  const [w, h] = (s.image?.dim ?? "").split("x").map(Number);
-  const media: StoryMedia | undefined = s.image
-    ? { url: s.image.url, mime: s.image.mime, sha256: s.image.hash, ...(w > 0 && h > 0 ? { width: w, height: h } : {}) }
-    : undefined;
-  await postPublicStory(s.text, media, {
+  if (s.close || s.image?.key || s.video?.key) throw new Error(t("親しい友達・選んだ人だけの Kemuri は、みんなに上げ直せません"));
+  await postPublicStory(s.text, storyMediaOf(s), {
     bg: s.bg,
     size: s.size,
     quote: s.quote && !s.from ? { id: s.quote } : undefined,
     from: s.from && s.quote ? { id: s.quote, pubkey: s.from.pubkey, text: s.from.text } : undefined,
+    comments: s.comments,
+    stickers: s.stickers,
+    texts: s.texts,
+    ink: s.ink,
+    addYours: s.addYours,
   });
+}
+
+/** 上げてある Kemuri の写真・動画を、もう一度上げるときの形にする（暗号化したものは呼ぶ側で除く） */
+export function storyMediaOf(s: Story): StoryMedia | undefined {
+  const m = s.video ?? s.image;
+  if (!m) return undefined;
+  const [w, h] = (m.dim ?? "").split("x").map(Number);
+  return {
+    url: m.url,
+    mime: m.mime,
+    sha256: m.hash,
+    ...(w > 0 && h > 0 ? { width: w, height: h } : {}),
+    ...(s.video?.duration ? { duration: s.video.duration } : {}),
+    ...(s.video?.poster ? { poster: s.video.poster } : {}),
+  };
 }
 
 /** ほかの人の Kemuri を載せられるか（みんなに上げたものだけ。封をして届いたもの・投稿から作ったものは載せない） */
 export function canReshare(s: Story, me: string | null | undefined): boolean {
-  return !!me && s.pubkey !== me && !s.close && !s.image?.key && !s.note && !s.from;
+  return !!me && s.pubkey !== me && !s.close && !s.image?.key && !s.video?.key && !s.note && !s.from;
 }
 
 /**
@@ -878,11 +990,7 @@ export function canReshare(s: Story, me: string | null | undefined): boolean {
 export async function reshareStory(s: Story, caption: string): Promise<void> {
   const me = useStories.getState().owner;
   if (!canReshare(s, me)) throw new Error(t("この Kemuri は載せられません（みんなに上げたものだけ）"));
-  const [w, h] = (s.image?.dim ?? "").split("x").map(Number);
-  const media: StoryMedia | undefined = s.image
-    ? { url: s.image.url, mime: s.image.mime, sha256: s.image.hash, ...(w > 0 && h > 0 ? { width: w, height: h } : {}) }
-    : undefined;
-  await postPublicStory(caption, media, { bg: s.bg, size: s.size, from: { id: s.id, pubkey: s.pubkey, text: s.image ? undefined : s.text } });
+  await postPublicStory(caption, storyMediaOf(s), { bg: s.bg, size: s.size, from: { id: s.id, pubkey: s.pubkey, text: s.image || s.video ? undefined : s.text } });
 }
 
 /** 自分のけむりを消す（みんなのものは削除のイベント、親しい友達のものは手元から） */
@@ -890,7 +998,7 @@ export async function deleteStory(s: Story): Promise<void> {
   const { owner } = useStories.getState();
   if (!s.close) {
     if (!ndk.signer) throw new Error(t("署名方式でログインすると使えます"));
-    const del = new NDKEvent(ndk, { kind: 5, content: "", tags: [["e", s.id], ["k", String(STORY_KIND)]] });
+    const del = new NDKEvent(ndk, { kind: 5, content: "", tags: [["e", s.id], ["k", String(s.kind ?? STORY_KIND)]] });
     await signEvent(del);
     await publishFast(del);
   }

@@ -2,7 +2,8 @@
 // 見る画面（story/[pubkey].tsx）・作る画面の見本（story-new.tsx）・記録（story-archive.tsx）で同じものを使う。
 // 押す場所（前・次）はこの下に置くので、カードのほかは押されない（pointerEvents）
 import { Image } from "expo-image";
-import { useEffect, useState } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
@@ -11,6 +12,8 @@ import { useProfileValue } from "@nostr-dev-kit/react";
 
 import { Avatar } from "@/components/Avatar";
 import { QuoteCard } from "@/components/note/NoteContent";
+import { videoModule } from "@/components/note/VideoPlayer";
+import { StoryLayers, type StoryLayersProps } from "@/components/story/StoryLayers";
 import { Txt } from "@/components/Txt";
 import { displayName, readable } from "@/lib/format";
 import { useSvgId } from "@/lib/svgId";
@@ -61,20 +64,136 @@ export function StoryBackdrop({ bg }: { bg?: string }) {
   );
 }
 
+/** Kemuri に重ねるもの（置いた文字・ステッカー・手描きの線）。見る画面はステッカーを押せるよう onPressSticker・results を渡す */
+export type StoryOverlayProps = Pick<StoryLayersProps, "onPressSticker" | "results" | "renderSticker" | "renderText">;
+
+function Overlay({ story, compact, overlay }: { story: Story; compact: boolean; overlay?: StoryOverlayProps }) {
+  if (!story.texts?.length && !story.stickers?.length && !story.ink) return null;
+  return <StoryLayers texts={story.texts} stickers={story.stickers} ink={story.ink} compact={compact} {...overlay} />;
+}
+
+type VideoModule = NonNullable<ReturnType<typeof videoModule>>;
+
+/** 動画の音を消す・出す（片づけ終わった player は投げることがある） */
+function setPlayerMuted(player: { muted: boolean }, on: boolean) {
+  player.muted = on;
+}
+
+/** 動画の Kemuri を再生する（くり返さない・音あり）。見せられるようになったら onReady。ほかの画面を上に開いたら止める */
+function StoryVideoPlayer({ url, mod, paused, muted, onReady }: { url: string; mod: VideoModule; paused?: boolean; muted?: boolean; onReady?: () => void }) {
+  const player = mod.useVideoPlayer(url, (p) => {
+    p.loop = false;
+    p.muted = !!muted;
+  });
+  useEffect(() => {
+    try {
+      setPlayerMuted(player, !!muted);
+    } catch {
+      // 片づけ終わった player
+    }
+  }, [player, muted]);
+  useEffect(() => {
+    const sub = player.addListener("statusChange", ({ status }) => {
+      if (status === "readyToPlay" || status === "error") onReady?.();
+    });
+    return () => sub.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [player]);
+  useEffect(() => {
+    try {
+      if (paused) player.pause();
+      else player.play();
+    } catch {
+      // 片づけ終わった player
+    }
+  }, [player, paused]);
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        try {
+          player.pause();
+        } catch {
+          // 片づけ終わった player
+        }
+      },
+      [player],
+    ),
+  );
+  return <mod.VideoView player={player} style={{ width: "100%", height: "100%" }} contentFit="contain" nativeControls={false} />;
+}
+
+/** 動画の Kemuri：小さなマス・動画の部品がないビルド・封をした動画（まだ開けない）は表紙の絵 */
+function StoryVideo({ story, compact, paused, muted, onReady }: { story: Story; compact: boolean; paused?: boolean; muted?: boolean; onReady?: () => void }) {
+  const v = story.video!;
+  const mod = videoModule();
+  const playable = !compact && !!mod && !v.key;
+  useEffect(() => {
+    if (!playable) onReady?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [story.id, playable]);
+  return (
+    <View className="flex-1" pointerEvents="none" style={{ backgroundColor: "#000" }}>
+      {playable && mod ? (
+        <StoryVideoPlayer url={v.url} mod={mod} paused={paused} muted={muted} onReady={onReady} />
+      ) : v.poster ? (
+        <Image source={{ uri: v.poster }} style={{ width: "100%", height: "100%" }} contentFit={compact ? "cover" : "contain"} accessibilityLabel={t("動画")} />
+      ) : (
+        <View className="flex-1 items-center justify-center">
+          <Txt className="text-[13px] font-bold" style={{ color: "#fff" }} maxFontSizeMultiplier={1}>
+            {t("動画")}
+          </Txt>
+        </View>
+      )}
+    </View>
+  );
+}
+
 /**
  * compact：記録の小さなマス（文字を小さく、カードを出さない）。
  * onReady：見せられるようになったら呼ぶ（写真は読み終わったとき・読めなかったとき、文字だけのものはすぐ）。
  * 見る画面はこれを待ってから時間を進める（読み込み中に次へ送ってしまわないように。Instagram と同じ）
  */
-export function StoryBody({ story, compact = false, onReady }: { story: Story; compact?: boolean; onReady?: () => void }) {
+export function StoryBody({
+  story,
+  compact = false,
+  onReady,
+  paused,
+  muted,
+  overlay,
+}: {
+  story: Story;
+  compact?: boolean;
+  onReady?: () => void;
+  /** 動画の Kemuri を止める（押しているあいだ・画面を離れたとき） */
+  paused?: boolean;
+  /** 動画の Kemuri の音を消す */
+  muted?: boolean;
+  /** 重ねるもの（ステッカーを押す・答えの集計・作る画面で動かす形） */
+  overlay?: StoryOverlayProps;
+}) {
   const uri = useStoryImage(story.image);
   const hasImage = !!story.image;
+  const hasVideo = !!story.video;
   useEffect(() => {
-    if (!hasImage) onReady?.();
-    // 文字だけのものは、出したらすぐ
+    if (!hasImage && !hasVideo) onReady?.();
+    // 文字だけのものは、出したらすぐ（動画は StoryVideo が呼ぶ）
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [story.id, hasImage]);
+  }, [story.id, hasImage, hasVideo]);
   if (story.from) return <ResharedStory story={story} uri={uri} compact={compact} onReady={onReady} />;
+  if (story.video)
+    return (
+      <View className="flex-1" pointerEvents="box-none">
+        <StoryVideo story={story} compact={compact} paused={paused} muted={muted} onReady={onReady} />
+        <Overlay story={story} compact={compact} overlay={overlay} />
+        {story.text && !compact ? (
+          <View pointerEvents="none" className="absolute bottom-[24px] left-[16px] right-[16px] rounded-[16px] px-[14px] py-[10px]" style={{ backgroundColor: "rgba(0,0,0,0.45)" }}>
+            <Txt className="text-[15px] leading-[22px]" style={{ color: "#fff" }}>
+              {story.text}
+            </Txt>
+          </View>
+        ) : null}
+      </View>
+    );
   if (story.image)
     return (
       <View className="flex-1 justify-center" pointerEvents="box-none" style={{ backgroundColor: "#000" }}>
@@ -98,6 +217,7 @@ export function StoryBody({ story, compact = false, onReady }: { story: Story; c
             </Txt>
           </View>
         ) : null}
+        <Overlay story={story} compact={compact} overlay={overlay} />
       </View>
     );
   const look = storyBg(story.bg);
@@ -125,6 +245,7 @@ export function StoryBody({ story, compact = false, onReady }: { story: Story; c
           </Txt>
         </View>
       ) : null}
+      <Overlay story={story} compact={compact} overlay={overlay} />
     </View>
   );
 }

@@ -50,7 +50,19 @@ export const CUSTOM_TAGS = {
   storyFrom: "noroshi-from",
   /** ほかの人の Kemuri を載せたとき：元の文（元が消えても見えるように） */
   storyFromText: "noroshi-from-text",
-  /** ハイライト（遊び機能 storyHighlights）：Kemuri を期限のない写真の投稿（kind 20）として上げ直したもの。値は元の Kemuri の id */
+  /** コメントをみんなに見せるか（"everyone"）、上げた人にだけか（"author"）。nostr/storyStickers.ts */
+  storyComments: "noroshi-comments",
+  /** ステッカー（投票・質問・クイズ・絵文字スライダー・カウントダウン・メンション・リンク・「あなたも」）。nostr/storyStickers.ts */
+  storySticker: "noroshi-sticker",
+  /** 置いた文字（位置・大きさ・色・書体・寄せ・回転・地）。nostr/storyStickers.ts */
+  storyText: "noroshi-text",
+  /** 写真・地の上にペンで描いた線（lib/doodleCodec.ts で縮めたもの） */
+  storyInk: "noroshi-ink",
+  /** 「あなたも」のお題をつないで上げた Kemuri：元の Kemuri の id とお題 */
+  storyAddYours: "noroshi-addyours",
+  /** ステッカーの答え（コメント kind 1111 に付ける）：ステッカーの id と値。nostr/storyComments.ts */
+  storyAnswer: "noroshi-answer",
+  /** ハイライト：Kemuri を期限のない投稿（写真・文字は kind 20、動画は kind 22）として上げ直したもの。値は元の Kemuri の id */
   storyHighlight: "noroshi-highlight",
   // ── 落書き：kind 1 から描き順のイベント（kind 2773）を指す（nostr/doodleSpec.ts・docs/doodle.md）
   doodleRef: DOODLE_REF_TAG,
@@ -126,8 +138,10 @@ export const CUSTOM_D = {
   peopleListPrefix: "noroshi-list-",
   /** 自分で作ったブックマークのフォルダ（NIP-51 kind 30003）。うしろに乱数が付く */
   bookmarkFolderPrefix: "noroshi-folder-",
-  /** Kemuri のハイライトの並び（NIP-51 の写真のまとまり kind 30006。遊び機能 storyHighlights） */
+  /** Kemuri のハイライトの前の版の 1 つだけのまとまり（NIP-51 kind 30006）。読むだけ。書くときに新しい形へ移す */
   storyHighlights: "noroshi-highlights",
+  /** Kemuri のハイライトの名前つきのまとまり（NIP-51 kind 30006）。うしろに乱数が付く */
+  storyHighlightPrefix: "noroshi-highlight-",
   /** 今ひま（話しかけて OK）：NIP-38 のユーザーステータス kind 30315。本文はひとこと、expiration で消える（nostr/presenceMath.ts） */
   chatStatus: "noroshi-chat",
   /** オンライン：NIP-38 kind 30315。設定でオンにした人だけ、開いているあいだ 5 分ごとに出し直し 10 分で消える（nostr/presenceMath.ts） */

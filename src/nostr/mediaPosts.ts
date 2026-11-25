@@ -83,7 +83,7 @@ export function pictureImages(e: { kind?: number; tags: string[][] }): PictureIm
 
 /**
  * Noroshi の Kemuri（ストーリー）か。タイムラインには出さない。
- * Kemuri のハイライト（遊び機能 storyHighlights。期限なしで上げ直した写真）も同じく出さない（プロフィールのハイライトのカードだけに出す）
+ * Kemuri のハイライト（期限なしで上げ直した写真・動画）も同じく出さない（プロフィールのハイライトだけに出す）
  */
 export const isStoryEvent = (e: Pick<NDKEvent, "tags">) => e.tags.some((t) => (t[0] === "t" && t[1] === STORY_TAG) || t[0] === HIGHLIGHT_TAG);
 
@@ -193,18 +193,21 @@ export function latestAddressableIds(events: NDKEvent[]): Set<string> | null {
   return latest ? new Set([...latest.values()].map((e) => e.id)) : null;
 }
 
+/** Kemuri（ストーリー）の写真（kind 20）・動画（kind 22）か。タイムライン・ショート動画・写真のタブには出さない */
+const isKemuriMedia = (e: NDKEvent) => (isPictureKind(e.kind) || e.kind === 22) && isStoryEvent(e);
+
 /** タイムラインに出すか：Kemuri（ストーリー）は出さない。置き換え型の動画は新しい版だけ */
 export function mediaFeedFilter(events: NDKEvent[]): (e: NDKEvent) => boolean {
   const keep = latestAddressableIds(events);
   return (e) => {
-    if (isPictureKind(e.kind) && isStoryEvent(e)) return false;
+    if (isKemuriMedia(e)) return false;
     if (keep && ADDRESSABLE.has(e.kind ?? 0) && !keep.has(e.id)) return false;
     return true;
   };
 }
 
 /** 一覧に、置き換え型の動画・写真の投稿があるか（なければ絞り込みを足さない） */
-export const needsMediaFilter = (events: NDKEvent[]) => events.some((e) => e.kind === PICTURE_KIND || ADDRESSABLE.has(e.kind ?? 0));
+export const needsMediaFilter = (events: NDKEvent[]) => events.some((e) => e.kind === PICTURE_KIND || ADDRESSABLE.has(e.kind ?? 0) || isKemuriMedia(e));
 
 /** 2 つの絞り込みを合わせる（どちらもなければ undefined） */
 export function joinFilters<T>(a: ((e: T) => boolean) | undefined, b: ((e: T) => boolean) | undefined): ((e: T) => boolean) | undefined {
@@ -215,5 +218,5 @@ export function joinFilters<T>(a: ((e: T) => boolean) | undefined, b: ((e: T) =>
 
 /** Kemuri（ストーリー）の写真を除く（なければ同じ配列を返す。描き直しを増やさないように） */
 export function withoutStories(events: NDKEvent[]): NDKEvent[] {
-  return events.some((e) => isPictureKind(e.kind) && isStoryEvent(e)) ? events.filter((e) => !(isPictureKind(e.kind) && isStoryEvent(e))) : events;
+  return events.some(isKemuriMedia) ? events.filter((e) => !isKemuriMedia(e)) : events;
 }
