@@ -13832,10 +13832,8 @@ test("使い捨て投稿（遊び機能・初期オフ・ブラウザと Mac ア
   await until(() => visible(page, "使い捨て投稿はいまは使えません"), "オフのとき、わけを出していない", 10_000);
 
   await turnOnPlay(page, { burner: true });
-  await goInApp(page, "/me");
-  const item = page.getByRole("button", { name: /^使い捨て投稿/ }).filter({ visible: true }).first();
-  await until(async () => (await item.count()) > 0, "オンにしても、メニューに使い捨て投稿が出ない", 15_000);
-  await item.click();
+  // メニューの遊び場は 2026-11-26 に外した。画面へ直に移る
+  await goInApp(page, "/burner");
   await until(() => visible(page, "だれが書いたかは残りませんが、リレーには IP が見えます。消すことはできません。"), "注意の文が出ない", 10_000);
   const input = page.getByLabel("使い捨て投稿の本文").filter({ visible: true }).first();
   const send = page.getByRole("button", { name: "使い捨ての鍵で上げる", exact: true }).filter({ visible: true }).first();
