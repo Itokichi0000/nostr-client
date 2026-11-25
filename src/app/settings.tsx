@@ -4,7 +4,7 @@ import { appUpdateLabel, checkForAppUpdate } from "@/lib/appUpdates";
 import { copySecret, SECRET_CLEAR_SEC } from "@/lib/secretClipboard";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
 
 import { Avatar } from "@/components/Avatar";
@@ -31,7 +31,7 @@ import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { NOTIFY_SERVER_URL } from "@/config/notify";
 import { DEV_RELAY_URL, RECOMMENDED_DM_RELAYS } from "@/config/relays";
-import { useConnectedRelays } from "@/hooks/useRelayCount";
+import { useConnectedCount, useConnectedRelays } from "@/hooks/useRelayCount";
 import { scrollKeyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { Alert } from "@/lib/alert";
 import { isAndroid, signerAppName } from "@/lib/deviceWords";
@@ -46,6 +46,7 @@ import { publishDmRelayList, publishRelayList } from "@/nostr/actions";
 import { SIGNER_LABEL, useAccount, useAccounts, useKeySigner, useSignerMode, useSwitchAccount, type SignerMode } from "@/nostr/account";
 import { useBlockedRelays } from "@/nostr/blockedRelays";
 import { useVerified } from "@/nostr/useVerified";
+import { countRender } from "@/nostr/diagnostics";
 import { rememberOwnInbox } from "@/nostr/dm/store";
 import { useMuteUntil } from "@/nostr/mute";
 import { untilText } from "@/components/SendTimePicker";
@@ -245,6 +246,9 @@ const SECTIONS: SectionDef[] = [
   { id: "perf", title: tr("重さの記録"), icon: "sliders", color: "#6b7280", hint: tr("重いと感じたときに送る記録"), group: "hidden", parent: "about" },
 ];
 
+/** ウォレットのまとまりを開いていないときに使う、変わらない値 */
+const IDLE_WALLET: ReturnType<typeof useWallet.getState> = { status: "none" };
+
 const openSection = (id: string) => router.push({ pathname: "/settings", params: { section: id } });
 
 /** 一覧の行の右に出す、いまの値（灰色の文字。ないものは出さない） */
@@ -315,8 +319,9 @@ function WalletValue({ section }: ValueProps) {
 function RelaysValue({ section }: ValueProps) {
   const relayMode = usePrefs((s) => s.relayMode);
   const relays = usePrefs((s) => s.relays);
-  const isConnected = useIsConnected();
-  return <ValueRow section={section} text={relayMode === "dev" ? t("開発リレー") : `${relays.filter(isConnected).length} / ${relays.length}`} />;
+  // つながっている数だけを見る（数が変わらない出入り＝ほかの人のリレーの一時的な接続では描き直さない）
+  const lit = useConnectedCount(relays);
+  return <ValueRow section={section} text={relayMode === "dev" ? t("開発リレー") : `${lit} / ${relays.length}`} />;
 }
 function BlockedValue({ section }: ValueProps) {
   const n = useBlockedRelays((s) => s.urls.length);
@@ -388,7 +393,7 @@ function SubSections({ parent, title, footer }: { parent: string; title?: string
 }
 
 /** 設定のはじめの画面：いまのアカウント・まとまりごとのカード（2026-11-25 によく使う 4 つの四角はやめた。すぐ下の行と同じだった） */
-function SettingsMenu({ initialQuery }: { initialQuery?: string }) {
+const SettingsMenu = memo(function SettingsMenu({ initialQuery }: { initialQuery?: string }) {
   // 名前・説明はここで訳す（探すときも、訳した名前で当たるように）
   // 一覧に出さないまとまりも、探せば当たる（中身がほかにもあるものは除く）
   const sections = useMemo(() => SECTIONS.filter((s) => s.search !== false).map(translated), []);
@@ -410,80 +415,21 @@ function SettingsMenu({ initialQuery }: { initialQuery?: string }) {
       </SettingsSearch>
     </ScrollView>
   );
-}
+});
 
-/** ログインのしかたの説明（短く） */
-function loginNote(mode: SignerMode, persisted: boolean | undefined): string {
-  if (mode === "remote") return t("署名・DM の復号は、署名アプリに頼みます。");
-  if (mode === "extension") return t("署名・DM の復号は、ブラウザの拡張機能に頼みます。");
-  if (mode === "local") {
-    if (isWeb)
-      return persisted
-        ? t("秘密鍵をパスワードで暗号化して、このブラウザに保存しています（開き直したら、最初の署名でパスワードを聞きます）。")
-        : t("秘密鍵を保存していません。再読み込みすると読み取り専用に戻ります。");
-    return isAndroid ? t("秘密鍵はこの端末に保存し、署名のときに指紋・顔の認証で確かめます。") : t("秘密鍵は Keychain に保存し、署名のときに Face ID で確かめます。");
-  }
-  return t("読み取り専用です。投稿・DM・Zap はできません。");
-}
-
-export default function SettingsScreen() {
-  const { section, q, group } = useLocalSearchParams<{ section?: string; q?: string | string[]; group?: string | string[] }>();
-  const current = SECTIONS.find((s) => s.id === section);
-  // メニューの「設定の中をさがす」から渡された言葉（同じ名前が 2 つ書かれると配列で届くので、文字列だけを使う）
-  const initialQuery = typeof q === "string" ? q.slice(0, 60) : undefined;
-  const show = (id: string) => current?.id === id;
+/**
+ * リレーのまとまり。つながりの印は、リレーの「切れた・つながった」のたびに変わるので、この部品だけが見る
+ * （画面全体で見ると、公開リレーの一時的なリレーの出入りのたびに、どのまとまりを開いていても全部の行を描き直し、
+ * 押したのが遅れていた。2026-11-25 本人の「設定の画面にいると、たまにタッチしても反応が悪い」）
+ */
+function RelaysSection() {
   const prefs = usePrefs();
-  // Zap の金額の並び（「既定の金額」もここから選ぶ。lib/uxPrefs.ts）
-  const zapPresets = useUxPrefs((s) => s.zapPresets);
-  const { wide } = useWide();
-  const lookName = useLookName();
-  const me = useAccount((s) => s.pubkey);
-  const myProfile = useProfileValue(me ?? undefined);
-  const switchAccount = useSwitchAccount();
-  const accounts = useAccounts();
-  const mode = useSignerMode();
-  const canSign = mode !== "readonly";
-  const logout = useNDKSessionLogout();
   const isConnected = useIsConnected();
   const activeRelays = useActiveRelays();
-  // 編集の土台にするので、署名を確かめたものだけを使う（偽の一覧を土台に、自分の署名で公開しない）
-  const relayListEvent = useVerified(useNDKSessionEvent(NDKKind.RelayList), me);
-  const dmRelayEvent = useVerified(useNDKSessionEvent(NDKKind.DirectMessageReceiveRelayList), me);
-  const wallet = useWallet();
   const [newRelay, setNewRelay] = useState("");
   const [relayError, setRelayError] = useState<string | null>(null);
-  const [nwc, setNwc] = useState("");
-  const [word, setWord] = useState("");
-  const [alertWord, setAlertWord] = useState("");
   // 起動時のモード（切り替えは再起動後に反映）
   const [bootMode] = useState(prefs.relayMode);
-
-  useEffect(() => {
-    loadWallet();
-  }, []);
-
-  const nip65: EditableRelay[] = useMemo(() => {
-    if (!relayListEvent) return [];
-    const list = NDKRelayList.from(relayListEvent);
-    const read = new Set(list.readRelayUrls.map(normalizeRelayUrl));
-    const write = new Set(list.writeRelayUrls.map(normalizeRelayUrl));
-    list.bothRelayUrls.map(normalizeRelayUrl).forEach((u) => {
-      read.add(u);
-      write.add(u);
-    });
-    return [...new Set([...read, ...write])].map((url) => ({
-      url,
-      marker: read.has(url) && write.has(url) ? "both" : read.has(url) ? "read" : "write",
-    }));
-  }, [relayListEvent]);
-
-  const dmRelays: EditableRelay[] = useMemo(
-    () =>
-      (dmRelayEvent?.tags ?? [])
-        .filter((t) => t[0] === "relay" && t[1])
-        .map((t) => ({ url: normalizeRelayUrl(t[1]), marker: "both" as const })),
-    [dmRelayEvent],
-  );
 
   // NIP-65 の一覧から足したリレー（このアプリのリレーにないもの）
   const nip65Extra = useMemo(() => {
@@ -515,6 +461,170 @@ export default function SettingsScreen() {
     prefs.removeRelay(url);
   };
 
+  // 35. リレーを初期値に戻す（いま並んでいるものが消えるので確かめる）
+  const resetRelays = () =>
+    Alert.alert(t("リレーを初期値に戻しますか？"), t("足したリレーは一覧から外れます（NIP-65 の一覧は変わりません）。"), [
+      { text: t("やめる"), style: "cancel" },
+      {
+        text: t("初期値に戻す"),
+        onPress: () => {
+          prefs.resetRelays();
+          setRelayError(null);
+          feedback.tap();
+          toast(t("リレーを初期値に戻しました"));
+        },
+      },
+    ]);
+
+  return (
+    <>
+    {/* 開発リレー（このパソコンのテスト用リレー）への切り替えは、開発のときだけ出す。配ったアプリで押すと、
+        次に開いたときからどこにもつながらず、わけもわからなくなる（もう開発リレーにしている人には、戻せるように出す） */}
+    {__DEV__ || bootMode === "dev" || prefs.relayMode === "dev" ? (
+    <Card title={t("つなぎ方")} footer={prefs.relayMode !== bootMode ? <Footnote tone="hot">{t("切り替えはアプリの再起動後に反映されます。")}</Footnote> : undefined}>
+      <ChoiceRow
+        label={t("つなぐリレー")}
+        title={t("リレーのつなぎ方")}
+        options={[
+          { id: "public" as const, label: t("公開リレー") },
+          { id: "dev" as const, label: t("開発リレー"), desc: t("テスト用リレーにだけつなぎます（公開リレーには投稿しません）") },
+        ]}
+        value={prefs.relayMode}
+        onChange={(m) => prefs.setRelayMode(m)}
+      />
+    </Card>
+    ) : null}
+    {bootMode === "dev" ? (
+      <Card title={t("開発リレー")}>
+        <RelayRow url={DEV_RELAY_URL} connected={isConnected(DEV_RELAY_URL)} />
+      </Card>
+    ) : (
+      <>
+        <Card
+          title={t("いつもつなぐリレー")}
+          footer={t("切れたリレーは、自動でも間をあけながらつなぎ直します（アプリに戻ったとき・通信が戻ったときはすぐに）。")}
+          more={t("初期値は nostter と同じです（nos.lol・relay.damus.io と、日本語圏の relay-jp.nostr.wirednet.jp・yabu.me・r.kojira.io・nrelay-jp.c-stellar.net）。フォローしている人の書き込みリレーからも読み込みます。")}
+        >
+          {prefs.relays.map((url) => (
+            <RelayRow key={url} url={url} connected={isConnected(url)} onRemove={() => removeRelay(url)} />
+          ))}
+          <Block>
+            <View className="flex-row items-center gap-[8px]">
+              <View className="min-w-0 flex-1">
+                <TextField
+                  value={newRelay}
+                  onChangeText={setNewRelay}
+                  placeholder="wss://relay.example"
+                  accessibilityLabel={t("追加するリレーの URL")}
+                  keyboardType="url"
+                  returnKeyType="done"
+                  onSubmitEditing={addRelay}
+                />
+              </View>
+              <Button label={t("＋ 追加")} variant="accent" onPress={addRelay} />
+            </View>
+            {relayError ? <Footnote tone="hot">{relayError}</Footnote> : null}
+          </Block>
+          <Row
+            icon="repost"
+            label={t("つなぎ直す")}
+            hint={t("切れているリレーに、いますぐつなぎ直します")}
+            chevron={false}
+            onPress={() => {
+              reviveRelays(true);
+              toast(t("切れているリレーにつなぎ直しています…"));
+            }}
+          />
+          <Row icon="corner-left" label={t("初期値に戻す")} chevron={false} onPress={resetRelays} />
+        </Card>
+        {/* おすすめの組（日本向け・世界向けなど）を 1 回で選ぶ */}
+        <RelayPresetsCard />
+        <Card
+          title={t("自分のリレー一覧（NIP-65）")}
+          footer={nip65Extra.length > 0 ? t("上の一覧にないものも {n} 個つないでいます。編集は下の「自分のリレー一覧」で。", { n: nip65Extra.length }) : undefined}
+        >
+          <SwitchRow label={t("自分のリレー一覧（NIP-65）も使う")} hint={t("公開した一覧のリレーにもつなぎます")} value={prefs.useNip65Relays} onChange={prefs.setUseNip65Relays} />
+          {nip65Extra.map((url) => (
+            <RelayRow key={url} url={url} connected={isConnected(url)} />
+          ))}
+        </Card>
+      </>
+    )}
+    {/* あまり触らない一覧（ほかのクライアントとそろうもの）は、ここから開く */}
+    <SubSections parent="relays" title={t("くわしい設定")} />
+    </>
+  );
+}
+
+/** ログインのしかたの説明（短く） */
+function loginNote(mode: SignerMode, persisted: boolean | undefined): string {
+  if (mode === "remote") return t("署名・DM の復号は、署名アプリに頼みます。");
+  if (mode === "extension") return t("署名・DM の復号は、ブラウザの拡張機能に頼みます。");
+  if (mode === "local") {
+    if (isWeb)
+      return persisted
+        ? t("秘密鍵をパスワードで暗号化して、このブラウザに保存しています（開き直したら、最初の署名でパスワードを聞きます）。")
+        : t("秘密鍵を保存していません。再読み込みすると読み取り専用に戻ります。");
+    return isAndroid ? t("秘密鍵はこの端末に保存し、署名のときに指紋・顔の認証で確かめます。") : t("秘密鍵は Keychain に保存し、署名のときに Face ID で確かめます。");
+  }
+  return t("読み取り専用です。投稿・DM・Zap はできません。");
+}
+
+export default function SettingsScreen() {
+  const { section, q, group } = useLocalSearchParams<{ section?: string; q?: string | string[]; group?: string | string[] }>();
+  countRender("SettingsScreen");
+  const current = SECTIONS.find((s) => s.id === section);
+  // メニューの「設定の中をさがす」から渡された言葉（同じ名前が 2 つ書かれると配列で届くので、文字列だけを使う）
+  const initialQuery = typeof q === "string" ? q.slice(0, 60) : undefined;
+  const show = (id: string) => current?.id === id;
+  const prefs = usePrefs();
+  // Zap の金額の並び（「既定の金額」もここから選ぶ。lib/uxPrefs.ts）
+  const zapPresets = useUxPrefs((s) => s.zapPresets);
+  const { wide } = useWide();
+  const lookName = useLookName();
+  const me = useAccount((s) => s.pubkey);
+  const myProfile = useProfileValue(me ?? undefined);
+  const switchAccount = useSwitchAccount();
+  const accounts = useAccounts();
+  const mode = useSignerMode();
+  const canSign = mode !== "readonly";
+  const logout = useNDKSessionLogout();
+  // 編集の土台にするので、署名を確かめたものだけを使う（偽の一覧を土台に、自分の署名で公開しない）
+  const relayListEvent = useVerified(useNDKSessionEvent(NDKKind.RelayList), me);
+  const dmRelayEvent = useVerified(useNDKSessionEvent(NDKKind.DirectMessageReceiveRelayList), me);
+  // ウォレットの残高などは、ウォレットのまとまりを開いているときだけ見る（ほかのまとまりを開いているあいだ、届くたびに描き直さない）
+  const wallet = useWallet((st) => (current?.id === "wallet" ? st : IDLE_WALLET));
+  const [nwc, setNwc] = useState("");
+  const [word, setWord] = useState("");
+  const [alertWord, setAlertWord] = useState("");
+
+  useEffect(() => {
+    loadWallet();
+  }, []);
+
+  const nip65: EditableRelay[] = useMemo(() => {
+    if (!relayListEvent) return [];
+    const list = NDKRelayList.from(relayListEvent);
+    const read = new Set(list.readRelayUrls.map(normalizeRelayUrl));
+    const write = new Set(list.writeRelayUrls.map(normalizeRelayUrl));
+    list.bothRelayUrls.map(normalizeRelayUrl).forEach((u) => {
+      read.add(u);
+      write.add(u);
+    });
+    return [...new Set([...read, ...write])].map((url) => ({
+      url,
+      marker: read.has(url) && write.has(url) ? "both" : read.has(url) ? "read" : "write",
+    }));
+  }, [relayListEvent]);
+
+  const dmRelays: EditableRelay[] = useMemo(
+    () =>
+      (dmRelayEvent?.tags ?? [])
+        .filter((t) => t[0] === "relay" && t[1])
+        .map((t) => ({ url: normalizeRelayUrl(t[1]), marker: "both" as const })),
+    [dmRelayEvent],
+  );
+
   /** キーワード通知の言葉を足す。上限・重複は知らせる（黙って捨てない） */
   const addAlertWord = () => {
     const w = alertWord.trim();
@@ -540,21 +650,6 @@ export default function SettingsScreen() {
     prefs.addMutedWord(word);
     setWord("");
   };
-
-  // 35. リレーを初期値に戻す（いま並んでいるものが消えるので確かめる）
-  const resetRelays = () =>
-    Alert.alert(t("リレーを初期値に戻しますか？"), t("足したリレーは一覧から外れます（NIP-65 の一覧は変わりません）。"), [
-      { text: t("やめる"), style: "cancel" },
-      {
-        text: t("初期値に戻す"),
-        onPress: () => {
-          prefs.resetRelays();
-          setRelayError(null);
-          feedback.tap();
-          toast(t("リレーを初期値に戻しました"));
-        },
-      },
-    ]);
 
   // 36. ウォレットの接続を解除（接続文字列を消すので確かめる）
   const confirmDisconnectWallet = () =>
@@ -1100,84 +1195,7 @@ export default function SettingsScreen() {
             {show("safety") ? <SafetySettings /> : null}
             {show("privacy") ? <PrivacySettings /> : null}
 
-            {show("relays") ? (
-              <>
-                {/* 開発リレー（このパソコンのテスト用リレー）への切り替えは、開発のときだけ出す。配ったアプリで押すと、
-                    次に開いたときからどこにもつながらず、わけもわからなくなる（もう開発リレーにしている人には、戻せるように出す） */}
-                {__DEV__ || bootMode === "dev" || prefs.relayMode === "dev" ? (
-                <Card title={t("つなぎ方")} footer={prefs.relayMode !== bootMode ? <Footnote tone="hot">{t("切り替えはアプリの再起動後に反映されます。")}</Footnote> : undefined}>
-                  <ChoiceRow
-                    label={t("つなぐリレー")}
-                    title={t("リレーのつなぎ方")}
-                    options={[
-                      { id: "public" as const, label: t("公開リレー") },
-                      { id: "dev" as const, label: t("開発リレー"), desc: t("テスト用リレーにだけつなぎます（公開リレーには投稿しません）") },
-                    ]}
-                    value={prefs.relayMode}
-                    onChange={(m) => prefs.setRelayMode(m)}
-                  />
-                </Card>
-                ) : null}
-                {bootMode === "dev" ? (
-                  <Card title={t("開発リレー")}>
-                    <RelayRow url={DEV_RELAY_URL} connected={isConnected(DEV_RELAY_URL)} />
-                  </Card>
-                ) : (
-                  <>
-                    <Card
-                      title={t("いつもつなぐリレー")}
-                      footer={t("切れたリレーは、自動でも間をあけながらつなぎ直します（アプリに戻ったとき・通信が戻ったときはすぐに）。")}
-                      more={t("初期値は nostter と同じです（nos.lol・relay.damus.io と、日本語圏の relay-jp.nostr.wirednet.jp・yabu.me・r.kojira.io・nrelay-jp.c-stellar.net）。フォローしている人の書き込みリレーからも読み込みます。")}
-                    >
-                      {prefs.relays.map((url) => (
-                        <RelayRow key={url} url={url} connected={isConnected(url)} onRemove={() => removeRelay(url)} />
-                      ))}
-                      <Block>
-                        <View className="flex-row items-center gap-[8px]">
-                          <View className="min-w-0 flex-1">
-                            <TextField
-                              value={newRelay}
-                              onChangeText={setNewRelay}
-                              placeholder="wss://relay.example"
-                              accessibilityLabel={t("追加するリレーの URL")}
-                              keyboardType="url"
-                              returnKeyType="done"
-                              onSubmitEditing={addRelay}
-                            />
-                          </View>
-                          <Button label={t("＋ 追加")} variant="accent" onPress={addRelay} />
-                        </View>
-                        {relayError ? <Footnote tone="hot">{relayError}</Footnote> : null}
-                      </Block>
-                      <Row
-                        icon="repost"
-                        label={t("つなぎ直す")}
-                        hint={t("切れているリレーに、いますぐつなぎ直します")}
-                        chevron={false}
-                        onPress={() => {
-                          reviveRelays(true);
-                          toast(t("切れているリレーにつなぎ直しています…"));
-                        }}
-                      />
-                      <Row icon="corner-left" label={t("初期値に戻す")} chevron={false} onPress={resetRelays} />
-                    </Card>
-                    {/* おすすめの組（日本向け・世界向けなど）を 1 回で選ぶ */}
-                    <RelayPresetsCard />
-                    <Card
-                      title={t("自分のリレー一覧（NIP-65）")}
-                      footer={nip65Extra.length > 0 ? t("上の一覧にないものも {n} 個つないでいます。編集は下の「自分のリレー一覧」で。", { n: nip65Extra.length }) : undefined}
-                    >
-                      <SwitchRow label={t("自分のリレー一覧（NIP-65）も使う")} hint={t("公開した一覧のリレーにもつなぎます")} value={prefs.useNip65Relays} onChange={prefs.setUseNip65Relays} />
-                      {nip65Extra.map((url) => (
-                        <RelayRow key={url} url={url} connected={isConnected(url)} />
-                      ))}
-                    </Card>
-                  </>
-                )}
-                {/* あまり触らない一覧（ほかのクライアントとそろうもの）は、ここから開く */}
-                <SubSections parent="relays" title={t("くわしい設定")} />
-              </>
-            ) : null}
+            {show("relays") ? <RelaysSection /> : null}
 
             {show("nip65") ? (
               <Card

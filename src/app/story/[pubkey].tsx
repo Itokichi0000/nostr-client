@@ -4,9 +4,15 @@
 //     上の棒は UI のスレッドで動かす（Reanimated。JS で 10 回/秒描き直していたのでカクついていた）
 //   - 押しているあいだは止める（まわりの表示も隠す）。下へはらうと小さくなって閉じる、横にはらうと次・前の人へ（すべって入れ替わる）、
 //     上へはらうと返事の欄（自分のけむりは見た人の一覧）。次の写真・次の人の写真は先に読んでおく
-//   - 返事は DM（NIP-17）で送る。返事の欄を押すと、すぐ送れる絵文字の並びも出る。
+//   - みんなの Kemuri（コメントをみんなに）：下の欄は「コメントする…」で、公開のコメント（NIP-22）。♥・絵文字は公開のリアクション（kind 7）。
+//     コメントの一覧は下から出す（StoryComments.tsx）。見ているあいだに届いたコメントは左下へふわっと流れる
+//   - 「自分にだけ」・親しい友達だけの Kemuri：下の欄は「メッセージを送る…」で、今までどおり DM（NIP-17）。♥・絵文字は本人にだけ封をして届く。
+//     返事の欄を押すと、すぐ送れる絵文字の並びも出る。ダブルタップ・♥ で大きなハート
+//   - ステッカーは押して答えられる（StickerActions.tsx）。答えを打っている・ステッカーを触っているあいだは止める
+//   - 動画の Kemuri は動画の長さで進み、押しているあいだ止める。右上で音のオン・オフ
 //     フォローの人のふつうの写真つき投稿から来たけむりは、元の投稿に ♥・返信・「投稿を開く」
-//   - 自分のけむり：残りの時間・見た人・見せた人（封をして届けたもの）・消す・もう 1 つ上げる
+//   - 自分のけむり：残りの時間・見た人・見せた人（封をして届けたもの）・消す・もう 1 つ上げる。
+//     「アクティビティ」（StoryInsights.tsx）で、見た人・リアクション・コメント・ステッカーの結果
 //   - ほかの人のけむり：⋯ からミュート。見たことは、上げた人にだけ知らせる（sendStoryView。設定でオフにできる）
 import { useFollows, useProfileValue } from "@nostr-dev-kit/react";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
@@ -15,21 +21,26 @@ import { nip19 } from "nostr-tools";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Keyboard, PanResponder, Pressable, TextInput, View } from "react-native";
 import Animated, { cancelAnimation, Easing, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Avatar } from "@/components/Avatar";
+import { FxOnce, Kick } from "@/components/Flair";
 import { Icon } from "@/components/icons/Icon";
 import { openSheet, useSheetOpen } from "@/components/overlay/ActionSheet";
 import { toast } from "@/components/overlay/Toast";
 import { openPeopleSheet } from "@/components/story/PeopleSheet";
 import { SPRING } from "@/components/motion";
+import { InteractiveSticker, QuestionBox, type StickerHandlers } from "@/components/story/StickerActions";
 import { StoryBody } from "@/components/story/StoryBody";
+import { CommentsPanel, CommentStream } from "@/components/story/StoryComments";
+import { StoryInsights, type InsightTab } from "@/components/story/StoryInsights";
 import { prefetchStories, storyDuration } from "@/components/story/storyTiming";
 import { Txt } from "@/components/Txt";
 import { useKeyboardInset } from "@/hooks/useKeyboardInset";
+import { useWindowInsets } from "@/hooks/useWindowInsets";
 import { useScreenWebKeys } from "@/hooks/useWebKeys";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
+import { useOverlayOpen } from "@/lib/overlay";
 import { quietLongPress } from "@/lib/pressableStyleFix";
 import { displayName, relativeTime, snippet } from "@/lib/format";
 import { goBack } from "@/lib/nav";
@@ -38,11 +49,14 @@ import { sendDm } from "@/nostr/dm/store";
 import { usePreloadProfiles } from "@/nostr/directory";
 import { useNote } from "@/nostr/eventCache";
 import { useNoteStats, watchStats } from "@/nostr/stats";
-import { explainReadonly, toggleQuickReaction } from "@/components/note/noteMenu";
+import { explainReadonly, runAction, toggleQuickReaction } from "@/components/note/noteMenu";
+import { commentOnStory, reactToStory, useStoryComments, useStoryReactions } from "@/nostr/storyComments";
+import type { StorySticker } from "@/nostr/storyStickers";
 import { canReshare, deleteStory, markStorySeen, sendStoryView, setStoryMuted, useStories, useStoryRings, useStoryViewers, type Story } from "@/nostr/stories";
 // Amethyst・細かい動き（書く）：秘密鍵（nsec1…）を書いたまま送らない
 import { stopIfSecret } from "@/lib/secretGuard";
 import { t } from "@/i18n";
+import { ACTION_COLORS } from "@/theme/postLook";
 
 /** 返事の欄を押したときに出す、すぐ送れる絵文字 */
 const QUICK_REACTIONS = ["🔥", "😂", "😮", "😢", "👏", "😍"];
@@ -59,35 +73,35 @@ function timeLeft(expires: number): string {
   return left >= 3600 ? t("あと {h} 時間", { h: Math.floor(left / 3600) }) : t("あと {m} 分", { m: Math.max(1, Math.ceil(left / 60)) });
 }
 
-/** 自分のけむりの下の段：見た人・見せた人・もう 1 つ上げる */
-function OwnBar({ story, openerRef }: { story: Story; openerRef: { current: (() => void) | null } }) {
-  const viewers = useStoryViewers(story.id);
-  const openViewers = () =>
-    openPeopleSheet(
-      t("見た人（{n} 人）", { n: viewers.length }),
-      viewers,
-      t("まだだれも見ていません。見た人の Noroshi が知らせるので、ほかのアプリで見た人・知らせない設定の人は出ません"),
-    );
-  // 上へはらったときにも開けるように
-  useEffect(() => {
-    openerRef.current = openViewers;
-  });
+/** 自分のけむりの下の段：見た人・リアクションとコメント・見せた人・もう 1 つ上げる。押すとアクティビティ（StoryInsights）を開く */
+function OwnBar({ story, viewers, reactions, comments, onOpen }: { story: Story; viewers: number; reactions: number; comments: number; onOpen: (tab: InsightTab) => void }) {
   // 一覧を開いたときに名前で出せるよう、先に読んでおく
-  usePreloadProfiles(useMemo(() => [...viewers.map((v) => v.pubkey), ...(story.to ?? [])].slice(0, 100), [viewers, story.to]));
-  const pill = "h-[42px] flex-row items-center gap-[6px] rounded-full px-[16px]";
+  const viewerList = useStoryViewers(story.id);
+  usePreloadProfiles(useMemo(() => [...viewerList.map((v) => v.pubkey), ...(story.to ?? [])].slice(0, 100), [viewerList, story.to]));
+  const pill = "h-[42px] flex-row items-center gap-[6px] rounded-full px-[14px]";
   const pillStyle = { borderWidth: 1.5, borderColor: "rgba(255,255,255,0.45)" };
   return (
     <>
+      <Pressable accessibilityRole="button" accessibilityLabel={t("見た人 {n} 人", { n: viewers })} onPress={() => onOpen("viewers")} className={pill} style={pillStyle}>
+        <Icon name="eye" size={19} color="#fff" />
+        <Txt className="text-[13px] font-bold" style={{ color: "#fff" }}>
+          {viewers}
+        </Txt>
+      </Pressable>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={t("見た人 {n} 人", { n: viewers.length })}
-        onPress={openViewers}
+        accessibilityLabel={t("リアクション {r} 件・コメント {c} 件", { r: reactions, c: comments })}
+        onPress={() => onOpen(reactions === 0 && comments > 0 ? "comments" : "reactions")}
         className={pill}
         style={pillStyle}
       >
-        <Icon name="eye" size={19} color="#fff" />
+        <Icon name="heart" size={18} color="#fff" />
         <Txt className="text-[13px] font-bold" style={{ color: "#fff" }}>
-          {viewers.length}
+          {reactions}
+        </Txt>
+        <Icon name="reply" size={17} color="#fff" />
+        <Txt className="text-[13px] font-bold" style={{ color: "#fff" }}>
+          {comments}
         </Txt>
       </Pressable>
       {story.to && story.to.length > 0 ? (
@@ -105,11 +119,8 @@ function OwnBar({ story, openerRef }: { story: Story; openerRef: { current: (() 
         </Pressable>
       ) : null}
       <View className="flex-1" />
-      <Pressable accessibilityRole="button" accessibilityLabel={t("もう 1 つ Kemuri を上げる")} onPress={() => router.push("/story-new")} className={pill} style={pillStyle}>
-        <Icon name="plus" size={17} color="#fff" />
-        <Txt className="text-[13px] font-bold" style={{ color: "#fff" }}>
-         {t("Kemuri を足す")}
-        </Txt>
+      <Pressable accessibilityRole="button" accessibilityLabel={t("もう 1 つ Kemuri を上げる")} onPress={() => router.push("/story-new")} className="h-[42px] w-[42px] items-center justify-center rounded-full" style={pillStyle}>
+        <Icon name="plus" size={18} color="#fff" />
       </Pressable>
     </>
   );
@@ -221,6 +232,11 @@ export default function StoryScreen() {
   return <StoryPerson key={pubkey} pubkey={pubkey} enter={enter} onNextPerson={() => go(1)} onPrevPerson={() => go(-1)} />;
 }
 
+/** ダブルタップとして数える長さ（1 回の押しは、これだけ待ってから前・次へ） */
+const DOUBLE_TAP_MS = 260;
+/** 動画の音を消したか（見る画面を閉じても、次に開いたときまで覚えておく） */
+let videoSoundOff = false;
+
 function StoryPerson({
   pubkey,
   enter,
@@ -235,7 +251,8 @@ function StoryPerson({
 }) {
   const me = useAccount((s) => s.pubkey);
   const canSign = useCanSign();
-  const insets = useSafeAreaInsets();
+  // 全画面で開くので、画面全体の余白（10-110 章）
+  const insets = useWindowInsets();
   const profile = useProfileValue(pubkey);
   const only = useMemo(() => new Set([pubkey]), [pubkey]);
   // けむりをミュートした人でも、開いたときは見せる
@@ -265,15 +282,32 @@ function StoryPerson({
     replyRef.current = reply;
   });
   const [sending, setSending] = useState(false);
+  // 下から出すパネル（みんなのコメント・自分の Kemuri のアクティビティ）と、質問に答える箱
+  const [panel, setPanel] = useState<null | { kind: "comments" } | { kind: "insights"; tab: InsightTab }>(null);
+  const [asking, setAsking] = useState<Extract<StorySticker, { type: "question" }> | null>(null);
+  // ステッカーを触っている・リンクを確かめているあいだ
+  const [stickerHold, setStickerHold] = useState(false);
+  const grabRef = useRef(false);
+  // パネル・質問の箱を開いているあいだ、Esc（パソコン）で Kemuri ごと閉じない（Esc はパネルを閉じる）
+  useOverlayOpen(!!panel || !!asking);
+  const [soundOff, setSoundOff] = useState(videoSoundOff);
   // ほかの画面（プロフィール・返信・投稿）を上に開いているあいだも止める。止めないと、見ていないけむりを「見た」と送り、
   // 6 秒たつと上に開いた画面まで閉じていた
   const focused = useIsFocused();
-  const paused = typing || sending || held || sheetOpen || !focused;
+  const paused = typing || sending || held || sheetOpen || !focused || !!panel || !!asking || stickerHold;
   const replyInput = useRef<TextInput>(null);
-  const viewersOpener = useRef<(() => void) | null>(null);
   // 返事を打つあいだ、欄と絵文字の並びがキーボードに隠れないよう下をあける
   const keyboard = useKeyboardInset();
   const mine = pubkey === me;
+  // みんなに見せるコメント（公開の NIP-22・kind 7）か、本人にだけ（DM・封をしたリアクション）か
+  const publicComments = !!story && !story.close && !story.note && story.comments !== "author";
+  const target = story && !story.note ? story : null;
+  const comments = useStoryComments(target);
+  const reactions = useStoryReactions(target);
+  const viewers = useStoryViewers(mine ? story?.id : undefined);
+  const liked = reactions.mine.includes("❤️") || reactions.mine.includes("+");
+  const [heartKick, setHeartKick] = useState(0);
+  const [hearts, setHearts] = useState<number[]>([]);
 
   const next = () => {
     if (i + 1 < stories.length) setIndex(i + 1);
@@ -302,6 +336,16 @@ function StoryPerson({
     const t = setTimeout(() => setReady(story.id), 10_000);
     return () => clearTimeout(t);
   }, [story, isReady]);
+
+  // Kemuri を替えたら、パネル・質問の箱は閉じる
+  const storyKey = story?.id;
+  const [shownKey, setShownKey] = useState(storyKey);
+  if (shownKey !== storyKey) {
+    setShownKey(storyKey);
+    setAsking(null);
+    setStickerHold(false);
+    if (panel?.kind === "comments") setPanel(null);
+  }
 
   const nextRef = useRef(next);
   const prevRef = useRef(prev);
@@ -341,7 +385,7 @@ function StoryPerson({
     return () => cancelAnimation(progress);
   }, [storyId, paused, isReady, duration, progress]);
 
-  // はらう動き：下へ → 小さくなって閉じる、横へ → 次・前の人、上へ → 返事の欄（自分のけむりは見た人）
+  // はらう動き：下へ → 小さくなって閉じる、横へ → 次・前の人、上へ → 返事の欄（自分のけむりはアクティビティ）
   const dragX = useSharedValue(0);
   const dragY = useSharedValue(0);
   // 次・前の人へ移ってきたときは、その向きからすべって入る
@@ -354,11 +398,42 @@ function StoryPerson({
     personRef.current = { onNextPerson, onPrevPerson };
   });
   const swipeUpRef = useRef<() => void>(() => {});
+  // パネル・質問の箱を開いている・スライダーを触っているあいだは、はらう動きにしない（中の一覧のスクロールを奪わない）
+  const blockPan = useRef(false);
+  useEffect(() => {
+    blockPan.current = !!panel || !!asking;
+  });
   // はらったすぐあとの「押した」は数えない（Web 版では、はらったあとに前・次の Pressable の押す知らせも届き、2 つ進んでいた）
   const pannedAt = useRef(0);
-  const tapped = (fn: () => void) => () => {
+  // ダブルタップ：2 回目が来たらハート。1 回だけなら少し待ってから前・次へ
+  const lastTap = useRef(0);
+  const tapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (tapTimer.current) clearTimeout(tapTimer.current);
+    },
+    [],
+  );
+  const canDouble = !!story && !mine && !story.note && canSign;
+  const likeRef = useRef<(big: boolean) => void>(() => {});
+  const tapZone = (side: "prev" | "next") => {
+    const fn = side === "prev" ? prev : next;
     if (Date.now() - pannedAt.current < 400) return;
-    fn();
+    if (!canDouble) return fn();
+    const now = Date.now();
+    if (now - lastTap.current < DOUBLE_TAP_MS) {
+      lastTap.current = 0;
+      if (tapTimer.current) clearTimeout(tapTimer.current);
+      tapTimer.current = null;
+      likeRef.current(true);
+      return;
+    }
+    lastTap.current = now;
+    if (tapTimer.current) clearTimeout(tapTimer.current);
+    tapTimer.current = setTimeout(() => {
+      tapTimer.current = null;
+      fn();
+    }, DOUBLE_TAP_MS);
   };
   // はらって、閉じる・次の人へ・前の人へ・返事の欄の境目を越えた瞬間に「コトッ」（戻ったらもう一度越えたときに）
   const crossed = useRef<"close" | "next" | "prev" | "up" | null>(null);
@@ -372,7 +447,7 @@ function StoryPerson({
   };
   useEffect(() => {
     swipeUpRef.current = () => {
-      if (mine) viewersOpener.current?.();
+      if (mine) setPanel({ kind: "insights", tab: "viewers" });
       else if (!story?.note) replyInput.current?.focus();
     };
   });
@@ -382,7 +457,7 @@ function StoryPerson({
       // eslint-disable-next-line react-hooks/refs
       PanResponder.create({
         // 前・次を押す場所（Pressable）が先に受け取っていても、指が動いたら引き取る（capture。でないと Web 版ではらえなかった）
-        onMoveShouldSetPanResponderCapture: (_, g) => Math.abs(g.dx) > 14 || Math.abs(g.dy) > 14,
+        onMoveShouldSetPanResponderCapture: (_, g) => !blockPan.current && !grabRef.current && (Math.abs(g.dx) > 14 || Math.abs(g.dy) > 14),
         onPanResponderGrant: () => {
           markPanned(pannedAt);
           setHeld(true);
@@ -450,8 +525,25 @@ function StoryPerson({
     };
   });
 
+  // ♥：押すたびに弾み、big なら真ん中に大きなハート。まだ付けていなければリアクションを送る（みんなの Kemuri は公開、ほかは本人にだけ）
+  useEffect(() => {
+    likeRef.current = (big: boolean) => {
+      if (!story || story.note || mine) return;
+      if (!canSign) return explainReadonly();
+      feedback.pop(true);
+      setHeartKick((n) => n + 1);
+      if (big) setHearts((h) => [...h.slice(-2), Date.now()]);
+      if (liked) return;
+      runAction(() => reactToStory(story, "❤️"), null);
+    };
+  });
+
   // パソコンでは ← → で前・次、スペースで止める
   useScreenWebKeys((e) => {
+    if (panel || asking) {
+      if (e.key === "Escape") return setPanel(null), setAsking(null), true;
+      return;
+    }
     if (e.key === "ArrowRight") return nextRef.current(), true;
     if (e.key === "ArrowLeft") return prevRef.current(), true;
     if (e.key === " ") return setHeld((h) => !h), true;
@@ -472,18 +564,25 @@ function StoryPerson({
 
   const send = async (text: string) => {
     if (!canSign) {
-      toast(t("返事は署名方式でログインすると送れます"), "error");
+      toast(publicComments ? t("コメントは署名方式でログインすると送れます") : t("返事は署名方式でログインすると送れます"), "error");
       return;
     }
     // 秘密鍵（nsec1…）が入っていたら送らずに、わけを出す（Amethyst・細かい動き（書く））
     if (stopIfSecret(text)) return;
     setSending(true);
     try {
-      // 相手に届く文（ネットワークに出すものなので、画面の言葉では変えない）
-      const quote = story.text ? `「${snippet(story.text, 24)}」` : "（写真）"; // i18n-ignore
-      await sendDm(pubkey, `Kemuri${quote}へ：${text}`); // i18n-ignore
-      feedback.sent();
-      toast([...text].length <= 2 && !/\w/.test(text) ? t("{text} を DM で送りました", { text }) : t("DM で返事を送りました"));
+      if (publicComments) {
+        // みんなの Kemuri：だれでも読める公開のコメント
+        await commentOnStory(story, text);
+        feedback.sent();
+        toast(t("コメントしました"));
+      } else {
+        // 相手に届く文（ネットワークに出すものなので、画面の言葉では変えない）
+        const quote = story.text ? `「${snippet(story.text, 24)}」` : "（写真）"; // i18n-ignore
+        await sendDm(pubkey, `Kemuri${quote}へ：${text}`); // i18n-ignore
+        feedback.sent();
+        toast(t("DM で返事を送りました"));
+      }
       setReply("");
       setTyping(false);
       // iPhone は絵文字のボタンを押しても入力欄から外れないので、送ったらキーボードをしまう
@@ -493,6 +592,16 @@ function StoryPerson({
     } finally {
       setSending(false);
     }
+  };
+
+  // すぐ送れる絵文字：リアクションとして送る（みんなの Kemuri は公開、ほかは本人にだけ）
+  const sendEmoji = (emoji: string) => {
+    if (!canSign) return explainReadonly();
+    feedback.pop(true);
+    if (emoji === "❤️") setHeartKick((n) => n + 1);
+    setTyping(false);
+    Keyboard.dismiss();
+    runAction(() => reactToStory(story, emoji), publicComments ? t("{emoji} を付けました", { emoji }) : t("{emoji} を送りました", { emoji }));
   };
 
   const remove = () =>
@@ -515,6 +624,17 @@ function StoryPerson({
 
   const more = () => {
     const name = displayName(profile, pubkey);
+    if (mine) {
+      openSheet({
+        title: t("あなたの Kemuri"),
+        items: [
+          { label: t("見た人・リアクションを見る"), icon: "eye", onPress: () => setPanel({ kind: "insights", tab: "viewers" }) },
+          { label: t("Kemuri の記録"), icon: "clock", onPress: () => router.push("/story-archive") },
+          ...(story.note ? [] : [{ label: t("この Kemuri を消す"), icon: "trash" as const, tone: "hot" as const, onPress: remove }]),
+        ],
+      });
+      return;
+    }
     openSheet({
       title: name,
       items: [
@@ -547,148 +667,232 @@ function StoryPerson({
     const id = story.note ?? story.id;
     router.push({ pathname: "/dm-share", params: { note: id, ref: nip19.neventEncode({ id, author: pubkey }), author: pubkey } });
   };
+  const handlers: StickerHandlers = {
+    story,
+    mine,
+    canSign,
+    onHold: setStickerHold,
+    onGrab: (on) => {
+      grabRef.current = on;
+    },
+    onAsk: setAsking,
+    onShowResults: () => setPanel({ kind: "insights", tab: "results" }),
+  };
+  const panelBottom = insets.bottom + keyboard;
+  const viewerEmoji = (pk: string) => reactions.recent.find((r) => r.pubkey === pk)?.content;
 
   return (
     <View style={{ flex: 1, backgroundColor: "#000" }}>
-    {/* Animated.View には className（NativeWind）が効かないので、広がり・地の色も style で付ける（効かないと画面が 125px に縮んでいた） */}
-    <Animated.View
-      style={[{ flex: 1, backgroundColor: "#000", overflow: "hidden", paddingTop: insets.top + 6, paddingBottom: insets.bottom + keyboard }, cardStyle]}
-      accessibilityLabel="Kemuri"
-      {...pan.panHandlers}
-    >
-      {/* 黒い地の上なので、明るいテーマでもステータスバー（時刻・電池）は白で描く（上に開いた画面では元に戻す） */}
-      {focused ? <StatusBar style="light" /> : null}
-      <View style={chrome}>
-        <Progress count={stories.length} index={i} progress={progress} />
-        <View className="flex-row items-center gap-[10px] px-[12px] py-[10px]">
-          <Pressable accessibilityRole="link" accessibilityLabel={t("{name} のプロフィール", { name: displayName(profile, pubkey) })} onPress={() => router.push(`/user/${pubkey}`)}>
-            <Avatar pubkey={pubkey} size={34} />
-          </Pressable>
-          <View className="flex-1">
-            <Txt className="text-[14px] font-bold" style={{ color: "#fff" }} numberOfLines={1}>
-              {mine ? t("あなた") : displayName(profile, pubkey)}
-            </Txt>
-            <Txt className="text-[11.5px]" style={{ color: "rgba(255,255,255,0.75)" }} numberOfLines={1}>
-              {relativeTime(story.createdAt)}
-              {mine ? ` · ${timeLeft(story.expires)}` : ""}
-              {story.audience === "chosen" ? t(" · 選んだ人だけ") : story.close ? t(" · 親しい友達だけ") : story.note ? t(" · 写真の投稿") : ""}
-            </Txt>
-          </View>
-          {mine && !story.note ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={t("この Kemuri を消す")} hitSlop={8} onPress={remove} className="p-[6px]">
-              <Icon name="trash" size={20} color="#fff" />
+      {/* Animated.View には className（NativeWind）が効かないので、広がり・地の色も style で付ける（効かないと画面が 125px に縮んでいた） */}
+      <Animated.View
+        style={[{ flex: 1, backgroundColor: "#000", overflow: "hidden", paddingTop: insets.top + 6, paddingBottom: insets.bottom + (panel || asking ? 0 : keyboard) }, cardStyle]}
+        accessibilityLabel="Kemuri"
+        {...pan.panHandlers}
+      >
+        {/* 黒い地の上なので、明るいテーマでもステータスバー（時刻・電池）は白で描く（上に開いた画面では元に戻す） */}
+        {focused ? <StatusBar style="light" /> : null}
+        <View style={chrome}>
+          <Progress count={stories.length} index={i} progress={progress} />
+          <View className="flex-row items-center gap-[10px] px-[12px] py-[10px]">
+            <Pressable accessibilityRole="link" accessibilityLabel={t("{name} のプロフィール", { name: displayName(profile, pubkey) })} onPress={() => router.push(`/user/${pubkey}`)}>
+              <Avatar pubkey={pubkey} size={34} />
             </Pressable>
-          ) : null}
-          {!mine ? (
+            <View className="flex-1">
+              <Txt className="text-[14px] font-bold" style={{ color: "#fff" }} numberOfLines={1}>
+                {mine ? t("あなた") : displayName(profile, pubkey)}
+              </Txt>
+              <Txt className="text-[11.5px]" style={{ color: "rgba(255,255,255,0.75)" }} numberOfLines={1}>
+                {relativeTime(story.createdAt)}
+                {mine ? ` · ${timeLeft(story.expires)}` : ""}
+                {story.audience === "chosen" ? t(" · 選んだ人だけ") : story.close ? t(" · 親しい友達だけ") : story.note ? t(" · 写真の投稿") : ""}
+              </Txt>
+            </View>
+            {story.video ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={soundOff ? t("音を出す") : t("音を消す")}
+                hitSlop={8}
+                onPress={() => {
+                  videoSoundOff = !soundOff;
+                  setSoundOff(!soundOff);
+                }}
+                className="p-[6px]"
+              >
+                <Txt maxFontSizeMultiplier={1} className="text-[18px] leading-[22px]">
+                  {soundOff ? "🔇" : "🔊"}
+                </Txt>
+              </Pressable>
+            ) : null}
             <Pressable accessibilityRole="button" accessibilityLabel={t("そのほかの操作")} hitSlop={8} onPress={more} className="p-[6px]">
               <Icon name="more" size={20} color="#fff" />
             </Pressable>
-          ) : null}
-          <Pressable accessibilityRole="button" accessibilityLabel={t("閉じる")} hitSlop={8} onPress={goBack} className="p-[6px]">
-            <Icon name="close" size={22} color="#fff" />
-          </Pressable>
-        </View>
-      </View>
-      <View className="flex-1">
-        {/* 押す場所（前・次）は中身の下に置く。中身は紹介のカードのほかは押されない（StoryBody） */}
-        <View className="absolute inset-0 flex-row">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("前の Kemuri")}
-            onPress={tapped(prev)}
-            onLongPress={hold}
-            onPressOut={() => setHeld(false)}
-            delayLongPress={220}
-            className="flex-1"
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("次の Kemuri")}
-            onPress={tapped(next)}
-            onLongPress={hold}
-            onPressOut={() => setHeld(false)}
-            delayLongPress={220}
-            className="flex-[2]"
-          />
-        </View>
-        <StoryBody key={story.id} story={story} onReady={() => setReady(story.id)} />
-        {story.image && !isReady ? (
-          <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
-            <ActivityIndicator color="#fff" accessibilityLabel={t("写真を読み込んでいます")} />
+            <Pressable accessibilityRole="button" accessibilityLabel={t("閉じる")} hitSlop={8} onPress={goBack} className="p-[6px]">
+              <Icon name="close" size={22} color="#fff" />
+            </Pressable>
           </View>
-        ) : null}
-      </View>
-      {story.note ? (
-        <View className="flex-row items-center gap-[8px] px-[12px] py-[10px]" style={chrome}>
-          <NoteActions noteId={story.note} mine={mine} />
         </View>
-      ) : mine ? (
-        <View className="flex-row items-center gap-[8px] px-[12px] py-[10px]" style={chrome}>
-          <OwnBar story={story} openerRef={viewersOpener} />
-        </View>
-      ) : (
-        <View style={chrome}>
-          {typing ? (
-            <View className="flex-row justify-around px-[12px] pt-[6px]" accessibilityLabel={t("すぐ送れる絵文字")}>
-              {QUICK_REACTIONS.map((emoji) => (
-                <Pressable
-                  key={emoji}
-                  accessibilityRole="button"
-                  accessibilityLabel={t("{emoji} を送る", { emoji })}
-                  disabled={sending}
-                  onPress={() => void send(emoji)}
-                  className="h-[46px] w-[46px] items-center justify-center rounded-full"
-                  style={({ pressed }) => ({ transform: [{ scale: pressed ? 1.25 : 1 }] })}
-                >
-                  <Txt maxFontSizeMultiplier={1} className="text-[28px] leading-[36px]">
-                    {emoji}
-                  </Txt>
-                </Pressable>
-              ))}
+        <View className="flex-1">
+          {/* 押す場所（前・次）は中身の下に置く。中身は紹介のカード・ステッカーのほかは押されない（StoryBody） */}
+          <View className="absolute inset-0 flex-row">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("前の Kemuri")}
+              onPress={() => tapZone("prev")}
+              onLongPress={hold}
+              onPressOut={() => setHeld(false)}
+              delayLongPress={220}
+              className="flex-1"
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("次の Kemuri")}
+              onPress={() => tapZone("next")}
+              onLongPress={hold}
+              onPressOut={() => setHeld(false)}
+              delayLongPress={220}
+              className="flex-[2]"
+            />
+          </View>
+          <StoryBody
+            key={story.id}
+            story={story}
+            onReady={() => setReady(story.id)}
+            paused={paused}
+            muted={soundOff}
+            overlay={story.stickers?.length ? { renderSticker: (s, unit) => <InteractiveSticker sticker={s} unit={unit} h={handlers} /> } : undefined}
+          />
+          {(story.image || story.video) && !isReady ? (
+            <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
+              <ActivityIndicator color="#fff" accessibilityLabel={story.video ? t("動画を読み込んでいます") : t("写真を読み込んでいます")} />
             </View>
           ) : null}
-          <View className="flex-row items-center gap-[8px] px-[12px] py-[10px]">
-            <TextInput
-              ref={replyInput}
-              underlineColorAndroid="transparent"
-              value={reply}
-              onChangeText={setReply}
-              onFocus={() => setTyping(true)}
-              // 絵文字を押すと先に入力欄から外れるので、少し待ってから閉じる（すぐ閉じると、押した絵文字が消えて届かない）
-              onBlur={() => setTimeout(() => setTyping((t) => (t && !replyRef.current ? false : t)), 250)}
-              placeholder={t("Kemuri に返事（DM で届きます）")}
-              placeholderTextColor="rgba(255,255,255,0.6)"
-              accessibilityLabel={t("Kemuri に返事")}
-              maxFontSizeMultiplier={1.4}
-              onSubmitEditing={() => reply.trim() && void send(reply.trim())}
-              className="h-[42px] flex-1 rounded-full px-[16px] text-[14px]"
-              style={{ color: "#fff", borderWidth: 1.5, borderColor: "rgba(255,255,255,0.45)", outlineStyle: "none" } as object}
-            />
-            {reply.trim() ? (
-              <Pressable accessibilityRole="button" accessibilityLabel={t("返事を送る")} disabled={sending} onPress={() => void send(reply.trim())} className="h-[42px] w-[42px] items-center justify-center rounded-full bg-accent">
-                <Icon name="send" size={18} tone="panel" />
-              </Pressable>
-            ) : (
-              <>
-                <Pressable accessibilityRole="button" accessibilityLabel={t("♥ を送る")} disabled={sending} onPress={() => void send("❤️")} className="h-[42px] w-[42px] items-center justify-center">
-                  <Icon name="heart" size={24} color="#fff" />
-                </Pressable>
-                {reshareable ? (
-                  <Pressable accessibilityRole="button" accessibilityLabel={t("自分の Kemuri に載せる")} onPress={reshare} className="h-[42px] w-[38px] items-center justify-center">
-                    <Icon name="story" size={23} color="#fff" />
-                  </Pressable>
-                ) : null}
-                {shareable ? (
-                  <Pressable accessibilityRole="button" accessibilityLabel={t("この Kemuri を DM で送る")} onPress={shareToDm} className="h-[42px] w-[38px] items-center justify-center">
-                    <Icon name="send" size={22} color="#fff" />
-                  </Pressable>
-                ) : null}
-              </>
-            )}
-          </View>
+          {/* ダブルタップ・♥ の大きなハート */}
+          {hearts.map((id) => (
+            <View key={id} pointerEvents="none" className="absolute inset-0 items-center justify-center">
+              <FxOnce kind="heart" onDone={() => setHearts((h) => h.filter((x) => x !== id))}>
+                <Txt maxFontSizeMultiplier={1} style={{ fontSize: 96, lineHeight: 112 }} testID="story-big-heart">
+                  ❤️
+                </Txt>
+              </FxOnce>
+            </View>
+          ))}
+          {publicComments && !typing ? <CommentStream key={story.id} comments={comments} hidden={held || !!panel} /> : null}
         </View>
-      )}
-    </Animated.View>
+        {story.note ? (
+          <View className="flex-row items-center gap-[8px] px-[12px] py-[10px]" style={chrome}>
+            <NoteActions noteId={story.note} mine={mine} />
+          </View>
+        ) : mine ? (
+          <View className="flex-row items-center gap-[8px] px-[12px] py-[10px]" style={chrome}>
+            <OwnBar story={story} viewers={viewers.length} reactions={reactions.total} comments={comments.length} onOpen={(tab) => setPanel({ kind: "insights", tab })} />
+          </View>
+        ) : (
+          <View style={chrome}>
+            {typing ? (
+              <View className="flex-row justify-around px-[12px] pt-[6px]" accessibilityLabel={t("すぐ送れる絵文字")}>
+                {QUICK_REACTIONS.map((emoji) => (
+                  <Pressable
+                    key={emoji}
+                    accessibilityRole="button"
+                    accessibilityLabel={t("{emoji} を送る", { emoji })}
+                    disabled={sending}
+                    onPress={() => sendEmoji(emoji)}
+                    className="h-[46px] w-[46px] items-center justify-center rounded-full"
+                    style={({ pressed }) => ({ transform: [{ scale: pressed ? 1.25 : 1 }] })}
+                  >
+                    <Txt maxFontSizeMultiplier={1} className="text-[28px] leading-[36px]">
+                      {emoji}
+                    </Txt>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+            <View className="flex-row items-center gap-[8px] px-[12px] py-[10px]">
+              <TextInput
+                ref={replyInput}
+                underlineColorAndroid="transparent"
+                value={reply}
+                onChangeText={setReply}
+                onFocus={() => setTyping(true)}
+                // 絵文字を押すと先に入力欄から外れるので、少し待ってから閉じる（すぐ閉じると、押した絵文字が消えて届かない）
+                onBlur={() => setTimeout(() => setTyping((t) => (t && !replyRef.current ? false : t)), 250)}
+                placeholder={publicComments ? t("コメントする…") : t("メッセージを送る…")}
+                placeholderTextColor="rgba(255,255,255,0.6)"
+                accessibilityLabel={publicComments ? t("Kemuri にコメント") : t("Kemuri に返事")}
+                maxFontSizeMultiplier={1.4}
+                maxLength={1000}
+                onSubmitEditing={() => reply.trim() && void send(reply.trim())}
+                className="h-[42px] flex-1 rounded-full px-[16px] text-[14px]"
+                style={{ color: "#fff", borderWidth: 1.5, borderColor: "rgba(255,255,255,0.45)", outlineStyle: "none" } as object}
+              />
+              {reply.trim() ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={publicComments ? t("コメントを送る") : t("返事を送る")}
+                  disabled={sending}
+                  onPress={() => void send(reply.trim())}
+                  className="h-[42px] w-[42px] items-center justify-center rounded-full bg-accent"
+                >
+                  <Icon name="send" size={18} tone="panel" />
+                </Pressable>
+              ) : (
+                <>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={liked ? t("♥ を送りました") : t("♥ を送る")}
+                    disabled={sending}
+                    onPress={() => likeRef.current(false)}
+                    className="h-[42px] w-[40px] items-center justify-center"
+                  >
+                    <Kick fire={heartKick} kind="bump">
+                      <Icon name={liked ? "heart-filled" : "heart"} size={24} color={liked ? ACTION_COLORS.react : "#fff"} />
+                    </Kick>
+                  </Pressable>
+                  {publicComments ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t("コメント {n} 件を見る", { n: comments.length })}
+                      onPress={() => setPanel({ kind: "comments" })}
+                      className="h-[42px] min-w-[38px] flex-row items-center justify-center gap-[3px]"
+                    >
+                      <Icon name="reply" size={22} color="#fff" />
+                      {comments.length > 0 ? (
+                        <Txt maxFontSizeMultiplier={1} className="text-[12px] font-bold" style={{ color: "#fff" }}>
+                          {comments.length}
+                        </Txt>
+                      ) : null}
+                    </Pressable>
+                  ) : null}
+                  {reshareable ? (
+                    <Pressable accessibilityRole="button" accessibilityLabel={t("自分の Kemuri に載せる")} onPress={reshare} className="h-[42px] w-[38px] items-center justify-center">
+                      <Icon name="story" size={23} color="#fff" />
+                    </Pressable>
+                  ) : null}
+                  {shareable ? (
+                    <Pressable accessibilityRole="button" accessibilityLabel={t("この Kemuri を DM で送る")} onPress={shareToDm} className="h-[42px] w-[38px] items-center justify-center">
+                      <Icon name="send" size={22} color="#fff" />
+                    </Pressable>
+                  ) : null}
+                </>
+              )}
+            </View>
+          </View>
+        )}
+        {asking ? <QuestionBox story={story} sticker={asking} bottom={insets.bottom + keyboard} onClose={() => setAsking(null)} /> : null}
+        {panel?.kind === "comments" ? (
+          <CommentsPanel story={story} comments={comments} reactions={reactions} canSign={canSign} bottom={panelBottom} onClose={() => setPanel(null)} />
+        ) : panel?.kind === "insights" ? (
+          <StoryInsights
+            story={story}
+            viewers={viewers.map((v) => ({ ...v, emoji: viewerEmoji(v.pubkey) }))}
+            reactions={reactions}
+            comments={comments}
+            initial={panel.tab}
+            bottom={panelBottom}
+            onClose={() => setPanel(null)}
+          />
+        ) : null}
+      </Animated.View>
     </View>
   );
 }

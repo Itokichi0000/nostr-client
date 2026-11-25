@@ -286,6 +286,19 @@ async function blackhole() {
     socket.send(JSON.stringify(["BLACKHOLE"]));
   });
 }
+/** テスト用リレーの、いまある接続（このテストの接続のほか）を切る（アプリはつなぎ直す） */
+async function dropConnections() {
+  await new Promise((resolve) => {
+    const on = (d) => {
+      if (JSON.parse(String(d))[0] === "DROP") {
+        socket.off("message", on);
+        resolve();
+      }
+    };
+    socket.on("message", on);
+    socket.send(JSON.stringify(["DROP"]));
+  });
+}
 /** テスト用リレーが受け取った REQ の合計 */
 async function reqCount() {
   return new Promise((resolve) => {
@@ -4860,10 +4873,14 @@ test("けむり（ストーリー）：フォローの人の Kemuri がホーム
   await until(async () => (await page.getByLabel(/^e2e-story-close の Kemuri 1 件.*親しい友達だけ/).count()) > 0, "親しい友達だけの Kemuri がホームに出ない", 15_000);
   await page.getByLabel(/^e2e-story-friend の Kemuri/).first().click();
   await until(() => visible(page, "朝の焚き火"), "けむりを開いても中身が出ない");
-  // 返事は DM で届く
-  await page.getByLabel("Kemuri に返事").fill("いいね");
-  await page.getByLabel("返事を送る").click();
-  await until(async () => (await rumorsFor(friend, (r) => r.kind === 14 && r.content.includes("いいね") && r.content.includes("朝の焚き火"))).length > 0, "けむりへの返事が DM で届かない", 20_000);
+  // みんなの Kemuri へのコメントは、だれでも読める公開のコメント（NIP-22 kind 1111）
+  await page.getByLabel("Kemuri にコメント").fill("いいね");
+  await page.getByLabel("コメントを送る").click();
+  await until(
+    async () => (await query({ kinds: [1111], authors: [me.pk] })).some((e) => e.content === "いいね" && e.tags.some((t) => t[0] === "E") && e.tags.some((t) => t[0] === "K" && t[1] === "20") && e.tags.some((t) => t[0] === "P" && t[1] === friend.pk)),
+    "みんなの Kemuri へのコメント（kind 1111）が上がらない",
+    20_000,
+  );
   await page.goto(BASE);
   await until(async () => (await page.getByLabel(/^e2e-story-friend の Kemuri 1 件$/).count()) > 0, "見たけむりが「見た」にならない", 15_000);
   // 自分の Kemuri（みんなに）
@@ -5188,10 +5205,10 @@ test("けむりを見る：見たことが上げた人にだけ届き「見た�
   if (wraps.some((e) => e.pubkey === viewer.pk)) throw new Error("封筒に見た人の公開鍵が出ている");
   const view = (await rumorsFor(owner, (r) => r.kind === 2772))[0];
   if (!view?.tags.some((t) => t[0] === "e" && t[1] === st.id)) throw new Error("「見ました」にけむりの id が入っていない");
-  // 返事の欄を押すと絵文字が並び、押すと DM で届く
-  await page.getByLabel("Kemuri に返事").click();
+  // コメントの欄を押すと絵文字が並び、押すとリアクション（みんなの Kemuri なので公開の kind 7）
+  await page.getByLabel("Kemuri にコメント").click();
   await page.getByLabel("🔥 を送る").click();
-  await until(async () => (await rumorsFor(owner, (r) => r.kind === 14 && r.content.includes("🔥") && r.content.includes("見られるけむり"))).length > 0, "絵文字の返事が DM で届かない", 20_000);
+  await until(async () => (await query({ kinds: [7], authors: [viewer.pk], "#e": [st.id] })).some((e) => e.content === "🔥" && e.tags.some((t) => t[0] === "k" && t[1] === "20")), "絵文字のリアクションが上がらない", 20_000);
   // 上げた人の画面：見た人に出る
   const ownerPage = await open(owner);
   await until(async () => (await ownerPage.getByLabel(/^あなた の Kemuri 1 件/).count()) > 0, "自分の Kemuri が列に出ない", 15_000);
@@ -5199,7 +5216,7 @@ test("けむりを見る：見たことが上げた人にだけ届き「見た�
   await until(async () => (await ownerPage.getByLabel("見た人 1 人").count()) > 0, "自分の Kemuri に「見た人 1 人」が出ない", 20_000);
   await ownerPage.getByLabel("見た人 1 人").click();
   await until(() => visible(ownerPage, "e2e-sv-viewer"), "見た人の一覧に見た人が出ない");
-  if (await visible(ownerPage, "Kemuri に返事")) throw new Error("自分のKemuri に返事の欄が出ている");
+  if (await visible(ownerPage, "Kemuri にコメント")) throw new Error("自分のKemuri にコメントの欄が出ている");
   await ownerPage.close();
   // 長押しでミュートすると列から消え、記録の画面で解除すると戻る
   await page.goto(BASE);
@@ -5930,7 +5947,7 @@ test("けむりを見る：上の棒は時間とともになめらかに伸び�
   await page.mouse.down();
   await page.mouse.move(195, 420, { steps: 10 });
   await page.mouse.up();
-  await until(() => page.evaluate(() => document.activeElement?.getAttribute("aria-label") === "Kemuri に返事"), "上へはらっても返事の欄に入らない", 5000);
+  await until(() => page.evaluate(() => document.activeElement?.getAttribute("aria-label") === "Kemuri にコメント"), "上へはらってもコメントの欄に入らない", 5000);
   await page.evaluate(() => document.activeElement?.blur());
   // 紙飛行機：DM で送る画面が開く
   await page.getByLabel("この Kemuri を DM で送る").click();
@@ -17287,6 +17304,215 @@ test("なめらかな手ざわり：ボタンのある知らせは横にはら�
   await until(async () => !(await undo.isVisible()), "横にはらっても、知らせが閉じない", 3000);
   if (await visible(page, "取り消しました。下書きに残しています")) throw new Error("はらって閉じた指で「取り消す」を押したことになった");
   await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "はらって閉じる知らせ"), "知らせをはらって閉じたら、投稿が上がらなくなった", 15_000);
+  return page;
+});
+
+test("設定：リレーが切れてつながり直しても、設定の画面（一覧・まとまり）を描き直さない（押すのが遅れない）", async () => {
+  // 2026-11-25 本人の「設定の画面にいると、たまにタッチしても反応が悪い」。公開リレーでは NDK が一時的なリレーをつないでは外すので、
+  // 接続の出入りのたびに設定の画面ごと（全部の行）を描き直して、JS のスレッドが埋まり、押したのが遅れていた
+  const me = user("e2e-settings-churn-me");
+  await profile(me);
+  const page = await open(me);
+  for (const path of ["/settings?section=display", "/settings?section=play", "/settings?section=safety", "/settings?section=alerts", "/settings"]) {
+    await goInApp(page, path);
+    const ready = path === "/settings" ? page.getByLabel("設定をさがす") : page.getByRole("switch").filter({ visible: true }).first();
+    await until(() => ready.isVisible(), `${path} が開かない`, 15_000);
+    await sleep(2500);
+    await page.evaluate(() => (window.__noroshiRenderTally = {}));
+    for (let i = 0; i < 3; i++) {
+      await dropConnections();
+      await sleep(3000);
+    }
+    const tally = await page.evaluate(() => window.__noroshiRenderTally ?? {});
+    const rows = tally.SettingsRow ?? 0;
+    if (process.env.E2E_TRACE) log(`      ${path}：行 ${rows} 回・画面 ${tally.SettingsScreen ?? 0} 回`);
+    // 直す前は、切れる・つながるのたびに画面と行を全部描き直していた（3 回で 100 回を超える）
+    if (rows > 4) throw new Error(`${path}：リレーの出入り 3 回で、設定の行を ${rows} 回描き直した（画面 ${tally.SettingsScreen ?? 0} 回）`);
+  }
+  return page;
+});
+
+test("Kemuri 2 の土台：置いた文字・ステッカー・動画の Kemuri を読み、封をして届いたリアクション・コメントは DM の一覧に出さない", async () => {
+  const me = user("e2e-kemuri2-me");
+  const friend = user("e2e-kemuri2-friend");
+  const vid = user("e2e-kemuri2-video");
+  await profile(friend);
+  await profile(vid);
+  await contacts(me, [friend, vid]);
+  const base = (over) => ({ kind: 20, content: "", created_at: now() - 60, tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)]], ...over });
+  // 写真のない Kemuri：グラデーションの地に、置いた文字と投票のステッカーだけ（本文なし）
+  const story = await publish(
+    friend,
+    base({
+      tags: [
+        ["t", "noroshi-story"],
+        ["expiration", String(now() + 86400)],
+        ["noroshi-bg", "aurora"],
+        ["noroshi-text", "Txt00001", "置いた文字です", "500", "250", "120", "#ffd23f", "serif", "center", "-8", "soft"],
+        ["noroshi-sticker", "Pol00001", "poll", "500", "620", "100", "どっち派？", "きのこ", "たけのこ"],
+        ["noroshi-sticker", "Bad00001", "music", "500", "800", "100", "知らない種類"],
+      ],
+    }),
+  );
+  // 動画の Kemuri（NIP-71 kind 22）と、60 秒をこえる動画（Kemuri として扱わない）
+  await publish(vid, base({ kind: 22, content: "短い動画", tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)], ["imeta", "url https://example.com/v.mp4", "m video/mp4", "duration 12"]] }));
+  await publish(vid, base({ kind: 22, content: "長い動画", created_at: now() - 30, tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)], ["imeta", "url https://example.com/long.mp4", "m video/mp4", "duration 300"]] }));
+  // friend から me へ：自分の Kemuri へのリアクション（k 20）とコメントを封をして（「自分にだけ」の形）
+  const mine = "9".repeat(64);
+  await sendRaw(nip59.wrapEvent({ kind: 7, created_at: now() - 5, content: "🔥", tags: [["e", mine, "", me.pk], ["p", me.pk], ["k", "20"]] }, friend.sk, me.pk));
+  await sendRaw(
+    nip59.wrapEvent(
+      { kind: 1111, created_at: now() - 4, content: "封をしたコメント", tags: [["E", mine, "", me.pk], ["K", "20"], ["P", me.pk], ["e", mine, "", me.pk], ["k", "20"], ["p", me.pk]] },
+      friend.sk,
+      me.pk,
+    ),
+  );
+  // ふつうの DM も 1 通（DM の一覧が読み込まれたことを確かめるため）
+  await sendRaw(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "ふつうの DM です"));
+  const page = await open(me);
+  await until(async () => (await page.getByLabel(/^e2e-kemuri2-video の Kemuri 1 件/).count()) > 0, "動画の Kemuri が列に出ない（60 秒をこえるものまで数えている・読んでいない）", 15_000);
+  await page.getByLabel(/^e2e-kemuri2-friend の Kemuri/).first().click({ timeout: 15_000 });
+  await until(() => visible(page, "置いた文字です"), "置いた文字（noroshi-text）が描かれない");
+  await until(async () => (await page.getByLabel("投票：どっち派？").count()) > 0, "投票のステッカーが描かれない");
+  await until(() => visible(page, "たけのこ"), "投票の選択肢が出ない");
+  if (await visible(page, "知らない種類")) throw new Error("知らない種類のステッカーを描いた");
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "kemuri2-layers.png") });
+  // 封をして届いたリアクション・コメントは DM ではない
+  await goInApp(page, "/dm");
+  await until(() => visible(page, "ふつうの DM です"), "DM の一覧が読み込まれない", 20_000);
+  if (await visible(page, "封をしたコメント")) throw new Error("Kemuri への封をしたコメントが DM の一覧に出た");
+  if (!story.id) throw new Error("Kemuri が上がっていない");
+  return page;
+});
+
+test("Kemuri を見る：ステッカーに答え（投票・クイズ・質問）、コメントの一覧で返信し、ダブルタップでハート。上げた人はアクティビティで見た人・反応・答えを見る", async () => {
+  const me = user("e2e-kview-me");
+  const owner = user("e2e-kview-owner");
+  const other = user("e2e-kview-other");
+  await profile(owner);
+  await profile(other);
+  await profile(me);
+  await contacts(me, [owner, other]);
+  const story = await publish(owner, {
+    kind: 20,
+    content: "ステッカーのけむり",
+    created_at: now() - 60,
+    tags: [
+      ["t", "noroshi-story"],
+      ["expiration", String(now() + 86400)],
+      ["noroshi-sticker", "Pol00001", "poll", "500", "250", "100", "どっち派？", "きのこ", "たけのこ"],
+      ["noroshi-sticker", "Qui00001", "quiz", "500", "520", "100", "空の色は？", "0", "青", "赤"],
+      ["noroshi-sticker", "Que00001", "question", "500", "800", "100", "好きな食べ物は？"],
+    ],
+  });
+  // ほかの人の公開のコメント（先に届いている）
+  const comment = await publish(other, {
+    kind: 1111,
+    content: "先に届いたコメント",
+    created_at: now() - 30,
+    tags: [["E", story.id, "", owner.pk], ["K", "20"], ["P", owner.pk], ["e", story.id, "", owner.pk], ["k", "20"], ["p", owner.pk]],
+  });
+  const mine = async (pred) => (await query({ kinds: [1111], authors: [me.pk], "#E": [story.id] })).some(pred);
+  const answer = (e, id) => e.tags.find((t) => t[0] === "noroshi-answer" && t[1] === id);
+  const page = await open(me);
+  await page.getByLabel(/^e2e-kview-owner の Kemuri/).first().click({ timeout: 15_000 });
+  await until(() => visible(page, "ステッカーのけむり"), "Kemuri が出ない", 15_000);
+  // 届いているコメントは左下に流れる（開いたときは新しいものから）
+  await until(async () => (await page.getByLabel("流れてくるコメント").count()) > 0, "コメントが流れてこない", 10_000);
+  // 投票：押すと答えを送り、割合が出る
+  await page.getByLabel("どっち派？ に「たけのこ」と答える").click();
+  await until(() => mine((e) => answer(e, "Pol00001")?.[2] === "1"), "投票の答え（noroshi-answer）が上がらない", 15_000);
+  await until(async () => (await page.getByLabel("たけのこ：100%").count()) > 0, "答えたあとに割合が出ない", 10_000);
+  // クイズ：ちがう答えでも送り、割合が出る
+  await page.getByLabel("空の色は？ に「赤」と答える").click();
+  await until(() => mine((e) => answer(e, "Qui00001")?.[2] === "1"), "クイズの答えが上がらない", 15_000);
+  // 質問：答えを打って送る
+  await page.getByLabel("質問：好きな食べ物は？").click();
+  await page.getByLabel("質問の答え").fill("カレー");
+  await page.getByLabel("答えを送る").click();
+  await until(() => mine((e) => e.content === "カレー" && !!answer(e, "Que00001")), "質問の答えが上がらない", 15_000);
+  // コメントの一覧：答えは並べず、ほかの人のコメントに返信できる
+  await page.getByLabel("コメント 1 件を見る").click();
+  await until(() => visible(page, "先に届いたコメント"), "コメントの一覧にコメントが出ない");
+  if ((await page.getByLabel(/のコメント：カレー$/).count()) > 0) throw new Error("ステッカーの答えをコメントの一覧に出した");
+  await page.getByLabel("e2e-kview-other に返信").click();
+  await page.getByLabel("コメントを追加").fill("返信です");
+  await page.getByRole("button", { name: "コメントを送る" }).filter({ visible: true }).last().click();
+  await until(() => mine((e) => e.content === "返信です" && e.tags.some((t) => t[0] === "e" && t[1] === comment.id)), "コメントへの返信（e タグで親）が上がらない", 15_000);
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("Escape");
+  await until(async () => !(await visible(page, "e2e-kview-other に返信")), "Esc でコメントの一覧が閉じない", 5000);
+  if (!(await visible(page, "ステッカーのけむり"))) throw new Error("Esc で Kemuri ごと閉じた");
+  // ダブルタップ：大きなハートとリアクション（公開の kind 7）
+  await page.getByLabel("次の Kemuri").dblclick({ position: { x: 200, y: 30 } });
+  await until(async () => (await query({ kinds: [7], authors: [me.pk], "#e": [story.id] })).some((e) => e.content === "❤️"), "ダブルタップでハートのリアクションが上がらない", 15_000);
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "kemuri-view.png") });
+  // 上げた人：アクティビティに反応・コメント・答え
+  const ownerPage = await open(owner);
+  await until(async () => (await ownerPage.getByLabel(/^あなた の Kemuri 1 件/).count()) > 0, "自分の Kemuri が列に出ない", 15_000);
+  await ownerPage.getByLabel(/^あなた の Kemuri 1 件/).first().click();
+  await until(async () => (await ownerPage.getByLabel(/^リアクション 1 件・コメント 2 件/).count()) > 0, "自分の Kemuri の下にリアクション・コメントの数が出ない", 20_000);
+  await ownerPage.getByLabel(/^リアクション 1 件・コメント 2 件/).click();
+  await until(() => visible(ownerPage, "この Kemuri のアクティビティ"), "アクティビティが開かない");
+  await until(() => visible(ownerPage, "e2e-kview-me"), "リアクションした人が出ない");
+  await ownerPage.getByRole("tab", { name: "答え" }).click();
+  await until(async () => (await ownerPage.getByLabel("たけのこ：1 票（100%）").count()) > 0, "投票の内訳が出ない");
+  await until(() => visible(ownerPage, "カレー"), "質問の答えが出ない");
+  await ownerPage.close();
+  return page;
+});
+
+test("Kemuri を見る：絵文字スライダーを引いて離すと答え、触っているあいだは止まる。メンションはプロフィールへ", async () => {
+  const me = user("e2e-kslide-me");
+  const owner = user("e2e-kslide-owner");
+  const friend = user("e2e-kslide-friend");
+  await profile(owner);
+  await profile(friend);
+  await contacts(me, [owner]);
+  const story = await publish(owner, {
+    kind: 20,
+    content: "",
+    created_at: now() - 60,
+    tags: [
+      ["t", "noroshi-story"],
+      ["expiration", String(now() + 86400)],
+      ["noroshi-bg", "aurora"],
+      ["noroshi-sticker", "Sli00001", "slider", "500", "300", "100", "🔥", "どのくらい好き？"],
+      ["noroshi-sticker", "Men00001", "mention", "500", "600", "100", friend.pk],
+      ["p", friend.pk],
+    ],
+  });
+  const page = await open(me);
+  await page.getByLabel(/^e2e-kslide-owner の Kemuri/).first().click({ timeout: 15_000 });
+  const track = page.getByLabel("🔥 のスライダー");
+  await until(async () => (await track.count()) > 0, "絵文字スライダーが出ない", 15_000);
+  const box = await track.boundingBox();
+  const bar = () =>
+    page.evaluate(() => {
+      const row = document.querySelector('[aria-label^="Kemuri の進み"]');
+      const fill = row?.querySelectorAll(":scope > div > div")[0];
+      const m = fill && getComputedStyle(fill).transform.match(/matrix\(([-\d.e]+)/);
+      return m ? Number(m[1]) : 0;
+    });
+  await page.mouse.move(box.x + 10, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2, { steps: 6 });
+  const a = await bar();
+  await sleep(900);
+  const b = await bar();
+  await page.mouse.move(box.x + box.width * 0.8, box.y + box.height / 2, { steps: 6 });
+  await page.mouse.up();
+  if (Math.abs(b - a) > 0.02) throw new Error(`スライダーを触っているのに、上の棒が伸びた（${a} → ${b}）`);
+  await until(
+    async () => (await query({ kinds: [1111], authors: [me.pk], "#E": [story.id] })).some((e) => e.tags.some((t) => t[0] === "noroshi-answer" && t[1] === "Sli00001" && Number(t[2]) >= 60 && Number(t[2]) <= 100)),
+    "スライダーの答え（60〜100）が上がらない",
+    15_000,
+  );
+  if (!page.url().includes("/story/")) throw new Error("スライダーを引いたら、はらう動きになって Kemuri を閉じた・移った");
+  await until(() => visible(page, /^みんなの平均 \d+$/), "答えたあとに、みんなの平均が出ない");
+  // メンション：その人のプロフィール
+  await page.getByLabel("メンション：プロフィールを開く").click();
+  await until(() => page.url().includes(`/user/${friend.pk}`) || page.url().includes("/user/npub"), "メンションを押してもプロフィールが開かない", 10_000);
   return page;
 });
 

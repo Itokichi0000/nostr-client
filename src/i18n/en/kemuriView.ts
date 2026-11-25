@@ -1,0 +1,62 @@
+// 英語の辞書：Kemuri を見る画面（app/story/[pubkey].tsx）・ステッカーに答える（StickerActions）・コメント（StoryComments）・アクティビティ（StoryInsights）
+import type { Dict } from "../index";
+
+const kemuriView: Dict = {
+  // ── 見る画面
+  "リアクション {r} 件・コメント {c} 件": "{r} reactions · {c} comments",
+  "コメントは署名方式でログインすると送れます": "Log in with a signer to comment",
+  "コメントしました": "Comment posted",
+  "{emoji} を付けました": "Reacted with {emoji}",
+  "あなたの Kemuri": "Your Kemuri",
+  "見た人・リアクションを見る": "See viewers and reactions",
+  "音を出す": "Turn sound on",
+  "音を消す": "Mute",
+  "動画を読み込んでいます": "Loading video",
+  "コメントする…": "Add a comment…",
+  "メッセージを送る…": "Send message…",
+  "Kemuri にコメント": "Comment on Kemuri",
+  "コメントを送る": "Post comment",
+  "♥ を送りました": "♥ sent",
+  "コメント {n} 件を見る": "View {n} comments",
+  // ── ステッカーに答える
+  "答えを見る": "See answers",
+  "メンション：プロフィールを開く": "Mention: open profile",
+  "このリンクを開きますか？": "Open this link?",
+  "このお題で Kemuri を作る": "Make a Kemuri with this prompt",
+  "{emoji} のスライダー": "{emoji} slider",
+  "答えました": "Answered",
+  "引いて離すと答えます": "Drag and release to answer",
+  "答えるのをやめる": "Stop answering",
+  "質問の答え": "Your answer",
+  "答えを送る": "Send answer",
+  "{q} に「{o}」と答える": "Answer “{o}” to {q}",
+  "{o}：{pct}%": "{o}: {pct}%",
+  // ── コメント
+  "· 本人にだけ": "· Only to the poster",
+  "たたんだコメントを見る": "Show folded comment",
+  "たたんだコメント（押すと見えます）": "Folded comment (tap to show)",
+  "{name} のコメント：{text}": "{name}'s comment: {text}",
+  "コメントのいいねを取り消す": "Unlike comment",
+  "コメントにいいね": "Like comment",
+  "コメントを追加…": "Add a comment…",
+  "コメントを追加": "Add a comment",
+  "コメント {n} 件": "{n} comments",
+  "まだコメントはありません。最初のコメントをどうぞ": "No comments yet. Be the first",
+  "流れてくるコメント": "Incoming comments",
+  // ── アクティビティ（自分の Kemuri）
+  "{o}：{n} 票（{pct}%）": "{o}: {n} votes ({pct}%)",
+  "{n} 票": "{n} votes",
+  "{n} 人が答え、{right} 人が正解": "{n} answered, {right} correct",
+  "{n} 人の平均 {avg}": "Average {avg} from {n} people",
+  "まだだれも答えていません": "No answers yet",
+  "{n} 件の答え": "{n} answers",
+  "リアクション {n}": "Reactions {n}",
+  "コメント {n}": "Comments {n}",
+  "答え": "Answers",
+  "この Kemuri のアクティビティ": "Activity on this Kemuri",
+  "まだリアクションはありません": "No reactions yet",
+  "まだ届いていません。メッセージは DM に届きます": "Nothing yet. Messages arrive in your DMs",
+  "まだコメントはありません": "No comments yet",
+};
+
+export default kemuriView;

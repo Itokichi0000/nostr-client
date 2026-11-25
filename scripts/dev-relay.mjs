@@ -280,6 +280,16 @@ wss.on("connection", (ws, req) => {
       // Mac のスリープ・回線の切り替えのあとに残る、開いて見えるのに届かない接続のまね。新しい接続はふつうに使える
       for (const other of subs.keys()) if (other !== ws) blackholed.add(other);
       send(["BLACKHOLE", blackholed.size]);
+    } else if (type === "DROP") {
+      // 開発用：いまある接続（送ってきた接続のほか）を切る。アプリはつなぎ直すので、リレーの「切れた・つながった」が起きる
+      // （公開リレーで NDK が一時的なリレーをつないでは外す出入りのまね。設定の画面がそのたびに描き直していないかを見る）
+      let dropped = 0;
+      for (const other of subs.keys())
+        if (other !== ws) {
+          other.terminate();
+          dropped += 1;
+        }
+      send(["DROP", dropped]);
     } else if (type === "STATS") {
       // 開発用：いま開いている購読の数（長く動かしたときに購読が溜まっていかないかを見る。scripts/soak.mjs）
       let open = 0;

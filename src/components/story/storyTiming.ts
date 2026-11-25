@@ -12,11 +12,22 @@ const MAX_MS = 12000;
 /** 紹介している投稿のカードがあるときに足す時間 */
 const QUOTE_MS = 2500;
 
+/** 動画の Kemuri：長さの分かるものはその長さ（60 秒まで）、分からないものは 15 秒 */
+const VIDEO_FALLBACK_MS = 15_000;
+const VIDEO_MAX_MS = 60_500;
+/** ステッカー・置いた文字があるときに足す時間（読んで答える余裕） */
+const LAYER_MS = 3000;
+
 export function storyDuration(story: Story): number {
-  if (story.image) return PHOTO_MS;
+  if (story.video) {
+    const d = story.video.duration;
+    return d && d > 0 ? Math.min(VIDEO_MAX_MS, Math.max(2000, Math.round(d * 1000))) : VIDEO_FALLBACK_MS;
+  }
+  const layers = story.stickers?.length || story.texts?.length ? LAYER_MS : 0;
+  if (story.image) return PHOTO_MS + layers;
   const chars = [...story.text].length;
-  const base = TEXT_BASE_MS + chars * TEXT_PER_CHAR_MS + (story.quote ? QUOTE_MS : 0);
-  return Math.min(MAX_MS, base);
+  const base = TEXT_BASE_MS + chars * TEXT_PER_CHAR_MS + (story.quote ? QUOTE_MS : 0) + layers;
+  return Math.min(MAX_MS + layers, base);
 }
 
 const prefetched = new Set<string>();
@@ -25,7 +36,8 @@ const prefetched = new Set<string>();
 export function prefetchStories(stories: (Story | undefined)[]) {
   const urls: string[] = [];
   for (const s of stories) {
-    const url = s?.image && !s.image.key ? s.image.url : undefined;
+    // 動画は表紙の絵だけを先に読む（動画そのものは見るときに）
+    const url = s?.image && !s.image.key ? s.image.url : s?.video?.poster && !s.video.key ? s.video.poster : undefined;
     if (url && !prefetched.has(url)) {
       prefetched.add(url);
       urls.push(url);

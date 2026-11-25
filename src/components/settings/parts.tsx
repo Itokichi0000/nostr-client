@@ -13,6 +13,7 @@ import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSprin
 import { useConnectedRelays } from "@/hooks/useRelayCount";
 import { t } from "@/i18n";
 import { feedback } from "@/lib/feedback";
+import { countRender } from "@/nostr/diagnostics";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Icon, type IconName } from "../icons/Icon";
 import { CURVE, DURATION, Enter, MOTION, RowPress, SPRING, Squish, SwitchFace, Vanish, cssCurve } from "../motion";
@@ -219,6 +220,7 @@ type RowProps = {
 
 /** 設定の 1 行。左に名前、右にいまの値・部品・＞ */
 export function Row({ label, hint, icon, iconColor, lead: custom, leadSize = TILE, value, right, onPress, chevron, tone = "fg", bold, accessibilityLabel, accessibilityHint, accessibilityValue, accessibilityRole = "button", disabled, expanded, testID }: RowProps) {
+  countRender("SettingsRow");
   const { lead, inset } = useLead(icon, iconColor, tone, custom ? { node: custom, size: leadSize } : undefined);
   const body = (
     <>
@@ -278,6 +280,7 @@ export function SwitchRow({
   iconColor?: string;
   disabled?: boolean;
 }) {
+  countRender("SettingsRow");
   const { lead, inset } = useLead(icon, iconColor);
   return (
     <RowPress
