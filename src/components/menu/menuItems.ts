@@ -51,9 +51,9 @@ export const MENU_SECTIONS: MenuSection[] = [
       { path: "/saved", label: tr("ブックマーク"), tag: tr("取っておいた"), icon: "bookmark", desc: tr("あとで読むために取っておいた投稿"), color: "#ff9f0a", sign: true },
       { path: "/footprints", label: tr("足あと"), tag: tr("見に来た人"), icon: "footprints", desc: tr("プロフィールを見に来た人"), color: "#ff6b8a", sign: true, badge: "footprints" },
       // Amethyst・リスト：人のリスト（NIP-51 kind 30000）
-      { path: "/lists", label: tr("人のリスト"), short: tr("リスト"), tag: tr("好きな人を集める"), icon: "users", desc: tr("好きな人を集めて、ホームのフィードにする"), color: "#3d8bfd", sign: true },
-      { path: "/badges", label: tr("バッジ"), tag: tr("もらう・贈る"), icon: "award", desc: tr("もらった・作った・贈ったバッジ、さがす"), color: "#e6a800" },
-      { path: "/story-archive", label: tr("Kemuri の記録"), short: tr("Kemuri記録"), tag: tr("上げた・見た人"), icon: "clock", desc: tr("上げた Kemuri（ストーリー）と、見た人"), color: "#9b6cf0" },
+      { path: "/lists", label: tr("人のリスト"), short: tr("リスト"), tag: tr("好きな人を集める"), icon: "users", desc: tr("好きな人を集めてフィードにする"), color: "#3d8bfd", sign: true },
+      { path: "/badges", label: tr("バッジ"), tag: tr("もらう・贈る"), icon: "award", desc: tr("もらった・作った・贈ったバッジ"), color: "#e6a800" },
+      { path: "/story-archive", label: tr("Kemuri の記録"), short: tr("Kemuri記録"), tag: tr("上げた・見た人"), icon: "clock", desc: tr("上げた Kemuri と、見た人"), color: "#9b6cf0" },
     ],
   },
   {
@@ -63,12 +63,12 @@ export const MENU_SECTIONS: MenuSection[] = [
       { path: "/communities", label: tr("コミュニティ"), shortEn: "Community", tag: tr("テーマの掲示板"), icon: "list", desc: tr("テーマごとの掲示板（投稿と返信）"), color: "#17b26a" },
       { path: "/groups", label: tr("グループ"), tag: tr("チャットの部屋"), icon: "hash", desc: tr("公開：リレーごとの部屋に参加して話す"), color: "#0f9d8a" },
       // Marmot（MLS を Nostr の上で使う、端から端まで暗号化したグループチャット。White Noise などと話せる）
-      { path: "/marmot", label: tr("グループチャット"), tag: tr("暗号化"), icon: "shield", desc: tr("招待制：招待した人とだけ暗号化して話す"), color: "#6d5bd0" },
+      { path: "/marmot", label: tr("グループチャット"), tag: tr("暗号化"), icon: "shield", desc: tr("招待制：暗号化して話す"), color: "#6d5bd0" },
       // 公開のチャンネル（NIP-28。Amethyst・絵文字とフィード）
       { path: "/channels", label: tr("チャンネル"), tag: tr("公開のおしゃべり"), icon: "megaphone", desc: tr("公開：だれでもすぐ書けるおしゃべり"), color: "#3a7bd5" },
       { path: "/events", label: tr("イベント"), tag: tr("集まりの予定"), icon: "calendar", desc: tr("集まり・勉強会などの予定"), color: "#f2545b" },
       // 音声ルーム（声で話す部屋。Nostr Nests と同じ形の kind 30312）
-      { path: "/audio-rooms", label: tr("音声ルーム"), shortEn: "Audio", tag: tr("声で話す部屋"), icon: "mic", desc: tr("声で話す部屋（Nostr Nests の部屋も並ぶ）"), color: "#d6409f" },
+      { path: "/audio-rooms", label: tr("音声ルーム"), shortEn: "Audio", tag: tr("声で話す部屋"), icon: "mic", desc: tr("声で話す部屋（Nostr Nests も）"), color: "#d6409f" },
       { path: "/live", label: tr("ライブ"), tag: tr("いま配信中"), icon: "live", desc: tr("いま配信している人"), color: "#e5484d" },
     ],
   },
@@ -81,7 +81,7 @@ export const MENU_SECTIONS: MenuSection[] = [
       // Amethyst・記事と予定：長い記事（NIP-23）を読む・書く
       { path: "/articles", label: tr("記事"), tag: tr("長い文を読む"), icon: "article", desc: tr("長い記事を読む・書く（下書きも）"), color: "#c2410c" },
       // 遊び機能（初期オフ）：オンにした人のメニューにだけ出す
-      { path: "/shorts", label: tr("ショート動画"), short: tr("ショート"), shortEn: "Shorts", tag: tr("縦にはらって見る"), icon: "play", desc: tr("フォローの人の縦の短い動画を、続けて見る"), color: "#ef4444", play: "shorts" },
+      { path: "/shorts", label: tr("ショート動画"), short: tr("ショート"), shortEn: "Shorts", tag: tr("縦にはらって見る"), icon: "play", desc: tr("縦の短い動画を続けて見る"), color: "#ef4444", play: "shorts" },
       { path: "/web", label: tr("Web（nsite）"), short: "Web", tag: tr("Nostr のサイト"), icon: "globe", desc: tr("Nostr に置かれたサイトを見る"), color: "#17a2b8" },
     ],
   },

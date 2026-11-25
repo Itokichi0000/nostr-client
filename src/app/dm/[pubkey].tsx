@@ -881,9 +881,10 @@ function PinnedBar({ m, onPress, onUnpin }: { m: DmMessage; onPress: () => void;
 function PeerStatusLine({ peer }: { peer: string }) {
   const fallback = useDmStore((s) => s.inbox[peer]?.source === "fallback");
   return (
-    <View className="flex-row items-center gap-[4px]">
+    <View className="min-w-0 flex-row items-center gap-[4px]">
       <Icon name={fallback ? "flag" : "lock"} size={11} tone={fallback ? "hot" : "sub"} />
-      <Txt tone={fallback ? "hot" : "sub"} className="text-[11.5px]" numberOfLines={1}>
+      {/* 縮める（numberOfLines だけでは幅が残りに収まらず、大きい文字で右の Zap・⋯ へはみ出した） */}
+      <Txt tone={fallback ? "hot" : "sub"} className="min-w-0 shrink text-[11.5px]" numberOfLines={1} maxFontSizeMultiplier={1.3}>
         {fallback ? t("届かないことがあります") : t("暗号化された会話")}
       </Txt>
     </View>
@@ -1750,9 +1751,9 @@ export default function DmChatScreen() {
                   {peerName}
                 </Txt>
                 {group ? (
-                  <View className="flex-row items-center gap-[4px]">
+                  <View className="min-w-0 flex-row items-center gap-[4px]">
                     <Icon name="lock" size={11} tone="sub" />
-                    <Txt tone="sub" className="text-[11.5px]" numberOfLines={1}>
+                    <Txt tone="sub" className="min-w-0 shrink text-[11.5px]" numberOfLines={1} maxFontSizeMultiplier={1.3}>
                       {t("グループ · {n} 人", { n: members.length + 1 })}
                     </Txt>
                   </View>
@@ -2081,7 +2082,7 @@ function Composer({
   onOpenLater: () => void;
   onOpenStamps: () => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, light } = useTheme();
   const { wide } = useWide();
   const input = useRef<TextInput>(null);
   // 書きかけは会話ごとに端末に残す（ほかの会話を見て戻っても消えない）
@@ -2228,6 +2229,8 @@ function Composer({
             placeholder={wide ? t("メッセージ（Enter で送信・Shift + Enter で改行）") : "Aa"}
             placeholderTextColor={colors.sub}
             selectionColor={colors.accent}
+            // アプリをダークにして端末がライトのとき、キーボードだけ白く浮かないように
+            keyboardAppearance={light ? "light" : "dark"}
             accessibilityLabel={t("メッセージ")}
             editable={canSign}
             multiline

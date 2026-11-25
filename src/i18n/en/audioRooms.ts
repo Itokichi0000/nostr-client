@@ -5,7 +5,7 @@ const audioRooms: Dict = {
   // ── 一覧・メニュー
   "音声ルーム": "Audio rooms",
   "声で話す部屋": "Talk by voice",
-  "声で話す部屋（Nostr Nests の部屋も並ぶ）": "Rooms where people talk by voice (Nostr Nests rooms too)",
+  "声で話す部屋（Nostr Nests も）": "Voice rooms (Nostr Nests too)",
   "声で話す部屋です。開いただけでは入りません。「入って聞く」を押すと入り、マイクは自分で入れるまで使いません。Nostr Nests の部屋も並びます":
     "Rooms where people talk by voice. Opening a room doesn't join it. Tap “Join and listen” to enter; your mic stays off until you turn it on. Nostr Nests rooms are listed too",
   "声で話す部屋です（Nostr Nests と同じ形）。この版では、部屋のチャットと、だれがいるかを見られます。声は Nests で聞けます":

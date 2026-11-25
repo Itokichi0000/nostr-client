@@ -231,7 +231,7 @@ export default function ShortsScreen() {
               }}
               style={{ height: 30, paddingHorizontal: 14, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: source === s ? WHITE : "transparent" }}
             >
-              <Txt className="text-[13px] font-bold" style={{ color: source === s ? "#000" : WHITE }}>
+              <Txt maxFontSizeMultiplier={1} className="text-[13px] font-bold" style={{ color: source === s ? "#000" : WHITE }}>
                 {s === "follow" ? t("フォロー") : t("みんな")}
               </Txt>
             </Pressable>
@@ -240,7 +240,7 @@ export default function ShortsScreen() {
       ) : null}
       {items.length > 0 ? (
         <View style={{ position: "absolute", top: insets.top + 20, right: 14 }} pointerEvents="none">
-          <Txt className="text-[12px] font-bold" style={{ color: WHITE, opacity: 0.8 }} testID="shorts-position">
+          <Txt maxFontSizeMultiplier={1} className="text-[12px] font-bold" style={{ color: WHITE, opacity: 0.8 }} testID="shorts-position">
             {`${Math.min(index + 1, items.length)} / ${items.length}`}
           </Txt>
         </View>

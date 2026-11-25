@@ -103,11 +103,12 @@ function Pop({ kind, on, children }: { kind: ActionKind; on: boolean; children: 
   return <Bump on={on}>{children}</Bump>;
 }
 
-/** 数。飾りなしは細め（済んだものだけ太字。灰色のアイコンより字が強くならないように）。桁の幅をそろえる */
+/** 数。飾りなしは細め（済んだものだけ太字。灰色のアイコンより字が強くならないように）。桁の幅をそろえる。
+ * 決まった大きさのボタン（幅 62・高さ 34〜35）の中なので、文字を大きくする設定でも大きくしない（となりのボタンに重なる） */
 function Count({ text, color, weight = "font-bold" }: { text: string; color: string; weight?: "font-bold" | "font-medium" }) {
   return (
     <RollingCount value={text}>
-      <Txt className={`text-[13px] ${weight}`} style={{ color, fontVariant: ["tabular-nums"] }} numberOfLines={1}>
+      <Txt className={`text-[13px] ${weight}`} style={{ color, fontVariant: ["tabular-nums"] }} numberOfLines={1} maxFontSizeMultiplier={1}>
         {text}
       </Txt>
     </RollingCount>

@@ -278,7 +278,7 @@ const home: Dict = {
   "のろしスタンプ「{name}」": "Noroshi sticker “{name}”",
   "宛先が見つかりませんでした（名前・npub・name@domain で探せます）": "Recipient not found (search by name, npub or name@domain)",
   "新しいメッセージ": "New message",
-  "DM は署名方式（リモート署名・アプリ内保存）でログインすると使えます": "Log in with a signer (remote signer or saved key) to use DMs",
+  "読み取り専用のログインです": "You're logged in read-only",
   "読めなかったメッセージをもう一度読む": "Try reading failed messages again",
   "もう一度読む": "Retry",
   "名前 / npub1… / name@domain": "Name / npub1… / name@domain",
@@ -518,7 +518,7 @@ const home: Dict = {
   "だれとでも・自分のほか {n} 人まで（グループ DM）": "With anyone · up to {n} others (group DM)",
   "White Noise など対応アプリの人と（Marmot）": "With people on White Noise and other supporting apps (Marmot)",
   "検索（名前・最後のメッセージ）": "Search (name or last message)",
-  "暗号化されています。本文はこの端末の中でだけ読めます": "Encrypted. Messages can only be read on this device",
+  "暗号化済み。本文はこの端末でだけ読めます": "Encrypted. Readable only on this device",
 };
 
 void plural;
