@@ -4296,10 +4296,10 @@ test("投稿の見た目：はじめはシンプル（区切り線のリスト�
   await until(() => visible(page, "シンプルな見た目の投稿"), "投稿が出ない", 15_000);
   await until(async () => (await page.getByTestId("post-frame-flat").count()) > 0, "投稿が区切り線のリストになっていない");
   if ((await page.getByTestId("post-frame-mochi").count()) > 0) throw new Error("シンプルなのに、カードがある");
-  // ボタンは枠なし（線の太さ 0）
+  // ボタンは枠なし（線の太さ 0）。ばねで沈む包み → 見た目
   const border = await page.evaluate(() => {
     const btn = document.querySelector('[aria-label^="返信 "]');
-    const f = btn?.firstElementChild?.firstElementChild?.firstElementChild;
+    const f = btn?.firstElementChild?.firstElementChild;
     return f ? parseFloat(getComputedStyle(f).borderTopWidth) : -1;
   });
   if (border !== 0) throw new Error(`シンプルのボタンに枠がある（${border}px）`);
@@ -4386,11 +4386,11 @@ test("色と投稿の見た目：着せ替えは「いつもの」だけ（も�
   // 前の版で「ポップ」を選んでいた人（2026-11-20 に消した。10-106 章）
   const page = await open(me, { prefs: { themeMode: "light", skin: "pop", skinLine: "thick", skinCard: "person" } });
   await until(() => visible(page, "着せ替えの確認の投稿"), "投稿が出ない", 15_000);
-  // 返信のボタンの見た目（ばねで沈む包み → 届くまで淡くする包み → 見た目）の線の太さ
+  // 返信のボタンの見た目（ばねで沈む包み → 見た目。淡くするのは見た目そのものに付けている）の線の太さ
   const face = () =>
     page.evaluate(() => {
       const btn = document.querySelector('[aria-label^="返信 "]');
-      const f = btn?.firstElementChild?.firstElementChild?.firstElementChild;
+      const f = btn?.firstElementChild?.firstElementChild;
       return f ? { top: parseFloat(getComputedStyle(f).borderTopWidth), bottom: parseFloat(getComputedStyle(f).borderBottomWidth) } : null;
     });
   await until(async () => (await page.getByTestId("post-frame-mochi").count()) > 0, "投稿が、もちもちのカードになっていない");

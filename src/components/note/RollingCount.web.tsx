@@ -46,9 +46,11 @@ export function RollingCount({ value, children }: { value: string; children: Rea
     return () => clearTimeout(t);
   }, [play.n]);
   const playing = play.n > done;
+  // 動いていないあいだは入れものを置かない（投稿の下のボタンごとに並ぶので。中身は数の文字 1 つ。10-63 章）
+  if (!playing) return <>{children}</>;
   return (
     // 動いているあいだだけ印を付ける（自動の確認が、数が入れ替わったことを見る）
-    <View key={playing ? play.n : 0} style={playing ? (play.dir > 0 ? css.up : css.down) : undefined} testID={playing ? "rolling-count" : undefined}>
+    <View key={play.n} style={play.dir > 0 ? css.up : css.down} testID="rolling-count">
       {children}
     </View>
   );

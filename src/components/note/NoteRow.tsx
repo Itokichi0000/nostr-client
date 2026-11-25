@@ -22,7 +22,7 @@ import { myLabels, useNoteStats, wantReactionDetail, watchStats } from "@/nostr/
 import { useZapPending } from "@/nostr/wallet";
 import { Avatar } from "../Avatar";
 import { Icon, type IconName } from "../icons/Icon";
-import { FxOnce, Kick, useRiseCount, type KickKind } from "../Flair";
+import { FxOnce, useRiseCount, type KickKind } from "../Flair";
 import { MOTION, Pending, PressGlow, SquishView, usePressGlow, useSquish } from "../motion";
 import { Txt } from "../Txt";
 import { ActionFace, actionRowStyle } from "./ActionFace";
@@ -51,6 +51,7 @@ import { HoverCardAnchor } from "../hover/HoverCard";
 import { isEnglish, t } from "@/i18n";
 import { usePlay } from "@/lib/play/flags";
 import { useCollab } from "@/nostr/collab";
+import { collabInvitees } from "@/nostr/collabTags";
 import { CollabFocusLine, CollabNames, CollabPending } from "./CollabNames";
 
 export { ReactionGlyph } from "./ReactionChips";
@@ -97,13 +98,14 @@ function NameLine({ pubkey, createdAt, look, collab }: { pubkey: string; created
         </View>
       ) : null}
       {look === "flat" ? (
-        // 飾りなし：時刻は名前のうしろに灰色の文字（X・Bluesky と同じ）
-        <View className="shrink-0 flex-row items-center">
-          <Txt tone="sub" className="text-[13px]">
+        // 飾りなし：時刻は名前のうしろに灰色の文字（X・Bluesky と同じ）。
+        // 一覧の行ごとに並ぶので入れものを置かずに並べる（行のすき間 5 の分を「 · 」の右で戻す。縮めない）
+        <>
+          <Txt tone="sub" className="text-[13px]" style={DOT_STYLE}>
             {" · "}
           </Txt>
           <TimeStamp key={createdAt} at={createdAt} className="text-[13px]" />
-        </View>
+        </>
       ) : (
         <View className="ml-auto shrink-0">
           <TimeStamp key={createdAt} at={createdAt} chip className="text-[12px] font-medium" />
@@ -112,6 +114,9 @@ function NameLine({ pubkey, createdAt, look, collab }: { pubkey: string; created
     </View>
   );
 }
+
+/** 飾りなしの名前の行の「 · 」：行のすき間（gap 5）の分を右で戻し、縮めない */
+const DOT_STYLE = { marginRight: -5, flexShrink: 0 } as const;
 
 /** アイコン（押すとプロフィール）。ring でまわりにその人の色の輪（もちもち） */
 function AvatarLink({ pubkey, size, ring }: { pubkey: string; size: number; ring?: boolean }) {
@@ -306,24 +311,12 @@ function Action({
         onHoverOut={Platform.OS === "web" ? () => setHover(false) : undefined}
         delayLongPress={300}
       >
-        {({ pressed }) => {
-          const face = (
-            <Pending on={pending}>
-              <ActionFace look={look} kind={kind} icon={icon} glyph={glyph} count={count} active={active} lit={pressed || hover} bump={bump} />
-            </Pending>
-          );
-          return (
-            <SquishView style={squish.style}>
-              {kick ? (
-                <Kick fire={kick.fire} kind={kick.kind} swap>
-                  {face}
-                </Kick>
-              ) : (
-                face
-              )}
-            </SquishView>
-          );
-        }}
+        {({ pressed }) => (
+          // 淡くする（pending）・首を振る（kick）は、ボタンの面（ActionFace）そのものに付ける（入れものを重ねない）
+          <SquishView style={squish.style}>
+            <ActionFace look={look} kind={kind} icon={icon} glyph={glyph} count={count} active={active} lit={pressed || hover} bump={bump} pending={pending} kick={kick} />
+          </SquishView>
+        )}
       </Pressable>
       {overlay}
     </View>
@@ -645,7 +638,7 @@ function FocusStats({ event }: { event: NDKEvent }) {
   // 数は投稿の下のボタンと同じく、変わったときにふわっと入れ替わる（開いた投稿の操作の段は数を出さないので、ここで見せる）
   const num = (x: (typeof items)[number]) => (
     <RollingCount value={formatNumber(x.n)}>
-      <Txt className="text-[13px] font-bold">{formatNumber(x.n)}</Txt>
+      <Txt className="text-[13px] font-bold" style={{ flexShrink: 0 }}>{formatNumber(x.n)}</Txt>
     </RollingCount>
   );
   return (
@@ -734,15 +727,14 @@ export function NoteBody({ event, showStats = true, hideReplyContext, focus }: B
 /** 一覧の 1 件：左にアイコン、右に名前・本文・操作の 2 列（もちもちはアイコンにその人の色の輪） */
 function ListBody({ event, name, showStats, hideReplyContext }: { event: NDKEvent; name: string; showStats: boolean; hideReplyContext?: boolean }) {
   const look = usePostLook().layout;
-  // 共同投稿（承認した人・承認待ち。noroshi-collab のない投稿は空のまま。nostr/collab.ts）
-  const collab = useCollab(event);
+  // 共同投稿（noroshi-collab のある投稿）だけ、承認のようすを見張る小さな部品にする（ふつうの行は置き場を見ない）
+  const collab = useMemo(() => collabInvitees(event).length > 0, [event]);
   const flat = look === "flat";
   return (
     <View className="flex-row" style={{ gap: flat ? 10 : 11 }}>
       <AvatarLink pubkey={event.pubkey} size={avatarSizeOf(look)} ring={!flat} />
       <View className="flex-1" style={{ minWidth: 0, gap: flat ? 2 : 4 }}>
-        <NameLine pubkey={event.pubkey} createdAt={event.created_at} look={look} collab={collab.accepted} />
-        <CollabPending author={event.pubkey} pending={collab.pending} />
+        {collab ? <CollabHead event={event} look={look} /> : <NameLine pubkey={event.pubkey} createdAt={event.created_at} look={look} />}
         {hideReplyContext ? null : <ReplyContext event={event} />}
         {/* 一覧の行は使い回されるので、投稿ごとに作り直す（閲覧注意を開いた状態などを持ち越さない） */}
         <NoteMain key={event.id} event={event} collapse size="big" />
@@ -755,6 +747,17 @@ function ListBody({ event, name, showStats, hideReplyContext }: { event: NDKEven
         ) : null}
       </View>
     </View>
+  );
+}
+
+/** 共同投稿の行の名前（「A と B」。承認した人だけ）と、自分の投稿なら承認待ち（nostr/collab.ts） */
+function CollabHead({ event, look }: { event: NDKEvent; look: PostLayoutId }) {
+  const collab = useCollab(event);
+  return (
+    <>
+      <NameLine pubkey={event.pubkey} createdAt={event.created_at} look={look} collab={collab.accepted} />
+      <CollabPending author={event.pubkey} pending={collab.pending} />
+    </>
   );
 }
 

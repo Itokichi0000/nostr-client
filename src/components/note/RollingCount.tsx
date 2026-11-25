@@ -1,9 +1,9 @@
 // 数が変わったとき、数の字がふわっと入れ替わる（増えたら下から、減ったら上から）。投稿の下のボタンの数。
-// 一覧の行に何十と並ぶので、ふだんはふつうの View で描き、数が変わった直後だけ動きの部品を置く（10-63 章）。
+// 一覧の行に何十と並ぶので、ふだんは入れものを置かずに描き、数が変わった直後だけ動きの部品を置く（10-63 章）。
 // iPhone・Android は React Native の Animated（useNativeDriver）、Web 版は RollingCount.web.tsx（CSS）
 // （Amethyst も、数が変わったときだけ縦にすべらせる：ReactionsRow.kt の SlidingAnimationCount）
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { Animated, Easing, View } from "react-native";
+import { Animated, Easing } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 
 import { justReacted } from "@/lib/reactionFx";
@@ -33,7 +33,8 @@ export function RollingCount({ value, children }: { value: string; children: Rea
     const t = setTimeout(() => setDone(play.n), ROLL_MS + 60);
     return () => clearTimeout(t);
   }, [play.n]);
-  if (play.n <= done) return <View>{children}</View>;
+  // 動いていないあいだは入れものを置かない（投稿の下のボタンごとに並ぶので。中身は数の文字 1 つ。10-63 章）
+  if (play.n <= done) return <>{children}</>;
   return (
     <RollPlayer key={play.n} dir={play.dir}>
       {children}
