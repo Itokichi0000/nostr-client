@@ -17290,6 +17290,59 @@ test("なめらかな手ざわり：ボタンのある知らせは横にはら�
   return page;
 });
 
+test("Kemuri 2 の土台：置いた文字・ステッカー・動画の Kemuri を読み、封をして届いたリアクション・コメントは DM の一覧に出さない", async () => {
+  const me = user("e2e-kemuri2-me");
+  const friend = user("e2e-kemuri2-friend");
+  const vid = user("e2e-kemuri2-video");
+  await profile(friend);
+  await profile(vid);
+  await contacts(me, [friend, vid]);
+  const base = (over) => ({ kind: 20, content: "", created_at: now() - 60, tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)]], ...over });
+  // 写真のない Kemuri：グラデーションの地に、置いた文字と投票のステッカーだけ（本文なし）
+  const story = await publish(
+    friend,
+    base({
+      tags: [
+        ["t", "noroshi-story"],
+        ["expiration", String(now() + 86400)],
+        ["noroshi-bg", "aurora"],
+        ["noroshi-text", "Txt00001", "置いた文字です", "500", "250", "120", "#ffd23f", "serif", "center", "-8", "soft"],
+        ["noroshi-sticker", "Pol00001", "poll", "500", "620", "100", "どっち派？", "きのこ", "たけのこ"],
+        ["noroshi-sticker", "Bad00001", "music", "500", "800", "100", "知らない種類"],
+      ],
+    }),
+  );
+  // 動画の Kemuri（NIP-71 kind 22）と、60 秒をこえる動画（Kemuri として扱わない）
+  await publish(vid, base({ kind: 22, content: "短い動画", tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)], ["imeta", "url https://example.com/v.mp4", "m video/mp4", "duration 12"]] }));
+  await publish(vid, base({ kind: 22, content: "長い動画", created_at: now() - 30, tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)], ["imeta", "url https://example.com/long.mp4", "m video/mp4", "duration 300"]] }));
+  // friend から me へ：自分の Kemuri へのリアクション（k 20）とコメントを封をして（「自分にだけ」の形）
+  const mine = "9".repeat(64);
+  await sendRaw(nip59.wrapEvent({ kind: 7, created_at: now() - 5, content: "🔥", tags: [["e", mine, "", me.pk], ["p", me.pk], ["k", "20"]] }, friend.sk, me.pk));
+  await sendRaw(
+    nip59.wrapEvent(
+      { kind: 1111, created_at: now() - 4, content: "封をしたコメント", tags: [["E", mine, "", me.pk], ["K", "20"], ["P", me.pk], ["e", mine, "", me.pk], ["k", "20"], ["p", me.pk]] },
+      friend.sk,
+      me.pk,
+    ),
+  );
+  // ふつうの DM も 1 通（DM の一覧が読み込まれたことを確かめるため）
+  await sendRaw(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "ふつうの DM です"));
+  const page = await open(me);
+  await until(async () => (await page.getByLabel(/^e2e-kemuri2-video の Kemuri 1 件/).count()) > 0, "動画の Kemuri が列に出ない（60 秒をこえるものまで数えている・読んでいない）", 15_000);
+  await page.getByLabel(/^e2e-kemuri2-friend の Kemuri/).first().click({ timeout: 15_000 });
+  await until(() => visible(page, "置いた文字です"), "置いた文字（noroshi-text）が描かれない");
+  await until(async () => (await page.getByLabel("投票：どっち派？").count()) > 0, "投票のステッカーが描かれない");
+  await until(() => visible(page, "たけのこ"), "投票の選択肢が出ない");
+  if (await visible(page, "知らない種類")) throw new Error("知らない種類のステッカーを描いた");
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "kemuri2-layers.png") });
+  // 封をして届いたリアクション・コメントは DM ではない
+  await goInApp(page, "/dm");
+  await until(() => visible(page, "ふつうの DM です"), "DM の一覧が読み込まれない", 20_000);
+  if (await visible(page, "封をしたコメント")) throw new Error("Kemuri への封をしたコメントが DM の一覧に出た");
+  if (!story.id) throw new Error("Kemuri が上がっていない");
+  return page;
+});
+
 // ↑ ここより上に足す（遊び機能の確認）
 
 async function main() {
