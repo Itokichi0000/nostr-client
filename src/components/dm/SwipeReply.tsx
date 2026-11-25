@@ -75,7 +75,7 @@ export function SwipeReply({
       PanResponder.create({
         // 吹き出しの中の Pressable（押す・長押し）が先に受け取っていても、左へはっきり動いたら引き取る。
         // 縦の動き（一覧のスクロール）はそのまま一覧に渡す
-        onMoveShouldSetPanResponderCapture: (_e, g) => latest.current.enabled && g.dx < -10 && Math.abs(g.dx) > Math.abs(g.dy) * 1.8,
+        onMoveShouldSetPanResponderCapture: (_e, g) => latest.current.enabled && g.dx < -12 && Math.abs(g.dx) >= Math.abs(g.dy) * 2, // DM の一覧の行（SwipeRow）と同じ条件。ゆるいと斜めの指で縦のスクロールの始まりを奪う
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: () => {
           armed.current = false;
