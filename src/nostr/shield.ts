@@ -18,6 +18,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 import { kv } from "@/lib/kv";
 import { ndk } from "./ndk";
+import { readRelaySet } from "./relayUse";
 import { verified } from "./sigQueue";
 import { t } from "@/i18n";
 
@@ -258,8 +259,13 @@ let running = 0;
 const BATCH = 20;
 const CHUNK = 200;
 const LOOKUP_TIMEOUT_MS = 8000;
-/** 1 つのリレーから受け取る一覧の数 */
-const LOOKUP_LIMIT = 40;
+/**
+ * 1 つのリレーから受け取る一覧の数。フォロー一覧（kind 3）は 1 つ 20〜50KB あるので、たくさん受け取ると読むだけで JS が止まる。
+ * 前は 40 で、フォローの人の書き込みリレー（数十）全部に聞き、「上限に届いた」ら 1 人ずつ同じ形で聞き直していた。
+ * フォロー 700 人の公開のアカウントでは、10 秒で kind 3 を 800 件（数十 MB）受け取り、iPhone で JS が 4〜9 秒ずつ止まっていた（2026-11-25）。
+ * 1 人だけ調べるとき（#p が 1 人）は、1 件あれば決まる
+ */
+export const lookupLimit = (people: number) => (people > 1 ? 15 : 2);
 
 function enqueue(pk: string) {
   if (queued.has(pk) || !me || follows.size === 0) return;
@@ -287,12 +293,20 @@ async function lookup(batch: string[]) {
   const authors = [...follows].filter((p) => p !== owner);
   const want = new Set(batch);
   const found = new Set<string>();
+  // 確かめている途中の人（同じ人の入った一覧を何十も確かめない）
+  const checking = new Set<string>();
   const subs: NDKSubscription[] = [];
+  const limit = lookupLimit(batch.length);
+  // 聞くのはふだんのリレーと索引のリレーだけ（フォロー一覧はよく複製されている）。フォローの人の書き込みリレー全部には聞かない
+  const relaySet = readRelaySet("index");
   let full = false;
   await new Promise<void>((resolve) => {
     let open = 0;
+    let done = false;
     const timer = setTimeout(() => finish(), LOOKUP_TIMEOUT_MS);
     function finish() {
+      if (done) return;
+      done = true;
       clearTimeout(timer);
       for (const s of subs) s.stop();
       resolve();
@@ -304,8 +318,9 @@ async function lookup(batch: string[]) {
       const got = new Map<string, number>();
       subs.push(
         ndk.subscribe(
-          { kinds: [NDKKind.Contacts], authors: authors.slice(i, i + CHUNK), "#p": batch, limit: LOOKUP_LIMIT },
+          { kinds: [NDKKind.Contacts], authors: authors.slice(i, i + CHUNK), "#p": batch, limit },
           {
+            ...(relaySet ? { relaySet } : {}),
             closeOnEose: true,
             cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
             // 使うのは、まだ見つけていない人の入った一覧だけで、それは下で verified() を通してから数える（id も中身から計算し直す）。
@@ -317,13 +332,18 @@ async function lookup(batch: string[]) {
               if (relay) {
                 const n = (got.get(relay.url) ?? 0) + 1;
                 got.set(relay.url, n);
-                if (n >= LOOKUP_LIMIT) full = true;
+                if (n >= limit) full = true;
               }
-              const hits = e.tags.filter((t) => t[0] === "p" && want.has(t[1]) && !found.has(t[1])).map((t) => t[1]);
+              if (done) return;
+              const hits = e.tags.filter((t) => t[0] === "p" && want.has(t[1]) && !found.has(t[1]) && !checking.has(t[1])).map((t) => t[1]);
               if (hits.length === 0) return;
+              for (const h of hits) checking.add(h);
               void verified(e).then((ok) => {
+                for (const h of hits) checking.delete(h);
                 if (!ok) return;
                 for (const h of hits) found.add(h);
+                // 全員見つかったら、残りの返事を待たない
+                if (found.size >= want.size) finish();
               });
             },
             onEose: () => {
@@ -522,8 +542,12 @@ export function watchReports(): () => void {
         {
           closeOnEose: true,
           cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+          // 下で verified() を通してから数える。NDK にも確かめさせると 2 重になる。確かめる前のものは端末のキャッシュに入れない
+          skipVerification: true,
+          dontSaveToCache: true,
           onEvent: (e) => {
-            void verified(e).then((ok) => {
+            // 急がない（後回しの列で確かめる）。開いた直後に数百件を急ぎの列に積み、画面に出す投稿の確かめを待たせていた
+            void verified(e, false).then((ok) => {
               if (!ok || e.pubkey === owner) return;
               const eTags = e.tags.filter((t) => t[0] === "e" && t[1]);
               // 投稿の通報なら投稿を、人の通報（e タグなし）なら人を数える
