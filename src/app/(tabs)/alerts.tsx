@@ -41,6 +41,7 @@ import {
 import { useNote } from "@/nostr/eventCache";
 import { openAlertMenu } from "@/components/note/threadMute";
 import { ACTION_COLORS } from "@/theme/postLook";
+import { mixColor } from "@/theme/themes";
 import { useTheme } from "@/theme/ThemeProvider";
 import { ListGuard } from "@/components/ListGuard";
 import { RefreshSmoke, refreshTint } from "@/components/RefreshSmoke";
@@ -97,10 +98,12 @@ function Name({ pubkey }: { pubkey: string }) {
 /** 反応された自分の投稿の冒頭 */
 function TargetQuote({ id }: { id?: string }) {
   const note = useNote(id);
+  const { colors, light } = useTheme();
   if (!id || !note) return null;
-  // 引用の記号は付けず、左の細い線で「自分の投稿」を示す（DM の返信先の引用と同じ形）
+  // 引用の記号は付けず、左の細い線で「自分の投稿」を示す（DM の返信先の引用と同じ形）。
+  // ダークの未読の地（soft）の上では line がほとんど見えないので、補足の色を混ぜて濃くする
   return (
-    <View className="border-l-2 border-line pl-[8px]">
+    <View className="border-l-2 border-line pl-[8px]" style={light ? undefined : { borderLeftColor: mixColor(colors.line, colors.sub, 0.6) }}>
       <Txt tone="sub" className="text-[13px]" numberOfLines={1}>
         {snippet(note.content, 40)}
       </Txt>
@@ -261,7 +264,7 @@ const AlertRow = memo(function AlertRow({ item, unread }: { item: AlertItem; unr
             {many ? t(" ほか {n} 人", { n: item.actors.length - 1 }) : ""} {verb}
           </Txt>
           {/* 時刻と「⋯」は 1 行目（高さ 21）の縦の真ん中にそろえる */}
-          <View className="h-[21px] flex-row items-center gap-[10px]">
+          <View className="min-h-[21px] flex-row items-center gap-[10px]">
             <RelativeTime at={item.createdAt} className="text-[12px]" />
             {/* 長押しと同じメニュー（会話の通知を切る・ミュート）。長押しに気づかない人のための目印 */}
             <Pressable
@@ -299,7 +302,7 @@ const AlertRow = memo(function AlertRow({ item, unread }: { item: AlertItem; unr
             <Txt round style={{ color: ACTION_COLORS.zap }} className="text-[17px]">
               ⚡ {formatNumber(item.sats ?? 0)} sats
             </Txt>
-            {item.text ? `「${item.text}」` : ""}
+            {item.text ? ` 「${item.text}」` : ""}
           </Txt>
         ) : null}
         {item.type === "reply" || item.type === "mention" || item.type === "quote" || item.type === "keyword" || item.type === "post" || item.type === "reminder" || item.type === "collab" ? (

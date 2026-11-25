@@ -98,6 +98,9 @@ function CheckUpdate() {
   return <Row icon="arrow-up" label={busy ? t("確かめています…") : t("新しい版を確かめる")} chevron={false} disabled={busy} onPress={() => void run()} />;
 }
 
+/** OS の名前（Platform.OS は「ios」と小文字なので、ふつうの書き方にする） */
+const OS_NAMES: Record<string, string> = { ios: "iOS", android: "Android", web: "Web", macos: "macOS", windows: "Windows" };
+
 /** いま動いているビルドの情報（不具合の報告用）。1 行に 1 つ、右に値（選んでコピーできる） */
 function BootLog() {
   const relayMode = usePrefs((s) => s.relayMode);
@@ -110,7 +113,7 @@ function BootLog() {
     // ビルドし直さずに届いた更新（EAS Update）。npm run update で送ったものが入っているかを見分ける
     [t("更新"), appUpdateLabel()],
     ["Expo SDK", config?.sdkVersion ?? "?"],
-    ["OS", `${Platform.OS} ${Platform.Version}`],
+    ["OS", `${OS_NAMES[Platform.OS] ?? Platform.OS} ${Platform.Version}`],
     [t("動いている環境"), runtimeLabel()],
     [t("リレー"), t("{mode} · {n} 接続中", { mode: relayMode === "dev" ? t("開発リレー") : t("公開リレー"), n: connected })],
   ];
@@ -390,7 +393,7 @@ function SettingsMenu({ initialQuery }: { initialQuery?: string }) {
   // 一覧に出さないまとまりも、探せば当たる（中身がほかにもあるものは除く）
   const sections = useMemo(() => SECTIONS.filter((s) => s.search !== false).map(translated), []);
   return (
-    <ScrollView className="bg-page" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingBottom: 32 }}>
+    <ScrollView className="bg-page" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingBottom: 32 }}>
       {/* 設定の中を探す：打っているあいだは、一覧の代わりに当たったまとまりを出す（components/settings/SettingsSearch.tsx） */}
       <SettingsSearch sections={sections} initialQuery={initialQuery}>
         <AccountCard />
@@ -680,7 +683,7 @@ export default function SettingsScreen() {
     );
 
   return (
-    <ScreenFrame>
+    <ScreenFrame tone="page">
       <KeyboardAvoidingView className="flex-1" behavior={scrollKeyboardAvoidBehavior}>
         <Window title={current ? t(current.title) : t("設定")} onClose={goBack}>
           {current ? (

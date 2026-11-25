@@ -163,6 +163,8 @@ export function SettingsSearch({ sections, children, initialQuery }: { sections:
           surface="panel"
           placeholder={t("設定をさがす")}
           accessibilityLabel={t("設定をさがす")}
+          // さがす画面の欄（search.tsx）とそろえる：文字を大きくする設定でも、欄の中で虫めがねより大きく浮かない
+          maxFontSizeMultiplier={1.3}
           returnKeyType="search"
           clearButtonMode="while-editing"
           onSubmitEditing={() => {

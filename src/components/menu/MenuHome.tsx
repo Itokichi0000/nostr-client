@@ -4,7 +4,7 @@
 // 色はまとまりごとに 1 色（menuItems.ts の color）。形はぷっくり（下に厚み）
 import { router, useScrollToTop } from "expo-router";
 import { useMemo, useRef, useState } from "react";
-import { ScrollView, View } from "react-native";
+import { ScrollView, View, useWindowDimensions } from "react-native";
 
 import { SignerBanner } from "@/components/account/SignerBanner";
 import { useAccountSwitcher } from "@/components/account/switcher";
@@ -30,6 +30,8 @@ function Row({ item, section, locked, count, first }: { item: MenuItem; section:
   const { colors } = useTheme();
   const english = useLang() === "en";
   const name = english && item.shortEn ? item.shortEn : t(item.label);
+  // 文字を大きくする設定では、ひとことの説明を 2 行まで（1 行だと冒頭しか読めなかった）
+  const big = useWindowDimensions().fontScale > 1.3;
   return (
     <RowPress
       accessibilityRole="button"
@@ -55,7 +57,7 @@ function Row({ item, section, locked, count, first }: { item: MenuItem; section:
           <Txt className="text-[15.5px] font-bold" numberOfLines={1}>
             {name}
           </Txt>
-          <Txt tone="sub" className="text-[12px] leading-[17px]" numberOfLines={1}>
+          <Txt tone="sub" className="text-[12px] leading-[17px]" numberOfLines={big ? 2 : 1}>
             {t(item.desc)}
           </Txt>
         </View>
@@ -174,11 +176,11 @@ export function MenuHome({ pubkey }: { pubkey: string }) {
     router.push(row.path as never);
   };
   return (
-    <ScrollView ref={scrollRef} className="flex-1 bg-page" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingTop: 12, paddingBottom: 28, gap: 18 }}>
+    <ScrollView ref={scrollRef} className="flex-1 bg-page" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingTop: 12, paddingBottom: 28, gap: 18 }}>
       <SignerBanner />
       <View className="mx-[16px] flex-row items-center gap-[8px]">
         <View className="flex-1">
-          <TextField icon="search" surface="panel" value={query} onChangeText={setQuery} placeholder={t("機能をさがす")} accessibilityLabel={t("機能をさがす")} returnKeyType="search" clearButtonMode="while-editing" onSubmitEditing={submit} />
+          <TextField icon="search" surface="panel" value={query} onChangeText={setQuery} placeholder={t("機能をさがす")} accessibilityLabel={t("機能をさがす")} maxFontSizeMultiplier={1.3} returnKeyType="search" clearButtonMode="while-editing" onSubmitEditing={submit} />
         </View>
       </View>
       {sections.map((section, si) => (

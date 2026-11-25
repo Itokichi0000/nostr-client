@@ -1,10 +1,10 @@
 // 音声ルーム（X のスペース・Clubhouse のように声で話す部屋）の一覧。いまライブの部屋を、いる人の多い順に。
 // 部屋は Nostr Nests（nostrnests.com）と同じ形（kind 30312）なので、Nests で作られた部屋も並ぶ。メニューの「みんなで話す」から開く
+import { HeaderCreateButton } from "@/components/HeaderCreateButton";
 import { router } from "expo-router";
 import { FlatList, View } from "react-native";
 
 import { RoomCard } from "@/components/audioRooms/RoomParts";
-import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
 import { explainReadonly } from "@/components/note/noteMenu";
 import { EmptyState, SkeletonRows } from "@/components/Placeholders";
@@ -30,7 +30,7 @@ export default function AudioRoomsScreen() {
       <Window
         title={t("音声ルーム")}
         onClose={goBack}
-        right={<Button size="sm" variant="primary" icon="plus" label={t("作る")} accessibilityLabel={t("部屋を作る")} hitSlop={6} onPress={create} />}
+        right={<HeaderCreateButton a11y={t("部屋を作る")} onPress={create} />}
       >
         <FlatList<RoomListItem>
           data={items}

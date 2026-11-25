@@ -51,8 +51,9 @@ const SUNK = { scale: 0.4, y: 40 };
  * 広い画面（左のメニューに投稿ボタンがある）では出さない。
  * 読み取り専用のときも出しておき、押したら署名方式でのログインを案内する（消すと投稿のしかたがわからなくなる）
  */
-export function ComposeFab({ hidden: signal }: { hidden?: HideSignal }) {
-  const hidden = useHidden(signal);
+/** away：合図によらず沈めておく（マイページで、名刺を読み過ぎるまで） */
+export function ComposeFab({ hidden: signal, away = false }: { hidden?: HideSignal; away?: boolean }) {
+  const hidden = useHidden(signal) || away;
   const { wide } = useWide();
   const canSign = useCanSign();
   const reduced = useReducedMotion();

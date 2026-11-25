@@ -88,6 +88,7 @@ import { useFollowedTags, useMyLists } from "@/nostr/lists";
 import { AttachmentStrip, useAttachments, useWebFileDrop } from "@/components/compose/Attachments";
 import { Handle } from "@/components/Handle";
 import { ensureStampUrl, STAMPS } from "@/nostr/stamps";
+import { BODY_MAX_SCALE } from "@/theme/fonts";
 import { useTheme } from "@/theme/ThemeProvider";
 import { RewriteModeChoice } from "@/components/compose/RewriteMode";
 import { usePostOptions } from "@/lib/postOptions";
@@ -346,7 +347,7 @@ const NO_FOLLOWS: string[] = [];
 const NO_EVENTS: never[] = [];
 
 export default function ComposeScreen() {
-  const { colors } = useTheme();
+  const { colors, light } = useTheme();
   const params = useLocalSearchParams<{
     reply?: string;
     quote?: string;
@@ -1492,7 +1493,8 @@ export default function ComposeScreen() {
                 variant="primary"
                 size="md"
                 disabled={busy}
-                style={cannotPost && !busy ? { opacity: 0.5 } : undefined}
+                // ダークでは半透明のオレンジに暗いシートが透けて濁るので、少し濃く残す（地と暗い文字の差を保つ）
+                style={cannotPost && !busy ? { opacity: light ? 0.5 : 0.62 } : undefined}
                 onPress={() => {
                   if (!cannotPost) return void submit();
                   // 押せない理由は、押したときに知らせる
@@ -1677,6 +1679,10 @@ export default function ComposeScreen() {
                 }
                 placeholderTextColor={colors.sub}
                 selectionColor={colors.accent}
+                // アプリをダークにして端末がライトのとき、キーボードだけ白く浮かないように
+                keyboardAppearance={light ? "light" : "dark"}
+                // 本文の文字（BodyText）と同じ上限まで（入力だけ大きくなりすぎない）
+                maxFontSizeMultiplier={BODY_MAX_SCALE}
                 accessibilityLabel={isReply ? t("返信の本文") : t("投稿の本文")}
                 multiline
                 autoFocus

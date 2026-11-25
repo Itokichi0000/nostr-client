@@ -1,5 +1,6 @@
 // イベントの予定（NIP-52 kind 31922 / 31923）：フォローの人が作ったものと、自分が招かれたもの。これからのものを近い順に。
 // ここから自分の予定を作れる（Amethyst・記事と予定）
+import { HeaderCreateButton } from "@/components/HeaderCreateButton";
 import { useFollows } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
@@ -7,7 +8,6 @@ import type { NDKEvent } from "@nostr-dev-kit/ndk";
 import { FlatList, Pressable, View } from "react-native";
 
 import { DirectoryState } from "@/components/DirectoryState";
-import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
 import { CalendarCard } from "@/components/note/AddressableCards";
 import { explainReadonly } from "@/components/note/noteMenu";
@@ -135,7 +135,7 @@ export default function EventsScreen() {
         title={t("イベント")}
         onClose={goBack}
         right={
-          <Button size="sm" variant="primary" icon="plus" label={t("作る")} accessibilityLabel={t("予定を作る")} hitSlop={6} onPress={canSign ? () => router.push("/event-new") : explainReadonly} />
+          <HeaderCreateButton a11y={t("予定を作る")} onPress={canSign ? () => router.push("/event-new") : explainReadonly} />
         }
       >
         <View className="flex-row gap-[6px] px-[14px] pt-[10px]">

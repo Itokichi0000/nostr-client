@@ -128,7 +128,8 @@ function RecentPerson({ pubkey }: { pubkey: string }) {
       faceStyle={{ alignItems: "center", gap: 4, paddingVertical: 2 }}
     >
       <Avatar pubkey={pubkey} size={52} />
-      <Txt className="w-full text-center text-[11.5px]" numberOfLines={1}>
+      {/* 幅 68 の決まった枠の中なので、大きい文字でも 1.3 倍まで（1.8 倍では名前が 5 文字ほどしか見えなかった） */}
+      <Txt className="w-full text-center text-[11.5px]" numberOfLines={1} maxFontSizeMultiplier={1.3}>
         {name}
       </Txt>
     </Squish>
