@@ -75,7 +75,7 @@ export default function CommunitiesScreen() {
       <Window
         title={t("コミュニティ")}
         onClose={goBack}
-        right={<Button size="sm" variant="primary" icon="plus" label={t("作る")} accessibilityLabel={t("コミュニティを作る")} hitSlop={6} onPress={create} />}
+        right={<Button size="sm" variant="primary" icon="plus" label={t("作る")} compact maxFontSizeMultiplier={1.1} accessibilityLabel={t("コミュニティを作る")} hitSlop={6} onPress={create} />}
       >
         <FlatList
           data={list}

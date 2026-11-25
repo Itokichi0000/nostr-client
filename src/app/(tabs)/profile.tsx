@@ -1,10 +1,11 @@
+import { useCallback, useState } from "react";
 import { nip19 } from "@nostr-dev-kit/ndk";
 import { useProfileValue } from "@nostr-dev-kit/react";
 import { router } from "expo-router";
 import { Pressable, View } from "react-native";
 
 import { Button } from "@/components/Button";
-import { ComposeFab } from "@/components/ComposeFab";
+import { ComposeFab, useHideOnScroll } from "@/components/ComposeFab";
 import { SignerBanner } from "@/components/account/SignerBanner";
 import { useAccountSwitcher } from "@/components/account/switcher";
 import { Icon, type IconName } from "@/components/icons/Icon";
@@ -35,6 +36,17 @@ function MyProfile({ pubkey }: { pubkey: string }) {
   const accounts = useAccounts();
   const openAccounts = useAccountSwitcher();
   const canSign = useCanSign();
+  // 浮かせた投稿のボタンは、名刺を読み過ぎてから出す（はじめから出すと、名刺の右下の共有・足あとのボタンに重なって押せなかった。iPhone 17 Pro で確かめた）。
+  // 出たあとはホームと同じく、下へ読むと沈み、上へ戻すと出る
+  const [fabHidden, fabScrolled] = useHideOnScroll();
+  const [pastCard, setPastCard] = useState(false);
+  const onScrolled = useCallback(
+    (y: number) => {
+      fabScrolled(y);
+      setPastCard(y > CARD_PAST);
+    },
+    [fabScrolled],
+  );
   return (
     <View className="flex-1">
       <Window
@@ -68,6 +80,7 @@ function MyProfile({ pubkey }: { pubkey: string }) {
         <ProfileView
           pubkey={pubkey}
           heading={<SignerBanner />}
+          onScrolled={onScrolled}
           actions={
             <>
               <Button icon="edit" label={t("プロフィールを編集")} style={{ flex: 1 }} onPress={canSign ? () => router.push("/profile-edit") : explainReadonly} />
@@ -76,7 +89,7 @@ function MyProfile({ pubkey }: { pubkey: string }) {
           }
         />
       </Window>
-      <ComposeFab />
+      <ComposeFab hidden={fabHidden || !pastCard} />
     </View>
   );
 }
@@ -96,3 +109,6 @@ function HeadButton({ icon, label, onPress }: { icon: IconName; label: string; o
     </Squish>
   );
 }
+
+/** 名刺を読み過ぎたとみなす位置（上からの px） */
+const CARD_PAST = 420;

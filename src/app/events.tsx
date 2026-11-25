@@ -135,7 +135,7 @@ export default function EventsScreen() {
         title={t("イベント")}
         onClose={goBack}
         right={
-          <Button size="sm" variant="primary" icon="plus" label={t("作る")} accessibilityLabel={t("予定を作る")} hitSlop={6} onPress={canSign ? () => router.push("/event-new") : explainReadonly} />
+          <Button size="sm" variant="primary" icon="plus" label={t("作る")} compact maxFontSizeMultiplier={1.1} accessibilityLabel={t("予定を作る")} hitSlop={6} onPress={canSign ? () => router.push("/event-new") : explainReadonly} />
         }
       >
         <View className="flex-row gap-[6px] px-[14px] pt-[10px]">

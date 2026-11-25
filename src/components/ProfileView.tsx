@@ -693,10 +693,13 @@ export function ProfileView({
   pubkey,
   actions,
   heading,
+  onScrolled,
 }: {
   pubkey: string;
   actions?: ReactNode;
   heading?: ReactNode;
+  /** 一覧を読み進めた位置（マイページで、浮かせた投稿のボタンを沈めるため。ComposeFab の useHideOnScroll） */
+  onScrolled?: (y: number) => void;
 }) {
   // 署名は画面に出す投稿だけを確かめる（NoteList が見えている行を、画像のマス目は useVerifiedOnly で。verifyShown.ts）
   // 写真の投稿（NIP-68 の kind 20）も読む（「画像」のタブと、投稿の一覧に並べる。Kemuri は notStory で除く）
@@ -735,7 +738,7 @@ export function ProfileView({
   // 一覧を横にはらうと、となりのタブ（投稿・返信・画像・いいね・Zap）へ。上の名刺ごと動くと落ち着かないので、中身は指についてこない
   return (
     <FeedSwipe enabled follow={false} {...tabNeighbors(TAB_IDS, tab, onTab)}>
-      <ProfileTabBody tab={tab} feed={feed} liked={liked} header={header} pubkey={pubkey} muted={muted} reveal={reveal} onReveal={() => setReveal(true)} />
+      <ProfileTabBody tab={tab} feed={feed} liked={liked} header={header} pubkey={pubkey} muted={muted} reveal={reveal} onReveal={() => setReveal(true)} onScrolled={onScrolled} />
     </FeedSwipe>
   );
 }
@@ -749,6 +752,7 @@ function ProfileTabBody({
   muted,
   reveal,
   onReveal,
+  onScrolled,
 }: {
   tab: Tab;
   feed: NoteFeed;
@@ -758,11 +762,12 @@ function ProfileTabBody({
   muted: boolean;
   reveal: boolean;
   onReveal: () => void;
+  onScrolled?: (y: number) => void;
 }) {
   if (tab === "media") return <MediaGrid feed={feed} header={header} />;
   if (tab === "zaps") return <ReceivedZaps pubkey={pubkey} header={header} />;
   // 投稿・返信・いいねは同じ一覧（NoteList）のまま中身だけを替える（上の名刺を作り直さない）
-  if (tab === "likes") return <NoteList feed={liked} header={header} emptyText={t("いいねした投稿はまだありません")} />;
+  if (tab === "likes") return <NoteList feed={liked} header={header} emptyText={t("いいねした投稿はまだありません")} onScrolled={onScrolled} />;
   // ミュート中の人は投稿を隠しておき、「表示する」でこのときだけ出す
   if (muted && !reveal) {
     return (
@@ -772,6 +777,7 @@ function ProfileTabBody({
         only={hideAll}
         emptyText={t("ミュート中なので投稿を隠しています")}
         emptyAction={{ label: t("表示する"), icon: "eye", onPress: onReveal }}
+        onScrolled={onScrolled}
       />
     );
   }
@@ -783,6 +789,7 @@ function ProfileTabBody({
       emptyText={tab === "notes" ? t("投稿はまだありません") : t("返信はまだありません")}
       ignoreMute={reveal}
       showRepostsOf={pubkey}
+      onScrolled={onScrolled}
     />
   );
 }
