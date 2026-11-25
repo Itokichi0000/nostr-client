@@ -323,7 +323,7 @@ function StampStrip({ onPick }: { onPick: (c: EmojiChoice) => void }) {
     return out.slice(0, 24);
   }, [recents]);
   return (
-    <ScrollView scrollsToTop={false} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 6 }}>
+    <ScrollView keyboardShouldPersistTaps="handled" scrollsToTop={false} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 6 }}>
       {list.map((c) => (
         // 押すと少しふくらみ、離すとばねで戻る（付けるものを選んでいる手ごたえ）
         <Squish

@@ -345,7 +345,7 @@ export default function SearchScreen() {
           <Txt tone="sub" className="px-[16px] pb-[6px] text-[13px] font-bold" accessibilityRole="header">
             {t("最近見た人")}
           </Txt>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} scrollsToTop={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingBottom: 8 }}>
+          <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} scrollsToTop={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingBottom: 8 }}>
             {recentPeople.map((p) => (
               <RecentPerson key={p} pubkey={p} />
             ))}

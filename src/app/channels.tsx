@@ -163,7 +163,7 @@ export default function ChannelsScreen() {
                 {t("だれでも読めて書ける、公開のおしゃべりの部屋（NIP-28）。グループ（NIP-29）とちがい、いつものリレーに置かれます")}
               </Txt>
               {creating ? <CreateForm onDone={() => setCreating(false)} /> : null}
-              <ScrollView horizontal scrollsToTop={false} showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 6 }}>
+              <ScrollView keyboardShouldPersistTaps="handled" horizontal scrollsToTop={false} showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 6 }}>
                 {TABS.map((item) => (
                   <Button
                     key={item.id}
