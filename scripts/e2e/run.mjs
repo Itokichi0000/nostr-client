@@ -12113,6 +12113,40 @@ test("投稿の速さ：押すとすぐ投稿の画面が閉じ、自分の投�
   return page;
 });
 
+test("投稿の手ざわり：自分の投稿は届くまで淡く出て、リレーに届いたら濃くなる（取り消したものは淡いまま消える）", async () => {
+  const me = user("e2e-postdim-me");
+  const friend = user("e2e-postdim-friend");
+  await profile(me);
+  await profile(friend);
+  await note(friend, "友だちの淡さの投稿", 60);
+  await contacts(me, [friend]);
+  for (const uiStyle of [{ post: "design", actions: "design" }, { post: "simple", actions: "simple" }]) {
+    const page = await open(me, { prefs: { undoSend: true, uiStyle } });
+    await until(() => visible(page, "友だちの淡さの投稿"), "ホームに投稿が出ない", 15_000);
+    // その文の行のまわりの淡さ（祖先の opacity を掛け合わせたもの）
+    const opacityOf = (text) =>
+      page.evaluate((tx) => {
+        const el = [...document.querySelectorAll("div")].find((d) => d.childElementCount === 0 && d.textContent === tx);
+        if (!el) return -1;
+        let o = 1;
+        for (let n = el; n; n = n.parentElement) o *= Number(getComputedStyle(n).opacity);
+        return o;
+      }, text);
+    const body = `淡く出る自分の投稿 ${uiStyle.post}`;
+    await page.getByLabel("投稿する（のろしを上げる）").filter({ visible: true }).first().click();
+    await page.getByLabel("投稿の本文").fill(body);
+    await page.getByRole("button", { name: "のろしを上げる", exact: true }).filter({ visible: true }).last().click();
+    await until(() => visible(page, body), "自分の投稿がホームに出ない", 5000);
+    // 取り消しの時間（5 秒）のあいだは、まだリレーに上げていないので淡い
+    await until(async () => (await opacityOf(body)) > 0 && (await opacityOf(body)) < 0.7, "届く前の自分の投稿が淡くない", 3000);
+    if ((await opacityOf("友だちの淡さの投稿")) < 0.95) throw new Error("ほかの人の投稿まで淡くなった");
+    await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === body), "リレーに届かない", 15_000);
+    await until(async () => (await opacityOf(body)) > 0.95, "届いたあとも自分の投稿が淡いまま", 5000);
+    if ((page.errors ?? []).length > 0) throw new Error(`画面でエラー：${page.errors[0]}`);
+    await page.context().close();
+  }
+});
+
 test("投稿の速さ（リモート署名）：署名アプリの返事が遅くても、押したらすぐ投稿の画面が閉じ、返事が来たら上がる", async () => {
   const me = user("e2e-fast-bunker");
   const bunker = fakeBunker(me);

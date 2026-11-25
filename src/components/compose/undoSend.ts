@@ -14,6 +14,7 @@ import { publishSigned } from "@/nostr/actions";
 import { publishStrokes } from "@/nostr/doodle";
 import { hideEvent } from "@/nostr/hidden";
 import { ndk } from "@/nostr/ndk";
+import { clearInFlight, markInFlight } from "@/nostr/postsInFlight";
 import { dismissToast, toast, updateToast } from "../overlay/Toast";
 import type { MediaSlot } from "./Attachments";
 import { t, tc } from "@/i18n";
@@ -136,7 +137,10 @@ function cancel(job: Job, post: BackgroundPost) {
   jobs.delete(job.id);
   job.wake?.();
   // 先に出しておいた自分の投稿を、一覧から消す（リレーには上げていない）
-  if (job.event) hideEvent(job.event.id);
+  if (job.event) {
+    clearInFlight(job.event.id);
+    hideEvent(job.event.id);
+  }
   toast(t("取り消しました。下書きに残しています"), "ok", { action: { label: t("開く"), onPress: () => openDraft(post.reopen) }, ms: 6000 });
 }
 
@@ -153,7 +157,10 @@ export function cancelBackgroundPosts(owner: string): void {
     job.gone = true;
     jobs.delete(job.id);
     job.wake?.();
-    if (job.event) hideEvent(job.event.id);
+    if (job.event) {
+      clearInFlight(job.event.id);
+      hideEvent(job.event.id);
+    }
     dismissToast(job.toastId);
   }
 }
@@ -200,7 +207,9 @@ export function sendInBackground(post: BackgroundPost): void {
       if (job.cancelled) return;
       job.event = event;
       post.onSigned?.(event);
-      // 自分の一覧（ホーム・プロフィール・スレッド）には、上げるのを待たずにすぐ出す（取り消したら消す）
+      // 自分の一覧（ホーム・プロフィール・スレッド）には、上げるのを待たずにすぐ出す（取り消したら消す）。
+      // 届くまでは淡く出す（nostr/postsInFlight.ts。届いたら濃く）
+      markInFlight(event.id);
       try {
         ndk.subManager.dispatchEvent(event.rawEvent(), undefined, true);
       } catch {
@@ -216,6 +225,7 @@ export function sendInBackground(post: BackgroundPost): void {
       const extra = post.companions?.() ?? [];
       if (extra.length > 0) void publishStrokes(extra);
       await publishSigned(event, post.replyTo);
+      clearInFlight(event.id);
       dismissToast(job.toastId);
       removeDraft(post.draft.key, post.draft.owner);
       feedback.sent();
@@ -225,7 +235,10 @@ export function sendInBackground(post: BackgroundPost): void {
       if (job.cancelled || job.gone) return;
       dismissToast(job.toastId);
       // 上がらなかった投稿は、自分の一覧からも消す（ほかの人には見えていない）
-      if (job.event) hideEvent(job.event.id);
+      if (job.event) {
+        clearInFlight(job.event.id);
+        hideEvent(job.event.id);
+      }
       feedback.error();
       const why = e instanceof Error ? e.message : String(e);
       toast(t("{why}（下書きにも残しています）", { why }), "error", {
