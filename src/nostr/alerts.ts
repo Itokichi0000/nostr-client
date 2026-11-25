@@ -31,7 +31,7 @@ import { isOwnZapProvider } from "./zapProvider";
 import { recordIncoming } from "@/lib/localStats";
 import { liveAlertFx, resetLiveFx } from "@/lib/play/liveFx";
 import { isPlayOn } from "@/lib/play/flags";
-import { readZapReceipt } from "./zapReceipt";
+import { checkZapRequest, previewZapReceipt, readZapReceipt, type ZapInfo } from "./zapReceipt";
 // ミュート一覧（kind 10000）で通知を切った会話・検索のリレーの一覧（kind 10007）（Amethyst・リスト）
 import { listedThreads, useListedThreads } from "./muteSync";
 import { searchRelayUrls } from "./searchRelays";
@@ -78,6 +78,8 @@ type AlertsState = {
   ready: boolean;
   /** ready が EOSE ではなく時間切れで立った（リレーが応えなかった） */
   timedOut: boolean;
+  /** 一覧を開いて、後回しにしていた読んだ通知を確かめている途中（空でも「まだありません」と言い切らない） */
+  catchingUp?: boolean;
 };
 
 export const useAlertsStore = create<AlertsState>()(() => ({ owner: null, items: {}, lastSeen: 0, ready: false, timedOut: false }));
@@ -120,6 +122,21 @@ function reactionGlyph(event: NDKEvent): { label: string; url?: string }[] | und
 }
 
 /** イベントを通知の 1 項目に変える。自分宛てでないものは null */
+function zapAlert(zap: ZapInfo | null, owner: string, lastP: string | undefined, at: number): AlertItem | null {
+  if (!zap || zap.sender === owner || lastP !== owner) return null;
+  return {
+    // 同じ Zap リクエストを包み直した受領（id だけ違う）は 1 つにまとめる
+    key: `zap:${zap.requestId}`,
+    type: "zap",
+    createdAt: at,
+    actors: [zap.sender],
+    targetId: zap.eventId,
+    openId: zap.eventId,
+    text: zap.comment,
+    sats: zap.sats,
+  };
+}
+
 export function classify(event: NDKEvent, owner: string): AlertItem | null {
   const at = event.created_at ?? 0;
   const lastE = event.tags.filter((t) => t[0] === "e").at(-1)?.[1];
@@ -127,22 +144,9 @@ export function classify(event: NDKEvent, owner: string): AlertItem | null {
   // ほかの p タグは返信先などを写しただけなので、自分の投稿への反応でなければ通知にしない
   const lastP = event.tags.filter((t) => t[0] === "p").at(-1)?.[1];
   switch (event.kind) {
-    case NDKKind.Zap: {
+    case NDKKind.Zap:
       // 中の Zap リクエストの署名・宛先・額を確かめる（偽の「X から 100 万 sats」を出さないように）
-      const zap = readZapReceipt(event);
-      if (!zap || zap.sender === owner || lastP !== owner) return null;
-      return {
-        // 同じ Zap リクエストを包み直した受領（id だけ違う）は 1 つにまとめる
-        key: `zap:${zap.requestId}`,
-        type: "zap",
-        createdAt: at,
-        actors: [zap.sender],
-        targetId: zap.eventId,
-        openId: zap.eventId,
-        text: zap.comment,
-        sats: zap.sats,
-      };
-    }
+      return zapAlert(readZapReceipt(event), owner, lastP, at);
     case NDKKind.Reaction:
       if (event.content === "-" || !lastE || lastP !== owner) return null;
       return {
@@ -242,7 +246,10 @@ const MAX_FAILED = 500;
 
 function add(event: NDKEvent, owner: string) {
   if (seenEvents.has(event.id) || event.pubkey === owner) return;
-  const item = classify(event, owner);
+  // Zap の受領は、中の Zap リクエストの署名をその場で確かめず、下の確かめ（署名の確かめの列）と一緒に確かめる。
+  // 受領は開いたときにまとめて何百と届き、その場で確かめると JS が数秒止まっていた（2026-11-26）
+  const zap = event.kind === NDKKind.Zap ? previewZapReceipt(event) : null;
+  const item = event.kind === NDKKind.Zap ? zapAlert(zap?.info ?? null, owner, event.tags.filter((t) => t[0] === "p").at(-1)?.[1], event.created_at ?? 0) : classify(event, owner);
   if (!item) return;
   seenEvents.add(event.id);
   const wait = { sig: event.sig, others: [] as NDKEvent[] };
@@ -251,8 +258,63 @@ function add(event: NDKEvent, owner: string) {
   // 自分の Lightning アドレスのサーバーを名乗った偽の Zap（花火・音つき）を出してしまう。
   // 急ぐのはまだ読んでいない通知だけ。読んだもの（開いたときに届く昔の通知、数百件）は後回しの列で確かめる
   // （iPhone では 1 件 10ms ほどかかり、急ぐ列に入れると、画面に出す投稿の確かめが何秒も待たされていた。2026-11-03）
-  const unread = (event.created_at ?? 0) > useAlertsStore.getState().lastSeen;
-  void verified(event, unread).then((ok) => {
+  const at = event.created_at ?? 0;
+  const unread = at > useAlertsStore.getState().lastSeen;
+  // 開いたあとに届いたもの（いま届いた通知）は、いつもすぐ確かめる（音・花火・未読の数のため）
+  const live = at >= liveSince;
+  // まだ読んでいない通知も、開いたときに何百と届いたら（はじめてのログイン・長く開いていなかったとき）、
+  // 未読の数（99+ まで）に足りる分だけ確かめ、はじめの分だけ先に回す
+  const nth = unread && !live ? ++unreadSeen : 0;
+  const soon = live || (unread && nth <= UNREAD_SOON);
+  const run = (first = soon) => check(event, owner, item, wait, zap?.request ?? null, first);
+  if (live || wantAll || (unread && nth <= UNREAD_CHECK)) void run();
+  else {
+    // 読んだ通知は、通知の一覧（か星座）を開くまで確かめない（wantAllAlerts）。フォローの多い人では開くたびに何百と届き、
+    // 後回しの列でも iPhone の JS の 7 割を 1 分ほど使っていた（2026-11-26）。数が多すぎるときは古いものから捨てる
+    deferred.push({ at: event.created_at ?? 0, run });
+    if (deferred.length > MAX_DEFERRED) {
+      deferred.sort((a, b) => b.at - a.at);
+      deferred.length = MAX_DEFERRED;
+    }
+  }
+}
+
+/** 開いたときに届いた未読の通知の数（startAlerts で 0 に戻す） */
+let unreadSeen = 0;
+/** 開いたときに届いた未読の通知のうち、先に回す列で確かめる数・すぐ確かめる数（残りは一覧を開いたとき） */
+const UNREAD_SOON = 40;
+const UNREAD_CHECK = 150;
+/** 読んだ通知のうち、まだ確かめていないもの（通知の一覧を開いたら、新しいものから確かめる） */
+let deferred: { at: number; run: (soon?: boolean) => Promise<void> }[] = [];
+/** 一覧を開いたときに先に回す列で確かめる数（画面に入る分。残りは後回しの列で） */
+const FIRST_SCREEN = 24;
+const MAX_DEFERRED = 1500;
+/** 通知の一覧（か星座）を開いた：届いたものは全部確かめる */
+let wantAll = false;
+
+/** 通知の一覧・星座を開いたときに呼ぶ。読んだ通知も確かめて出す（新しいものから、後回しの列で） */
+export function wantAllAlerts() {
+  if (wantAll) return;
+  wantAll = true;
+  const list = deferred.sort((a, b) => b.at - a.at);
+  deferred = [];
+  if (list.length === 0) return;
+  let left = list.length;
+  const owner = useAlertsStore.getState().owner;
+  useAlertsStore.setState({ catchingUp: true });
+  const done = () => {
+    left -= 1;
+    if (left === 0 && useAlertsStore.getState().owner === owner) {
+      flushItems();
+      useAlertsStore.setState({ catchingUp: false });
+    }
+  };
+  list.forEach((d, i) => void d.run(i < FIRST_SCREEN).finally(done));
+}
+
+function check(event: NDKEvent, owner: string, item: AlertItem, wait: { sig: string | undefined; others: NDKEvent[] }, zapRequest: Parameters<typeof checkZapRequest>[0] | null, unread: boolean) {
+  const checks = zapRequest ? Promise.all([verified(event, unread), checkZapRequest(zapRequest, unread)]).then(([a, b]) => a && b) : verified(event, unread);
+  return checks.then((ok) => {
     if (checking.get(event.id) === wait) checking.delete(event.id);
     if (!ok) {
       // 署名だけ壊した写しが先に届いても、あとから届く本物を通す
@@ -347,6 +409,7 @@ export function startAlerts(owner: string, refresh = false) {
   const lastSeen = Number(kv.getItem(lastSeenKey(owner)) ?? 0);
   useAlertsStore.setState((s) => ({ owner, items: refresh ? s.items : {}, lastSeen, ready: false, timedOut: false }));
   liveSince = Infinity;
+  unreadSeen = 0;
   // 自分宛ての反応は、ふだん読むリレー（アプリのリレー・自分のリレー一覧）にだけ聞く（DM 用リレー・部屋などには送らない）
   sub = subscribeRole(
     {
@@ -357,6 +420,10 @@ export function startAlerts(owner: string, refresh = false) {
     {
       closeOnEose: false,
       cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+      // 署名は add() が確かめる（まだ読んでいないものはすぐ、読んだものは一覧を開いてから）。NDK にも全部を確かめさせると、
+      // 読んだ通知（何百件）まで後回しの列に積まれる。確かめていないものは端末のキャッシュに入れない
+      skipVerification: true,
+      dontSaveToCache: true,
       onEvent: (e) => add(e, owner),
       onEventDup: (e, relay) => addCopy(e, relay, owner),
       onEose: () => markReady(owner),
@@ -385,6 +452,7 @@ function stopMain(keepKeyword = false) {
   dropPending();
   seenEvents.clear();
   checking.clear();
+  deferred = [];
   failedIds.clear();
   useAlertsStore.setState((s) => ({
     owner: null,
@@ -392,11 +460,14 @@ function stopMain(keepKeyword = false) {
     lastSeen: 0,
     ready: false,
     timedOut: false,
+    catchingUp: false,
   }));
 }
 
 export function stopAlerts() {
   stopMain();
+  // アカウントが替わったら、また一覧を開くまで読んだ通知の確かめを後回しにする
+  wantAll = false;
   stopKeywordAlerts();
   stopPostAlerts();
 }

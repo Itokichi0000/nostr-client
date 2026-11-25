@@ -18,7 +18,7 @@ import { idMatchesContent } from "./eventIdFix";
 import { ndk } from "./ndk";
 import { relaysFor } from "./relayUse";
 import { verified } from "./sigQueue";
-import { readZapReceipt } from "./zapReceipt";
+import { checkZapRequest, previewZapReceipt, type ZapInfo } from "./zapReceipt";
 import { noticeEmojis } from "@/lib/play/emojiDexStore";
 
 export type NoteStats = {
@@ -372,6 +372,21 @@ export function wantReactionDetail(id: string, faces: boolean) {
   pump(id);
 }
 
+function countZap(id: string, zap: ZapInfo, seen: Set<string>, me: string | null) {
+  // 同じ Zap リクエストを包み直した受領（id だけ違う）は 1 回だけ数える
+  const requestKey = `zapreq:${zap.requestId}`;
+  if (seen.has(requestKey)) return;
+  seen.add(requestKey);
+  const cur = draft(id);
+  const sats = zap.sats;
+  const mine = !!me && zap.sender === me;
+  const ahead = mine ? (optimisticZaps.get(id) ?? 0) : 0;
+  // 先に足しておいた自分の Zap なら、その分は足さない
+  if (ahead > 0 && sats <= ahead) optimisticZaps.set(id, ahead - sats);
+  else cur.zapSats += sats;
+  if (mine) cur.zappedByMe = true;
+}
+
 function apply(event: NDKEvent, me: string | null) {
   const targets = targetIds(event);
   if (targets.length === 0 || mine.has(event.id)) return;
@@ -418,20 +433,16 @@ function apply(event: NDKEvent, me: string | null) {
           break;
         }
         case NDKKind.Zap: {
-          // 中の Zap リクエストを確かめる（偽の受領で額を水増しされない）
-          const zap = readZapReceipt(event);
-          if (!zap) break;
-          // 同じ Zap リクエストを包み直した受領（id だけ違う）は 1 回だけ数える
-          const requestKey = `zapreq:${zap.requestId}`;
-          if (seen.has(requestKey)) break;
-          seen.add(requestKey);
-          const sats = zap.sats;
-          const mine = !!me && zap.sender === me;
-          const ahead = mine ? (optimisticZaps.get(id) ?? 0) : 0;
-          // 先に足しておいた自分の Zap なら、その分は足さない
-          if (ahead > 0 && sats <= ahead) optimisticZaps.set(id, ahead - sats);
-          else cur.zapSats += sats;
-          if (mine) cur.zappedByMe = true;
+          // 中の Zap リクエストを確かめる（偽の受領で額を水増しされない）。署名は署名の確かめの列で確かめてから数える
+          // （人気の投稿には受領が何百とあり、その場で確かめると iPhone で JS が止まっていた。2026-11-26）
+          const pre = previewZapReceipt(event);
+          if (!pre) break;
+          const gen = generation;
+          void checkZapRequest(pre.request).then((ok) => {
+            if (!ok || gen !== generation || !watched.has(id)) return;
+            countZap(id, pre.info, seen, me);
+            scheduleFlush();
+          });
           break;
         }
       }

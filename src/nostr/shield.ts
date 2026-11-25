@@ -16,7 +16,9 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
+import { METADATA_RELAYS } from "@/config/relays";
 import { kv } from "@/lib/kv";
+import { stripTrailingSlashes } from "@/lib/urlParts";
 import { ndk } from "./ndk";
 import { readRelaySet } from "./relayUse";
 import { verified } from "./sigQueue";
@@ -273,9 +275,23 @@ function enqueue(pk: string) {
   if (!batchTimer) batchTimer = setTimeout(runBatch, 800);
 }
 
+/**
+ * フォロー一覧（kind 3）を探すリレー：索引のリレー（purplepag.es など。フォロー一覧をよく集めている）だけ。
+ * 前は索引のリレーとふだんのリレー（合わせて 9 つほど）に聞き、リレーごとに上限まで返ってくるので、1 回の調べで
+ * kind 3 を 500 件（十数 MB）ほど受け取っていた。フォロー 700 人の公開のアカウントでは、開いてから 1 分ほど、
+ * 読むだけで 10 秒に 2 秒ずつ JS が止まっていた（2026-11-26）。索引のリレーが 1 つもないとき（開発リレーなど）は今までどおり
+ */
+const relayKey = (url: string) => stripTrailingSlashes(url.trim().toLowerCase());
+const metadataUrls = new Set(METADATA_RELAYS.map(relayKey));
+const isMetadataRelay = (url: string) => metadataUrls.has(relayKey(url));
+function lookupRelaySet() {
+  return readRelaySet("index", (u) => !isMetadataRelay(u)) ?? readRelaySet("index");
+}
+
 function runBatch() {
   batchTimer = null;
-  if (running >= 2) {
+  // 一度に 1 つだけ（受け取る一覧が大きいので、2 つ重ねると止まる時間が倍になる）
+  if (running >= 1) {
     batchTimer = setTimeout(runBatch, 800);
     return;
   }
@@ -297,8 +313,8 @@ async function lookup(batch: string[]) {
   const checking = new Set<string>();
   const subs: NDKSubscription[] = [];
   const limit = lookupLimit(batch.length);
-  // 聞くのはふだんのリレーと索引のリレーだけ（フォロー一覧はよく複製されている）。フォローの人の書き込みリレー全部には聞かない
-  const relaySet = readRelaySet("index");
+  // 聞くのは索引のリレーだけ（フォロー一覧はよく複製されている）。フォローの人の書き込みリレー全部には聞かない
+  const relaySet = lookupRelaySet();
   let full = false;
   await new Promise<void>((resolve) => {
     let open = 0;
@@ -335,8 +351,16 @@ async function lookup(batch: string[]) {
                 if (n >= limit) full = true;
               }
               if (done) return;
-              const hits = e.tags.filter((t) => t[0] === "p" && want.has(t[1]) && !found.has(t[1]) && !checking.has(t[1])).map((t) => t[1]);
-              if (hits.length === 0) return;
+              // フォロー一覧は p タグが数百〜数千ある。filter・map で配列を作らずに 1 回なめる（数百件届くと、それだけで 1 秒を超えていた）
+              const tags = e.tags;
+              let hits: string[] | null = null;
+              for (let k = 0; k < tags.length; k++) {
+                const tg = tags[k];
+                if (tg[0] !== "p") continue;
+                const pk = tg[1];
+                if (want.has(pk) && !found.has(pk) && !checking.has(pk)) (hits ??= []).push(pk);
+              }
+              if (!hits) return;
               for (const h of hits) checking.add(h);
               void verified(e).then((ok) => {
                 for (const h of hits) checking.delete(h);
