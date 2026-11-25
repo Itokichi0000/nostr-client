@@ -25,6 +25,8 @@ const kemuriHighlights: Dict = {
   新しいハイライト: "New highlight",
   ハイライトの名前: "Highlight name",
   表紙をはずす: "Remove cover",
+  "表紙の写真を選ぶ": "Choose a cover photo",
+  "写真を選んで表紙にする": "Pick a photo for the cover",
   "表紙をはずす（1 つ目を表紙にする）": "Remove cover (use the first one)",
   "このハイライトの Kemuri（押すと外す）": "Kemuri in this highlight (tap to remove)",
   記録から足す: "Add from archive",

@@ -20,6 +20,8 @@ import { t } from "@/i18n";
 import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
+import { usePrefs } from "@/lib/prefs";
+import { pickMedia, uploadMedia } from "@/lib/upload";
 import { useAccount, useCanSign } from "@/nostr/account";
 import { useNote } from "@/nostr/eventCache";
 import { useStories, type Story } from "@/nostr/stories";
@@ -122,6 +124,8 @@ export default function HighlightEditScreen() {
   const [removed, setRemoved] = useState<Record<string, true>>({});
   const [picked, setPicked] = useState<string[]>(() => (typeof params.add === "string" ? [params.add] : []));
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const mediaServer = usePrefs((s) => s.mediaServer);
 
   // 記録から選べるもの（編集では、もう入っているものを除く）
   const choices = useMemo(() => {
@@ -181,6 +185,22 @@ export default function HighlightEditScreen() {
       setBusy(false);
     }
   };
+  // 表紙に自分の写真を選ぶ（正方形に切り取って置く。中身の Kemuri の写真から選ぶのは下のマスの「表紙にする」）
+  const pickCover = async () => {
+    if (uploading) return;
+    try {
+      const picked = (await pickMedia({ crop: [1, 1] })).find((m) => m.mime.startsWith("image/"));
+      if (!picked) return;
+      setUploading(true);
+      const up = await uploadMedia(picked, mediaServer, { aspect: 1, maxWidth: 600 });
+      setCover(up.url);
+      feedback.tap();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "error");
+    } finally {
+      setUploading(false);
+    }
+  };
   const remove = () =>
     editing &&
     Alert.alert(t("「{title}」を消しますか？", { title: shownTitle }), t("プロフィールの並びから消えます（上げ直した投稿は残ります）"), [
@@ -206,7 +226,13 @@ export default function HighlightEditScreen() {
       <Window title={editing ? t("ハイライトを編集") : t("新しいハイライト")} onClose={goBack}>
         <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingBottom: 28, width: "100%", maxWidth: 600, alignSelf: "center" }}>
           <View className="items-center gap-[10px] px-[14px] pt-[16px]">
-            <HighlightCover owner={me} image={shownCover} firstId={keep[0]} title={shownTitle || t("ハイライト")} size={96} />
+            <Pressable accessibilityRole="button" accessibilityLabel={t("表紙の写真を選ぶ")} disabled={uploading} onPress={() => void pickCover()} style={({ pressed }) => ({ opacity: pressed || uploading ? 0.6 : 1 })}>
+              <HighlightCover owner={me} image={shownCover} firstId={keep[0]} title={shownTitle || t("ハイライト")} size={96} />
+              <View pointerEvents="none" className="absolute bottom-0 right-0 h-[30px] w-[30px] items-center justify-center rounded-full border-2 border-page bg-accent">
+                <Icon name="image-plus" size={15} tone="panel" />
+              </View>
+            </Pressable>
+            <Button size="sm" variant="outline" icon="image-plus" label={uploading ? t("写真を置いています…") : t("写真を選んで表紙にする")} disabled={uploading} onPress={() => void pickCover()} />
             <View className="w-full">
               <TextField
                 value={shownTitle}
