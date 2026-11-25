@@ -114,7 +114,7 @@ export default function BurnerScreen() {
   return (
     <ScreenFrame>
       <Window title={t("使い捨て投稿")} onClose={goBack}>
-        {on ? <BurnerForm /> : <EmptyState title={t("使い捨て投稿はオフになっています")} body={t("ブラウザと Mac アプリで、設定 →「遊び機能」でオンにすると使えます（iPhone・Android にはありません）")} />}
+        {on ? <BurnerForm /> : <EmptyState title={t("使い捨て投稿はいまは使えません")} />}
       </Window>
     </ScreenFrame>
   );

@@ -223,8 +223,8 @@ const SECTIONS: SectionDef[] = [
   { id: "look", title: tr("見た目"), icon: "eye", color: "#7c5cff", hint: isWeb ? tr("テーマ（ライト・ダーク）・色と投稿の見た目・文字の大きさ") : tr("テーマ（ライト・ダーク）・色と投稿の見た目"), group: "look" },
   { id: "display", title: tr("タイムラインと表示"), icon: "list", color: "#0a84ff", hint: tr("返信を出す・画像を押すまで読まない・リンクのプレビュー・足あと"), group: "look" },
   { id: "posting", title: tr("投稿"), icon: "edit", color: "#ff9f0a", hint: tr("送信の取り消し・書き直しの出し方・下書きをそろえる"), group: "look" },
-  { id: "play", title: tr("音・演出・遊び"), icon: "flame", color: "#ff3d8b", hint: isWeb ? tr("効果音・Zap の花火・流れ星・遊び機能") : tr("効果音・触覚・Zap の花火・流れ星・遊び機能"), group: "look" },
-  // 中身は「音・演出・遊び」の上にもある（前の版の URL で開けるように残す）
+  { id: "play", title: tr("音と演出"), icon: "flame", color: "#ff3d8b", hint: isWeb ? tr("効果音・演出を出す") : tr("効果音・触覚・演出を出す"), group: "look" },
+  // 中身は「音と演出」にもある（前の版の URL で開けるように残す）
   { id: "effects", title: isWeb ? tr("音と演出") : tr("音・触覚・演出"), icon: "flame", color: "#ff375f", hint: isWeb ? tr("効果音・Zap の花火・流れ星") : tr("効果音・触覚の強さ・Zap の花火・流れ星"), group: "hidden", parent: "play", search: false },
   { id: "character", title: tr("のろしくんと口調"), icon: "smile", color: "#e6a800", hint: tr("ゆるキャラを出す・アプリの口調（関西弁・武士・ギャル）"), group: "hidden", parent: "play" },
   { id: "alerts", title: tr("通知"), icon: "bell", color: "#af52de", hint: tr("おやすみ時間・フォロー中だけ・キーワード・プッシュ通知"), group: "notify" },
@@ -571,7 +571,7 @@ function loginNote(mode: SignerMode, persisted: boolean | undefined): string {
 }
 
 export default function SettingsScreen() {
-  const { section, q, group } = useLocalSearchParams<{ section?: string; q?: string | string[]; group?: string | string[] }>();
+  const { section, q } = useLocalSearchParams<{ section?: string; q?: string | string[] }>();
   countRender("SettingsScreen");
   const current = SECTIONS.find((s) => s.id === section);
   // メニューの「設定の中をさがす」から渡された言葉（同じ名前が 2 つ書かれると配列で届くので、文字列だけを使う）
@@ -882,10 +882,7 @@ export default function SettingsScreen() {
             ) : null}
 
             {show("play") ? (
-              <PlaySettings
-                openGroup={typeof group === "string" ? group : undefined}
-                extra={<SubSections parent="play" />}
-              />
+              <PlaySettings extra={<SubSections parent="play" />} />
             ) : null}
             {show("character") ? <CharacterSettings /> : null}
             {show("posting") ? <PostingSettings /> : null}

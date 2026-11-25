@@ -144,9 +144,8 @@ const playLive8: Dict = {
   "絵しりとりで読む": "Read as a drawing chain",
 
   // ── 深夜タイムライン（components/live/MidnightFeed.tsx・ホーム）
-  "{name}はオフになっています": (v) => `${v.name} is turned off`,
-  "設定 →「遊び機能」でオンにすると、ここで使えます": "Turn it on in Settings → Fun features to use it here",
-  "深夜タイムラインはオフになっています": "Midnight timeline is turned off",
+  "{name}はいまは使えません": (v) => `${v.name} isn't available right now`,
+  "深夜タイムラインはいまは使えません": "Midnight timeline isn't available right now",
   "深夜タイムラインは 0 時から 5 時まで開きます": "The midnight timeline is open from midnight to 5 a.m.",
   "開くまで、あと {h} 時間 {m} 分です": (v) => `Opens in ${v.h} h ${v.m} min`,
   "開くまで、あと {m} 分です": (v) => `Opens in ${v.m} min`,

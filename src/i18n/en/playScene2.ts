@@ -33,7 +33,7 @@ const playScene2: Dict = {
   "{title}の投稿を見る（{n} 件）": (v) => `See posts from ${v.title} (${v.n})`,
   "去年の今日を閉じる": "Close On this day",
   "{title}（{n} 年ぶん）": (v) => `${v.title} (${plural(v.n, "year", "years")})`,
-  "去年の今日はオフになっています": "On this day is turned off",
+  "去年の今日はいまは使えません": "On this day isn't available right now",
   "ログインすると、昔の今日の投稿が見られます": "Log in to see what you posted on this day in past years",
   "この日の昔の投稿はありません": "No posts from this day in past years",
   "1 年前・2 年前…の今日に書いた投稿があると、ここに並びます": "Posts you wrote on this day 1, 2… years ago will show up here",
@@ -44,8 +44,7 @@ const playScene2: Dict = {
   // ── ラジオモード（app/radio.tsx）
   "{name}さん。{text}": (v) => `${v.name}. ${v.text}`,
   "このブラウザは読み上げに対応していません": "This browser doesn't support text-to-speech",
-  "ラジオモードはオフになっています": "Radio mode is turned off",
-  "設定 →「遊び機能」でオンにすると、ここで聴けます（パソコン・ブラウザだけ）": "Turn it on in Settings → Play to listen here (computers and browsers only)",
+  "ラジオモードはいまは使えません": "Radio mode isn't available right now",
   "ホームの「フォロー」に読み込んだ投稿を、新しい順に読み上げます。URL とリンクは読みません。": "Reads the posts loaded in Home's Following feed aloud, newest first. URLs and links are skipped.",
   "次": "Next",
   "{n} / {total} を読んでいます": (v) => `Reading ${v.n} of ${v.total}`,

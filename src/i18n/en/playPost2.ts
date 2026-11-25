@@ -93,8 +93,7 @@ const playPost2: Dict = {
   "使い捨て": "Burner",
   "名前を出さずに": "No name",
   "その場で作って捨てる鍵で、名前のない投稿を上げる": "Post without your name using a throwaway key",
-  "使い捨て投稿はオフになっています": "Burner posts are turned off",
-  "ブラウザと Mac アプリで、設定 →「遊び機能」でオンにすると使えます（iPhone・Android にはありません）": "Turn it on in Settings → Fun features, in the browser or the Mac app (not available on iPhone or Android)",
+  "使い捨て投稿はいまは使えません": "Burner posts aren't available right now",
   "その場で作った鍵で上げて、鍵をすぐ捨てます": "Posted with a key made on the spot, then the key is thrown away",
   "だれが書いたかは残りませんが、リレーには IP が見えます。消すことはできません。": "Nothing records who wrote it, but relays can see your IP address. It can't be deleted.",
   "送るのは、ふだんと同じリレーへの同じ接続です。リレーの運営者には、あなたのアカウントと結びつけられることがあります。写真・メンションは付けられません。1 分に 1 回まで。":

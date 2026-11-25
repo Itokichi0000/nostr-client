@@ -45,7 +45,7 @@ export const burnerWait = (): number => burnerWaitMs(Date.now(), readLast());
  */
 export async function sendBurner(text: string): Promise<string> {
   // 機能がオフ・使えない端末（iPhone・Android）では送らない（画面を出さないだけでなく、ここでも止める）
-  if (!isPlayOn("burner")) throw new Error(t("使い捨て投稿はオフになっています"));
+  if (!isPlayOn("burner")) throw new Error(t("使い捨て投稿はいまは使えません"));
   const body = burnerBody(text);
   if (!body) throw new Error(t("本文を書いてください"));
   assertNoSecret(body);
