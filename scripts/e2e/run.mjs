@@ -11637,9 +11637,11 @@ test("音と演出：設定の一覧から開け、遊び機能のスイッチ�
   if (!(await isOn(playSwitch(page, "演出を出す")))) throw new Error("「演出を出す」がはじめからオンでない");
   if (!(await isOn(playSwitch(page, "効果音")))) throw new Error("「効果音」がはじめからオンでない");
   // 遊び機能の一覧は出さない（2026-11-25 本人の「遊び場の項目は全て削除」）
-  for (const text of ["酔っ払いガード", "演出をためす", "この端末の記録", "Zap で空に花火", "遊び機能"]) {
+  for (const text of ["酔っ払いガード", "演出をためす", "この端末の記録", "遊び機能"]) {
     if (await visible(page, text)) throw new Error(`音と演出の画面に「${text}」が残っている`);
   }
+  // 花火・流れ星は遊び機能でなく、ふつうの演出の設定なので残す
+  for (const text of ["Zap で空に花火", "新しいブロックで流れ星"]) if (!(await visible(page, text))) throw new Error(`音と演出の画面に「${text}」がない`);
   if ((await page.locator('[data-testid^="play-group-"]').count()) > 0) throw new Error("遊び機能のまとまりが残っている");
   if ((await page.getByTestId("play-local-stats").count()) > 0) throw new Error("この端末の記録のカードが残っている");
   // 小さな iPhone の幅からはみ出さない

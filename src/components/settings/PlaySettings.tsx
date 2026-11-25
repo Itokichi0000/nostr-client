@@ -16,6 +16,10 @@ export function PlaySettings({ extra }: { extra?: ReactNode }) {
   const setFxOff = usePlayFlags((s) => s.setFxOff);
   const sound = usePrefs((s) => s.sound);
   const setSound = usePrefs((s) => s.setSound);
+  const zapFireworks = usePrefs((s) => s.zapFireworks);
+  const setZapFireworks = usePrefs((s) => s.setZapFireworks);
+  const blockMeteors = usePrefs((s) => s.blockMeteors);
+  const setBlockMeteors = usePrefs((s) => s.setBlockMeteors);
 
   return (
     <>
@@ -23,6 +27,8 @@ export function PlaySettings({ extra }: { extra?: ReactNode }) {
         <SwitchRow label={t("演出を出す")} hint={t("オフにすると、花火・粒などの演出を全部止めます")} value={!fxOff} onChange={(on) => setFxOff(!on)} />
         <SwitchRow label={t("効果音")} hint={t("送ったとき・Zap・通知のときだけ鳴ります")} value={sound} onChange={setSound} />
         {Platform.OS === "web" ? null : <HapticChoice />}
+        <SwitchRow label={t("Zap で空に花火")} hint={t("金額が大きいほど大きく。朝・昼は紙吹雪")} value={zapFireworks} onChange={setZapFireworks} disabled={fxOff} />
+        <SwitchRow label={t("新しいブロックで流れ星")} hint={t("1 分ごとに mempool.space で確かめます")} value={blockMeteors} onChange={setBlockMeteors} disabled={fxOff} />
       </Card>
       {extra}
     </>
