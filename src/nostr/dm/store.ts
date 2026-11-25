@@ -43,7 +43,8 @@ import { isForged, verified } from "../sigQueue";
 import { copyOf } from "../genuineCopies";
 import { FOOTPRINT_KIND, receiveFootprint } from "../footprints";
 import { receiveWelcome, WELCOME_KIND } from "../marmot/inbox";
-import { receivePrivateStory, receiveStoryView, STORY_KIND, STORY_VIEW_KIND } from "../stories";
+import { receivePrivateStory, receiveStoryView, STORY_KIND, STORY_VIDEO_KIND, STORY_VIEW_KIND } from "../stories";
+import { receiveStoryResponse } from "../storyComments";
 import { AccountChangedError, SignerTimeoutError, withSignerTimeout } from "../signers";
 import { UnlockDeclinedError } from "../keyUnlock";
 import { clearOwner, clearProcessed, loadMessages, loadProcessed, markProcessed, saveMessage } from "./db";
@@ -439,7 +440,7 @@ async function decryptOne(owner: string, event: NDKEvent): Promise<DmMessage | n
     const rumor = await giftUnwrap(new NDKEvent(undefined, event.rawEvent()), undefined, signer);
     const kind = rumor.kind ?? -1;
     // 親しい友達だけのけむり（ストーリー）：DM ではなく、けむりの置き場へ
-    if (kind === STORY_KIND) {
+    if (kind === STORY_KIND || kind === STORY_VIDEO_KIND) {
       // id は中身から計算する（送り手が書いた id で、本物のけむりを隠させない）
       if (!isMuted(rumor.pubkey)) receivePrivateStory(owner, { ...rumor.rawEvent(), id: rumor.getEventHash() });
       return null;
@@ -454,6 +455,9 @@ async function decryptOne(owner: string, event: NDKEvent): Promise<DmMessage | n
       receiveStoryView(owner, { pubkey: rumor.pubkey, created_at: rumor.created_at, tags: rumor.tags });
       return null;
     }
+    // Kemuri へのコメント・答え・リアクション（「自分にだけ」・封をした Kemuri）：DM ではなく、Kemuri の置き場へ。
+    // リアクション（kind 7）は k タグが 20・22 のものだけ（DM のリアクションと見分ける。storyCommentMath.ts の isStoryResponseRumor）
+    if (receiveStoryResponse(owner, { ...rumor.rawEvent(), id: rumor.getEventHash(), kind })) return null;
     // 既読・入力中（1 対 1）：DM の置き場には入れない（吹き出し・未読の数・新着の音・一覧の最後の行に数えない）。
     // 差出人は、封（seal）の署名で確かめた rumor.pubkey だけを信じる（receipts.ts）
     if (kind === READ_KIND) {

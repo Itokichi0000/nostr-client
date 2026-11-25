@@ -39,7 +39,7 @@ Noroshi は、できるだけ既存の NIP に従う。この文書は、NIP に
 
 ### Kemuri（ストーリー）
 
-土台は NIP-68 の写真の投稿（kind 20）＋ NIP-40 の `expiration`（24 時間まで）。ほかのクライアントでは、期限つきの写真・文の投稿に見える。
+土台は NIP-68 の写真の投稿（kind 20。動画は NIP-71 の kind 22）＋ NIP-40 の `expiration`（24 時間まで）。ほかのクライアントでは、期限つきの写真・文の投稿に見える。
 
 | タグ | 形 | 意味 |
 | --- | --- | --- |
@@ -50,7 +50,39 @@ Noroshi は、できるだけ既存の NIP に従う。この文書は、NIP に
 | `noroshi-from-text` | `["noroshi-from-text", 文（500 文字まで）]` | 載せた元が文字だけのとき、その文（元が消えても見えるように） |
 | `noroshi-audience` | `["noroshi-audience", "chosen"]` | **rumor の中だけ**。選んだ人だけに見せる Kemuri（親しい友達・選んだ人には、1 人ずつギフトラップで送る） |
 
-- 読むのは `parseStory`（`src/nostr/stories.ts`）だけ。期限が 24 時間より長いものは Kemuri として扱わない
+| `noroshi-comments` | `["noroshi-comments", "everyone" \| "author"]` | コメント・リアクション・ステッカーの答えを、みんなに見せる（公開の NIP-22・kind 7）か、上げた人にだけ封をして送るか。ないとき・知らない値は everyone。封をした Kemuri はいつも author |
+| `noroshi-sticker` | `["noroshi-sticker", id(英数 8 文字), 種類, x(0〜1000), y(0〜1000), 大きさ(50〜300), ...値]` | ステッカー（10 個まで）。種類と値は下の表 |
+| `noroshi-text` | `["noroshi-text", id, 文(200 字まで), x, y, 大きさ, 色(#rrggbb), 書体(rounded\|serif\|mono\|hand), 寄せ(left\|center\|right), 回転(-180〜180), 地(none\|solid\|soft)]` | 置いた文字（10 個まで） |
+| `noroshi-ink` | `["noroshi-ink", 線のデータ]` | 写真・地の上にペンで描いた線（`src/lib/doodleCodec.ts` の形、30KB まで、1 つ） |
+| `noroshi-addyours` | `["noroshi-addyours", 元の Kemuri の id, お題]` | 「あなたも」ステッカーのお題をつないで上げた Kemuri |
+
+ステッカーの種類と値（`noroshi-sticker` の 7 つ目から）：
+
+| 種類 | 値 |
+| --- | --- |
+| `poll` | 質問, 選択肢1, 選択肢2[, 選択肢3, 選択肢4] |
+| `question` | 問いかけ |
+| `quiz` | 質問, 正解の番号(0〜3), 選択肢1, 選択肢2[, 3, 4] |
+| `slider` | 絵文字, 問いかけ |
+| `countdown` | 題, 終わる時刻（unix 秒） |
+| `mention` | 64 桁の公開鍵（あわせて `["p", 公開鍵]` も付ける） |
+| `link` | https の URL, 見せる文字 |
+| `addyours` | お題（押すとそのお題で Kemuri を作る） |
+
+座標は Kemuri の画面（縦 16:9）の左上を 0、右下を 1000 とした値（置いたものの中心）。大きさは %。範囲の外の数は範囲に寄せ、数でないものは捨てる。
+
+動画の Kemuri：NIP-71 の短い動画（kind 22）に、同じ `t noroshi-story`・`expiration` と `imeta`（`url`・`m`・`x`・`dim`・`duration`）。60 秒まで（`duration` が 60 秒をこえるものは Kemuri として扱わない）。
+
+**コメント・リアクション・答え**（`noroshi-comments` が everyone のみんなの Kemuri）：
+
+| どこ | 形 | 意味 |
+| --- | --- | --- |
+| kind 1111（NIP-22） | `["E", Kemuri の id, relay, 上げた人]`・`["K", "20"\|"22"]`・`["P", 上げた人]`・`["e", …]`・`["k", …]`・`["p", …]` | コメント。返信への返信は小文字のタグで親のコメントを指す（大文字は Kemuri のまま） |
+| kind 7 | `["e", Kemuri の id]`・`["p", 上げた人]`・`["k", "20"\|"22"]` | リアクション（中身は絵文字・カスタム絵文字） |
+| kind 1111 | 上のコメントに `["noroshi-answer", ステッカーの id, 値]` を足す | ステッカーの答え。値は poll・quiz が選んだ番号、slider が 0〜100、question は空（答えは本文）。コメントの一覧には出さず集計にだけ使う。1 人につきいちばん新しいもの |
+
+- 「自分にだけ」（`noroshi-comments` が author）・封をした Kemuri：同じ形の rumor を、上げた人にだけギフトラップ（NIP-59）で送る。受け取りは DM の受信（`dm/store.ts` の `decryptOne`）が `nostr/storyComments.ts` に渡し、DM の一覧には出さない。kind 7 の rumor は `["k","20"|"22"]` で DM のリアクションと見分ける
+- 読むのは `parseStory`（`src/nostr/stories.ts`。重ねるものは `src/nostr/storyStickers.ts`）だけ。期限が 24 時間より長いものは Kemuri として扱わない
 - `noroshi-from` の名前・アイコンは、元のイベントを取り寄せて署名と書いた人を確かめてから出す（載せた人の申告を信じない）
 
 #### ハイライト（遊び機能 `storyHighlights`）
