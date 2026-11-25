@@ -635,6 +635,8 @@ function MediaGrid({ feed, header }: { feed: NoteFeed; header: ReactElement }) {
     <View className="flex-1">
       <ListGuard>
         <FlashList
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           ref={listRef}
           maxItemsInRecyclePool={RECYCLE_POOL}
           data={items}

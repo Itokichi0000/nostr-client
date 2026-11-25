@@ -122,6 +122,7 @@ function RelayPicker() {
   return (
     <View>
       <ScrollView
+        keyboardShouldPersistTaps="handled"
         scrollsToTop={false}
         horizontal
         showsHorizontalScrollIndicator={false}
