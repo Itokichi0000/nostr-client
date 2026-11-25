@@ -1,4 +1,4 @@
-import { type PressableProps, type StyleProp, type ViewStyle } from "react-native";
+import { StyleSheet, type PressableProps, type StyleProp, type ViewStyle } from "react-native";
 
 import { useSay } from "@/lib/tone";
 import { useTheme } from "@/theme/ThemeProvider";
@@ -44,6 +44,9 @@ export function Button({ label, icon, variant = "outline", size = "md", disabled
   const say = useSay();
   const filled = variant === "primary" || variant === "selected";
   const r = HEIGHT[size] / 2;
+  // 大きさを渡されたか（中身をその大きさいっぱいに広げるか）
+  const flat = StyleSheet.flatten(style) ?? {};
+  const sized = flat.height != null || flat.minHeight != null || flat.flex != null || flat.flexGrow != null || flat.alignSelf === "stretch" || celebrate !== undefined;
 
   const glyph = icon ? <Icon name={icon} size={size === "sm" ? 15 : 18} tone={filled ? "panel" : variant === "accent" ? "accent" : "fg"} weight={2.2} /> : null;
   const button = (
@@ -57,6 +60,10 @@ export function Button({ label, icon, variant = "outline", size = "md", disabled
       faceStyle={({ pressed }) => ({
         // 高さは下限だけ（文字を大きくする設定で、文字がはみ出さないように）
         minHeight: HEIGHT[size],
+        // Squish は中身に flexGrow: 1 を付ける。iPhone（Yoga）は、高さの決まっていない縦の並びの中でも、それで空いている高さいっぱいまで伸ばし、
+        // 空の画面のボタンが画面の下まで縦長になっていた（Web 版では起きない。CLAUDE.md 10-103・10-113 章）。
+        // 高さ・広がり（height・flex など）を渡されていないボタンは中身の高さのまま。渡されたボタンは今までどおりその大きさいっぱいに塗る
+        ...(sized ? null : { flexGrow: 0 }),
         paddingHorizontal: compact ? 10 : size === "sm" ? 12 : 16,
         flexDirection: "row",
         gap: compact ? 4 : 6,
