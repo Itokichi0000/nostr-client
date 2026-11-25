@@ -17702,6 +17702,47 @@ test("描き直しの量：リレーの出入り・新着・反応が続いて�
   return page;
 });
 
+test("はらう手ざわり：境目の上で指がふるえても「コトッ」は 1 回だけ・越えてから逆へはじき戻すと閉じない・ゆっくり越えて離すと閉じる", async () => {
+  const me = user("e2e-swipefeel-me");
+  const author = user("e2e-swipefeel-photo");
+  await profile(author);
+  const target = await note(author, `写真です ${BASE}/e2e/icon-192.png ${BASE}/e2e/icon-512.png`, 60);
+  const page = await open(me);
+  await page.goto(`${BASE}/thread/${target.id}`);
+  const openViewer = async () => {
+    await page.getByLabel(/^画像 1\/2/).filter({ visible: true }).first().click();
+    await until(() => visible(page, "1/2"), "全画面にならない");
+  };
+  const vp = page.viewportSize();
+  const [x, y0] = [vp.width / 2, vp.height / 2 - 60];
+  /** 指の道のり（y の差の並び）を 16ms ずつ動かして離す */
+  const path = async (ys) => {
+    await page.mouse.move(x, y0);
+    await page.mouse.down();
+    for (const dy of ys) {
+      await page.mouse.move(x, y0 + dy);
+      await sleep(16);
+    }
+    await page.mouse.up();
+    await sleep(800);
+  };
+  const steps = (from, to, n) => Array.from({ length: n }, (_, i) => from + ((to - from) * (i + 1)) / n);
+  await openViewer();
+  await page.evaluate(() => (window.__noroshiFeel = []));
+  // 境目（120）の上で行ったり来たり → ゆっくり戻して離す：閉じない・コトッは 1 回だけ
+  await path([...steps(0, 126, 10), 117, 125, 116, 124, 118, 126, ...steps(126, 30, 24)]);
+  if (!(await visible(page, "1/2"))) throw new Error("境目より手前まで戻して離したのに閉じた");
+  const snaps = await page.evaluate(() => window.__noroshiFeel.filter((f) => f === "snap").length);
+  if (snaps !== 1) throw new Error(`境目の上でふるえたときの「コトッ」が ${snaps} 回（1 回だけのはず）`);
+  // 境目を大きく越えてから、逆へ速くはじき戻して離す：閉じない（途中で止めて戻せる）
+  await path([...steps(0, 200, 10), ...steps(200, 150, 3)]);
+  if (!(await visible(page, "1/2"))) throw new Error("逆へはじき戻したのに閉じた");
+  // 境目を越えて止めてから離す：閉じる
+  await path([...steps(0, 170, 20), 170, 170, 170, 170, 170, 170]);
+  await until(async () => !(await visible(page, "1/2")), "境目を越えて離したのに閉じない", 3000);
+  return page;
+});
+
 // ↑ ここより上に足す（遊び機能の確認）
 
 async function main() {

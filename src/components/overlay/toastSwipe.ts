@@ -2,9 +2,10 @@
 // 越えなければばねで戻る。押して閉じる知らせ（エラー・ボタンのある知らせ）だけ。ふつうの知らせは触っても下の画面に届くので、はらえない。
 // 動きは React Native の Animated（useNativeDriver）。Reanimated にしない（知らせは何度も出入りする）
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Animated, PanResponder, Platform } from "react-native";
+import { Animated, Easing, PanResponder, Platform } from "react-native";
 
 import { feedback } from "@/lib/feedback";
+import { armedAt, claims, commits, exitDuration, springVelocity } from "@/lib/gesturePhysics";
 import { SPRING } from "../motionTokens";
 
 const AWAY_AT = 70;
@@ -22,12 +23,13 @@ const markSwiped = () => {
 
 /** 離したときに閉じるか（境目を越えた、または同じ向きに速くはじいた） */
 export function swipesAway(dx: number, vx: number): boolean {
-  return Math.abs(dx) >= AWAY_AT || (Math.abs(dx) > 24 && Math.abs(vx) > 0.5 && Math.sign(vx) === Math.sign(dx));
+  return commits(dx, vx, AWAY_AT, 24);
 }
 
 export function useToastSwipe(enabled: boolean, reduced: boolean, onAway: () => void) {
   const [x] = useState(() => new Animated.Value(0));
   const away = useRef(onAway);
+  const armed = useRef(false);
   useEffect(() => {
     away.current = onAway;
   });
@@ -37,23 +39,39 @@ export function useToastSwipe(enabled: boolean, reduced: boolean, onAway: () => 
       // eslint-disable-next-line react-hooks/refs
       PanResponder.create({
         // 押すのは中のボタンに任せる。横にはっきり動いたときだけ引き取る
-        onMoveShouldSetPanResponderCapture: (_e, g) => Math.abs(g.dx) > 10 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+        onMoveShouldSetPanResponderCapture: (_e, g) => claims(g.dx, g.dy, 10, 1.5),
         onPanResponderTerminationRequest: () => false,
-        onPanResponderMove: (_e, g) => x.setValue(g.dx),
+        onPanResponderGrant: () => {
+          armed.current = false;
+        },
+        onPanResponderMove: (_e, g) => {
+          x.setValue(g.dx);
+          // 境目を越えた瞬間に 1 回だけ「コトッ」（離して決まったときに鳴らし直さない）
+          const over = armedAt(armed.current, g.dx, AWAY_AT);
+          if (over !== armed.current) {
+            armed.current = over;
+            if (over) feedback.snap();
+          }
+        },
         onPanResponderRelease: (_e, g) => {
           markSwiped();
+          const felt = armed.current;
+          armed.current = false;
           if (swipesAway(g.dx, g.vx)) {
-            feedback.snap();
+            if (!felt) feedback.snap();
             if (reduced) {
               away.current();
               return;
             }
-            Animated.timing(x, { toValue: Math.sign(g.dx || 1) * 420, duration: 180, useNativeDriver: native }).start(() => away.current());
+            // 指の速さのまま、その向きへ抜けていく
+            const to = Math.sign(g.dx || 1) * 420;
+            Animated.timing(x, { toValue: to, duration: exitDuration(to - g.dx, g.vx), easing: Easing.out(Easing.quad), useNativeDriver: native }).start(() => away.current());
             return;
           }
-          Animated.spring(x, { toValue: 0, ...SPRING.settle, useNativeDriver: native }).start();
+          Animated.spring(x, { toValue: 0, ...SPRING.settle, velocity: springVelocity(g.vx), useNativeDriver: native }).start();
         },
         onPanResponderTerminate: () => {
+          armed.current = false;
           Animated.spring(x, { toValue: 0, ...SPRING.settle, useNativeDriver: native }).start();
         },
       }),

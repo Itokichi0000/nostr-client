@@ -54,6 +54,15 @@
 - 行がなくなる・並びが変わる（消した・ミュートした・通報した・ピン留め・一覧から外す・下書きを消す）：`lib/layoutMotion.ts` の `animateNextLayout()` を、
   本人の操作で行が動く直前に呼ぶ（まわりの行がすっと詰まる。iPhone だけ）。FlashList は `registerLayoutList(() => ref.current)` で登録する
 
+はらう・引くの決まり（2026-11-26。`src/lib/gesturePhysics.ts` にそろえた。タブ・DM の行と吹き出し・知らせ・メニュー・写真の全画面・Kemuri）：
+
+- 引き取る：`claims(主な向き, もう片方)`（12px・2 倍。縦横の取り合いのある写真の全画面は 1.6 倍、知らせは 10px・1.5 倍）
+- 境目より先・動けない向き：`resist`・`rubberBand`（iOS の端と同じ式。ぴたっと止めない）。ホームのタブのいちばん端は、外へ少しだけ伸びて戻る（そこが端とわかる。触覚なし）
+- 離したとき：`commits(距離, 速さ, 境目)`。止まるはずの位置（`projected`）で決める。短く速くはじいても決まり、逆へはじき戻したら境目を越えていても戻す
+- 離したあと：戻るばねに `velocity: springVelocity(vx)`、抜けていく動きは `exitDuration(残り, 速さ)` と減速の曲線（指の速さが途切れない）
+- 境目の触覚：`armedAt` で 1 回だけ（境目の上でふるえても、10px 手前まで戻るまで鳴らし直さない）。離して決まったとき、まだ鳴らしていなければそこで 1 回
+- 新しいはらう動きを足すときも、この 4 つを使う。境目・速さの数を画面ごとに書かない
+
 動かし方：iPhone・Android は React Native の Animated（`useNativeDriver: true`。画面の側のスレッドで動く）、Web は CSS（keyframes・transition）。
 Reanimated はジェスチャーに合わせて動かすもの（はらう・引く）と、いつも 1 つしかないもの（下のメニューなど）だけ。
 

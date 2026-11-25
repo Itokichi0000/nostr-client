@@ -8,20 +8,30 @@ import { Animated, Easing, PanResponder, Platform, useWindowDimensions } from "r
 import { useReducedMotion } from "react-native-reanimated";
 
 import { feedback } from "@/lib/feedback";
+import { armedAt, claims, commits, rubberBand, springVelocity } from "@/lib/gesturePhysics";
 import { ENTRANCE, SPRING } from "../motionTokens";
 
 /** となりのフィードへ移る距離 */
 export const SWITCH_AT = 72;
-/** 一覧がついてくる上限 */
+/** 一覧がついてくる上限（ゴムのように近づく） */
 const MAX_PULL = 56;
+/** となりのない向き（いちばん端のタブ）へ引いたときの伸び。少しだけ伸びて、離すと戻る（ここが端だとわかる） */
+const EDGE_PULL = 22;
+/** 指の動きに対して、一覧が動く重さ（はじめの傾き） */
+const FOLLOW = 0.5;
 const EDGE = 24;
 const native = Platform.OS !== "web";
 /** Web 版は、触る画面（スマホのブラウザ）のときだけ */
 const touchScreen = native || (typeof navigator !== "undefined" && (navigator.maxTouchPoints ?? 0) > 0);
 
-/** 離したときに移るか（境目を越えた、または同じ向きに速くはじいた） */
+/** 離したときに移るか（止まるはずの位置が境目をこえた。逆へはじき戻したら移らない） */
 export function switchesFeed(dx: number, vx: number): boolean {
-  return Math.abs(dx) >= SWITCH_AT || (Math.abs(dx) > 30 && Math.abs(vx) > 0.6 && Math.sign(vx) === Math.sign(dx));
+  return commits(dx, vx, SWITCH_AT, 28);
+}
+
+/** 指の動き dx を、一覧を動かす量にする。となりがあればゴムのように MAX_PULL へ、なければ EDGE_PULL へ（重く） */
+export function feedPull(dx: number, hasNeighbor: boolean): number {
+  return hasNeighbor ? rubberBand(dx, MAX_PULL, FOLLOW) : rubberBand(dx, EDGE_PULL, 0.18);
 }
 
 /** タブの並び ids で、current のとなり（前・次）へ移る関数。端では undefined（そちらへははらえない） */
@@ -99,8 +109,8 @@ export function FeedSwipe({
           // 指を置いた位置（x0 は引き取ったあとにしか入らないので、いまの位置から戻して求める）
           const start = g.moveX - g.dx;
           if (start < EDGE || start > w - EDGE) return false;
-          if (Math.abs(g.dx) < 16 || Math.abs(g.dx) < Math.abs(g.dy) * 2) return false;
-          return g.dx > 0 ? !!p : !!n;
+          // どちらにもとなりがない（タブが 1 つ）なら引き取らない。端のタブで外へ引いたときは、ゴムのように少し伸ばす
+          return (!!p || !!n) && claims(g.dx, g.dy);
         },
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: () => {
@@ -108,9 +118,10 @@ export function FeedSwipe({
         },
         onPanResponderMove: (_e, g) => {
           const { onPrev: p, onNext: n } = latest.current;
-          const dx = (g.dx > 0 && !p) || (g.dx < 0 && !n) ? 0 : g.dx;
-          if (!latest.current.reduced) x.setValue(Math.sign(dx) * Math.min(MAX_PULL, Math.abs(dx) * 0.45));
-          const over = Math.abs(dx) >= SWITCH_AT;
+          const has = g.dx > 0 ? !!p : !!n;
+          if (!latest.current.reduced) x.setValue(feedPull(g.dx, has));
+          // 境目の「コトッ」は、となりがあるときだけ・1 回だけ（境目の上で指がふるえても鳴らし直さない）
+          const over = has && armedAt(armed.current, g.dx, SWITCH_AT);
           if (over !== armed.current) {
             armed.current = over;
             if (over) feedback.snap();
@@ -121,20 +132,22 @@ export function FeedSwipe({
           armed.current = false;
           const { onPrev: p, onNext: n, reduced: r } = latest.current;
           const go = g.dx > 0 ? p : n;
+          // 一覧は指の FOLLOW 倍で動いていたので、ばねにもその速さを引き継ぐ
+          const velocity = springVelocity(g.vx, FOLLOW);
           if (go && switchesFeed(g.dx, g.vx)) {
             if (!felt) feedback.snap();
             skipArrival.current = true;
             go();
-            // 新しいフィードは、はらった向きの反対側から少しすべって入る
+            // 新しいフィードは、はらった向きの反対側から、はらった勢いのまますべって入る
             if (r) x.setValue(0);
             else {
               x.setValue(-Math.sign(g.dx) * MAX_PULL);
-              Animated.spring(x, { toValue: 0, ...SPRING.slide, useNativeDriver: native }).start();
+              Animated.spring(x, { toValue: 0, ...SPRING.slide, velocity, useNativeDriver: native }).start();
             }
             return;
           }
           if (r) x.setValue(0);
-          else Animated.spring(x, { toValue: 0, ...SPRING.settle, useNativeDriver: native }).start();
+          else Animated.spring(x, { toValue: 0, ...SPRING.settle, velocity, useNativeDriver: native }).start();
         },
         onPanResponderTerminate: () => {
           armed.current = false;
