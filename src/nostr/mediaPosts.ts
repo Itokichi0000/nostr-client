@@ -83,7 +83,7 @@ export function pictureImages(e: { kind?: number; tags: string[][] }): PictureIm
 
 /**
  * Noroshi の Kemuri（ストーリー）か。タイムラインには出さない。
- * Kemuri のハイライト（遊び機能 storyHighlights。期限なしで上げ直した写真）も同じく出さない（プロフィールのハイライトのカードだけに出す）
+ * Kemuri のハイライト（期限なしで上げ直した写真・動画）も同じく出さない（プロフィールのハイライトだけに出す）
  */
 export const isStoryEvent = (e: Pick<NDKEvent, "tags">) => e.tags.some((t) => (t[0] === "t" && t[1] === STORY_TAG) || t[0] === HIGHLIGHT_TAG);
 

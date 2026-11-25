@@ -1,0 +1,48 @@
+// 英語の辞書：Kemuri のハイライト（名前つきのまとまり。components/profile/ProfileHighlights.tsx・app/highlight/[naddr].tsx・app/highlight-edit.tsx・
+// components/story/HighlightButton.tsx・nostr/storyHighlights.ts）
+import type { Dict } from "../index";
+
+const kemuriHighlights: Dict = {
+  入れる: "Add",
+  "このハイライトは開けません": "This highlight can't be opened",
+  読み込んでいます: "Loading",
+  "このハイライトは見つかりませんでした": "This highlight wasn't found",
+  ハイライトを編集: "Edit highlight",
+  "この Kemuri をハイライトから外す": "Remove this Kemuri from the highlight",
+  "ハイライトから外しますか？": "Remove from highlight?",
+  "このハイライトから外します（上げ直した投稿は残ります）": "It will be removed from this highlight (the re-posted post stays)",
+  ハイライトから外しました: "Removed from highlight",
+  "ハイライト：{title}": "Highlight: {title}",
+  "ハイライトの進み {i}/{n}": "Highlight progress {i}/{n}",
+  "{label} を表紙にする": "Use {label} as the cover",
+  表紙: "Cover",
+  表紙にする: "Make cover",
+  "Kemuri を 1 つ以上選んでください": "Pick at least one Kemuri",
+  ハイライトを保存しました: "Highlight saved",
+  "ハイライトを作りました。プロフィールに並びます": "Highlight created. It's now on your profile",
+  "プロフィールの並びから消えます（上げ直した投稿は残ります）": "It will be removed from your profile (the re-posted posts stay)",
+  ハイライトを消しました: "Highlight deleted",
+  新しいハイライト: "New highlight",
+  ハイライトの名前: "Highlight name",
+  表紙をはずす: "Remove cover",
+  "表紙をはずす（1 つ目を表紙にする）": "Remove cover (use the first one)",
+  "このハイライトの Kemuri（押すと外す）": "Kemuri in this highlight (tap to remove)",
+  記録から足す: "Add from archive",
+  "Kemuri を選ぶ": "Pick Kemuri",
+  "入れられる Kemuri が記録にありません（みんなに上げた Kemuri だけを入れられます）": "No Kemuri in your archive can be added (only Kemuri shared with everyone)",
+  "ハイライトを作る（{n} 件）": "Create highlight ({n})",
+  ハイライトを消す: "Delete highlight",
+  "名前・表紙・中身を変えます": "Change the name, cover and contents",
+  "ハイライト：{title}（{n} 件）": "Highlight: {title} ({n})",
+  新しいハイライトを作る: "Create a new highlight",
+  新しく: "New",
+  "「{title}」に入れました": "Added to “{title}”",
+  ハイライトに入れる: "Add to highlight",
+  "新しいハイライト…": "New highlight…",
+  "入れています…": "Adding…",
+  "ハイライトを読み込めませんでした。少しあとでもう一度": "Couldn't load your highlights. Please try again in a moment",
+  "みんなに上げた Kemuri だけをハイライトにできます": "Only Kemuri shared with everyone can be highlighted",
+  "ハイライトは {n} 個までです": "You can have up to {n} highlights",
+};
+
+export default kemuriHighlights;
