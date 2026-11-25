@@ -286,6 +286,19 @@ async function blackhole() {
     socket.send(JSON.stringify(["BLACKHOLE"]));
   });
 }
+/** テスト用リレーの、いまある接続（このテストの接続のほか）を切る（アプリはつなぎ直す） */
+async function dropConnections() {
+  await new Promise((resolve) => {
+    const on = (d) => {
+      if (JSON.parse(String(d))[0] === "DROP") {
+        socket.off("message", on);
+        resolve();
+      }
+    };
+    socket.on("message", on);
+    socket.send(JSON.stringify(["DROP"]));
+  });
+}
 /** テスト用リレーが受け取った REQ の合計 */
 async function reqCount() {
   return new Promise((resolve) => {
@@ -17287,6 +17300,31 @@ test("なめらかな手ざわり：ボタンのある知らせは横にはら�
   await until(async () => !(await undo.isVisible()), "横にはらっても、知らせが閉じない", 3000);
   if (await visible(page, "取り消しました。下書きに残しています")) throw new Error("はらって閉じた指で「取り消す」を押したことになった");
   await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "はらって閉じる知らせ"), "知らせをはらって閉じたら、投稿が上がらなくなった", 15_000);
+  return page;
+});
+
+test("設定：リレーが切れてつながり直しても、設定の画面（一覧・まとまり）を描き直さない（押すのが遅れない）", async () => {
+  // 2026-11-25 本人の「設定の画面にいると、たまにタッチしても反応が悪い」。公開リレーでは NDK が一時的なリレーをつないでは外すので、
+  // 接続の出入りのたびに設定の画面ごと（全部の行）を描き直して、JS のスレッドが埋まり、押したのが遅れていた
+  const me = user("e2e-settings-churn-me");
+  await profile(me);
+  const page = await open(me);
+  for (const path of ["/settings?section=display", "/settings?section=play", "/settings?section=safety", "/settings?section=alerts", "/settings"]) {
+    await goInApp(page, path);
+    const ready = path === "/settings" ? page.getByLabel("設定をさがす") : page.getByRole("switch").filter({ visible: true }).first();
+    await until(() => ready.isVisible(), `${path} が開かない`, 15_000);
+    await sleep(2500);
+    await page.evaluate(() => (window.__noroshiRenderTally = {}));
+    for (let i = 0; i < 3; i++) {
+      await dropConnections();
+      await sleep(3000);
+    }
+    const tally = await page.evaluate(() => window.__noroshiRenderTally ?? {});
+    const rows = tally.SettingsRow ?? 0;
+    if (process.env.E2E_TRACE) log(`      ${path}：行 ${rows} 回・画面 ${tally.SettingsScreen ?? 0} 回`);
+    // 直す前は、切れる・つながるのたびに画面と行を全部描き直していた（3 回で 100 回を超える）
+    if (rows > 4) throw new Error(`${path}：リレーの出入り 3 回で、設定の行を ${rows} 回描き直した（画面 ${tally.SettingsScreen ?? 0} 回）`);
+  }
   return page;
 });
 
