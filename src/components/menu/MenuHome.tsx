@@ -2,6 +2,7 @@
 // （自分のプロフィール・編集・QR コードは「マイページ」タブ。設定は「自分のもの」のいちばん初めと、マイページの右上の歯車）。
 // 2026-11-16 本人の選んだ M1：前の 4 列のマス目は、同じ大きさの色の四角が並び、どれが何かわかりにくかった。
 // 色はまとまりごとに 1 色（menuItems.ts の color）。形はぷっくり（下に厚み）
+import { countRender } from "@/nostr/diagnostics";
 import { router, useScrollToTop } from "expo-router";
 import { useMemo, useRef, useState } from "react";
 import { ScrollView, View, useWindowDimensions } from "react-native";
@@ -130,6 +131,7 @@ function Pill({ icon, label, onPress, hint }: { icon: IconName; label: string; o
 }
 
 export function MenuHome({ pubkey }: { pubkey: string }) {
+  countRender("MenuHome");
   const canSign = useCanSign();
   const footprints = useNewFootprints(pubkey);
   const openAccounts = useAccountSwitcher();

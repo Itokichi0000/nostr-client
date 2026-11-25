@@ -1,3 +1,4 @@
+import { countRender } from "@/nostr/diagnostics";
 import { getReplyTag, NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { useFollows } from "@nostr-dev-kit/react";
 import { router, useFocusEffect } from "expo-router";
@@ -38,7 +39,6 @@ import { Txt } from "@/components/Txt";
 import { JAPANESE_TEXT, TOPIC_TAGS } from "@/config/feeds";
 import { DEV_RELAY_URL, GLOBAL_RELAYS, JAPANESE_RELAYS } from "@/config/relays";
 import { t, useLang } from "@/i18n";
-import { useActiveRelayCount } from "@/hooks/useRelayCount";
 import { hashList } from "@/lib/format";
 import { detectLang, type PostLang } from "@/lib/langDetect";
 import { usePrefs } from "@/lib/prefs";
@@ -211,9 +211,9 @@ const noReplies = (e: NDKEvent) => {
 };
 
 export default function FeedScreen() {
+  countRender("FeedScreen");
   const me = useAccount((s) => s.pubkey);
   const follows = useFollows();
-  const relays = useActiveRelayCount();
   const devMode = usePrefs((s) => s.relayMode === "dev");
   const showReplies = usePrefs((s) => s.showReplies);
   const plazaSource = usePrefs((s) => s.plazaSource);
@@ -498,7 +498,7 @@ export default function FeedScreen() {
 
   return (
     <View className="flex-1 bg-panel">
-      <HomeHeader compact={compact} lit={relays.lit} total={Math.max(relays.total, 1)} right={headerRight} />
+      <HomeHeader compact={compact} right={headerRight} />
       <FeedTabs tabs={chips} current={feed} onSelect={setFeed} />
       {feed === "relay" ? <RelayPicker /> : null}
       {/* 一覧を横にはらって、となりのフィードへ（広場は横にすべらせて歩くので使わない） */}

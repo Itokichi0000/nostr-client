@@ -120,6 +120,25 @@ function LangChoice({ mine, onChange }: { mine: boolean; onChange: (mine: boolea
   );
 }
 
+/** 何も並ばないとき：静かです／つながっていません。リレーのつながりはここだけが見る（一覧ごと読むと、接続の出入りのたびに描き直していた） */
+function QuietOrOffline({ waited, popular, refresh }: { waited: boolean; popular: boolean; refresh: () => void }) {
+  // 1 つもつながっていないときは「静かです」と言わず、つなぎ直す入り口を出す
+  const online = useAnyRelayConnected();
+  return (
+    <Enter key={online ? "empty" : "offline"} playKey={waited ? (online ? "empty" : "offline") : null} kind="fade">
+      {!online ? (
+        <NoRelayState />
+      ) : (
+        <EmptyState
+          title={popular ? t("まだ反応の多い投稿がありません") : t("今日はまだ静かです")}
+          body={popular ? t("最近の投稿に反応が集まると、ここに並びます") : t("フォローの人の投稿に反応が集まると、ここに並びます")}
+          action={{ label: t("もう一度"), icon: "repost", onPress: refresh }}
+        />
+      )}
+    </Enter>
+  );
+}
+
 export function HighlightsList({
   feed,
   mode = "highlights",
@@ -133,8 +152,6 @@ export function HighlightsList({
   const { colors } = useTheme();
   // 投稿の並べ方（カード・区切り線のリスト）は、ホームのほかのタブと同じ形に
   const { frame } = usePostLook();
-  // 1 つもつながっていないときは「静かです」と言わず、つなぎ直す入り口を出す（一覧はリレーの数でなく、つながっているかだけを見る）
-  const online = useAnyRelayConnected();
   const lang = useLang();
   const now = useMinuteNow();
   const visible = useMuteFilter();
@@ -210,17 +227,7 @@ export function HighlightsList({
       {!feed.eose && top.length === 0 ? (
         <SkeletonRows />
       ) : top.length === 0 ? (
-        <Enter key={online ? "empty" : "offline"} playKey={waited ? (online ? "empty" : "offline") : null} kind="fade">
-          {!online ? (
-            <NoRelayState />
-          ) : (
-            <EmptyState
-              title={popular ? t("まだ反応の多い投稿がありません") : t("今日はまだ静かです")}
-              body={popular ? t("最近の投稿に反応が集まると、ここに並びます") : t("フォローの人の投稿に反応が集まると、ここに並びます")}
-              action={{ label: t("もう一度"), icon: "repost", onPress: feed.refresh }}
-            />
-          )}
-        </Enter>
+        <QuietOrOffline waited={waited} popular={popular} refresh={feed.refresh} />
       ) : (
         top.map(({ event }, i) => (
           <Enter key={event.id} playKey={waited ? event.id : null} delay={firstTop ? staggerDelay(Math.max(0, firstTop.indexOf(event.id))) : 0}>

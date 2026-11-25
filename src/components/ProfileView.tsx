@@ -1,3 +1,4 @@
+import { countRender } from "@/nostr/diagnostics";
 import { NDKKind, getReplyTag, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { useFollows, useNDKSessionEvent, useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
 import { useShallow } from "zustand/react/shallow";
@@ -704,6 +705,7 @@ export function ProfileView({
   /** 一覧を読み進めた位置（マイページで、浮かせた投稿のボタンを沈めるため。ComposeFab の useHideOnScroll） */
   onScrolled?: (y: number) => void;
 }) {
+  countRender("ProfileView");
   // 署名は画面に出す投稿だけを確かめる（NoteList が見えている行を、画像のマス目は useVerifiedOnly で。verifyShown.ts）
   // 写真の投稿（NIP-68 の kind 20）も読む（「画像」のタブと、投稿の一覧に並べる。Kemuri は notStory で除く）
   const feed = useNoteFeed({ kinds: [NDKKind.Text, NDKKind.Repost, PICTURE_KIND], authors: [pubkey] }, pubkey, undefined, { verifyOnShow: true });

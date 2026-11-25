@@ -18,6 +18,7 @@ import { BeaconButton } from "@/components/scene2/Beacon";
 import { SkyShowLayer } from "@/components/SkyShows";
 import { SoftPresence, useHeld } from "@/components/SoftPresence";
 import { Txt } from "@/components/Txt";
+import { useActiveRelayCount } from "@/hooks/useRelayCount";
 import { useWide } from "@/hooks/useWide";
 import { useBlockWatcher } from "@/lib/blocks";
 import { pulseStyle } from "@/lib/cssLoop";
@@ -34,10 +35,6 @@ const TITLE_HEIGHT = 48;
 type Props = {
   /** 一覧を読み進めているあいだは、けむりの列をたたむ */
   compact: boolean;
-  /** つながっているリレーの数 */
-  lit: number;
-  /** 使っているリレーの数 */
-  total: number;
   right?: ReactNode;
 };
 
@@ -119,7 +116,33 @@ function FortressPill({ rest }: { rest: number }) {
 }
 
 /** ホームの上。ホームの一覧の新着が届くたびに描き直さない（渡すものが同じなら） */
-export const HomeHeader = memo(function HomeHeader({ compact, lit, total, right }: Props) {
+/**
+ * 「N/M リレー」の札。リレーのつながりはこの札だけが見る（見出し・ホームの画面ごと読むと、接続の出入りのたびに
+ * ホーム全体と Kemuri の列を描き直して、押すのが遅れていた。10-113 章）
+ */
+const RelayChip = memo(function RelayChip() {
+  const { colors } = useTheme();
+  const relays = useActiveRelayCount();
+  const lit = relays.lit;
+  const total = Math.max(relays.total, 1);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t("リレー {total} 個中 {lit} 個につながっています。押すとリレーごとの状態", { total, lit })}
+      hitSlop={8}
+      onPress={openRelayStatus}
+      className="h-[30px] flex-row items-center gap-[5px] rounded-full px-[10px]"
+      style={{ backgroundColor: colors.chip }}
+    >
+      <RelayDot state={lit === 0 ? "none" : lit < total ? "some" : "all"} />
+      <Txt tone="sub" className="text-[12px] font-bold" numberOfLines={1} maxFontSizeMultiplier={1.15}>
+        {t("{lit}/{total} リレー", { lit, total })}
+      </Txt>
+    </Pressable>
+  );
+});
+
+export const HomeHeader = memo(function HomeHeader({ compact, right }: Props) {
   countRender("HomeHeader");
   const insets = useSafeAreaInsets();
   const { light, colors } = useTheme();
@@ -170,19 +193,7 @@ export const HomeHeader = memo(function HomeHeader({ compact, lit, total, right 
           <PriceWeather />
           {/* 遊び機能（初期オン）：狼煙ボタン（空の合図をすぐ上げる） */}
           <BeaconButton />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("リレー {total} 個中 {lit} 個につながっています。押すとリレーごとの状態", { total, lit })}
-            hitSlop={8}
-            onPress={openRelayStatus}
-            className="h-[30px] flex-row items-center gap-[5px] rounded-full px-[10px]"
-            style={{ backgroundColor: colors.chip }}
-          >
-            <RelayDot state={lit === 0 ? "none" : lit < total ? "some" : "all"} />
-            <Txt tone="sub" className="text-[12px] font-bold" numberOfLines={1} maxFontSizeMultiplier={1.15}>
-              {t("{lit}/{total} リレー", { lit, total })}
-            </Txt>
-          </Pressable>
+          <RelayChip />
           {right}
         </View>
       </View>

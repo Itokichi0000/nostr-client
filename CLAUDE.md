@@ -3396,6 +3396,8 @@ DM：
 - 見出しの右の「＋ 作る」は `HeaderCreateButton`（文字を大きくする設定では ＋ だけ。見出しの右の枠は幅が決まっている）
 - 下の余白の色：中身の地が `bg-page` の画面は `<ScreenFrame tone="page">`、中身が自分で下をあける画面は `bottom="content"`（iPhone の下の帯が白く切れていた）
 - 設定の画面全体（`SettingsScreen`）で、リレーの接続・ウォレットのように変わり続ける置き場を読まない。使うまとまりの部品（`RelaysSection` など）だけで読む（公開リレーでは一時的なリレーの出入りのたびに全部の行を描き直し、JS のスレッドが埋まって押すのが遅れていた。2026-11-25 本人の報告「設定画面のあたりでたまにタッチの反応が悪い」）
+- 主な画面（ホーム・通知・DM・広場・プロフィール）のいちばん上・一覧の部品で、リレーの接続を読まない（2026-11-25 本人の報告「全体的に動きやタッチの精度が悪くなってきている」）。「つながっていません」は `NoteList.tsx` の `OfflineGate`（一覧の空のところ）、ホームの「N/M リレー」は `HomeHeader` の `RelayChip`、広場は `OfflineButton` だけが読む。`useActiveRelayCount` は数が変わったときだけ描き直す。自動の確認「描き直しの量：…」（テスト用リレーを 3 回 DROP して、画面・NoteList・HomeHeader が 3 回を超えて描き直さないか。直す前はホームの NoteList 7 回・HomeHeader 5 回で失敗）
+- 知らない人かを見る画面（`useStrangerCheck`・`useShield`）は、その画面が聞いた人の答えが変わったときだけ描き直す（`shield.ts` の `pkVersion`・`askedVersion`）。人ごとの変化は `notePkChanges`、だれにでも効く変化（自分・フォロー・「大丈夫」）だけ `trustVersion` を上げる
 - **iPhone の見た目は、この Mac の iPhone シミュレーターで確かめられる**（2026-11-25）：worktree で `EXPO_NO_DOTENV=1 EXPO_PUBLIC_RELAY_MODE=dev EXPO_PUBLIC_DEV_RELAY_URL=ws://localhost:7777 npx expo prebuild --platform ios --clean --no-install` → `pod install` → `xcodebuild … -configuration Release -sdk iphonesimulator CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= build`（署名なしだと Keychain が使えず起動で落ちる）→ `npm run dev-relay -- --seed` → `xcrun simctl install/launch <UDID>` → `xcrun simctl io <UDID> screenshot`。ログインと開く画面は、コミットしない仕掛け（起動の引数 `-simRoute` などを `Settings.get` で読む）で決める。`xcrun simctl openurl` は「〜で開きますか？」が出て押せない。**シミュレーターは専用のものを作って UDID で指す**（`booted` はほかの作業のシミュレーターに当たる）
 
 【要確認】：

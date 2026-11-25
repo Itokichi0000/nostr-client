@@ -1,3 +1,4 @@
+import { countRender } from "@/nostr/diagnostics";
 import { useFollows, useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { router, useFocusEffect, useScrollToTop } from "expo-router";
@@ -8,7 +9,7 @@ import { useShallow } from "zustand/react/shallow";
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { DashedLine } from "@/components/DashedLine";
-import { NoRelayState } from "@/components/NoteList";
+import { OfflineGate } from "@/components/NoteList";
 import { EmptyState, SkeletonRows } from "@/components/Placeholders";
 import { Icon } from "@/components/icons/Icon";
 import { MarmotEntry } from "@/components/marmot/MarmotEntry";
@@ -19,7 +20,6 @@ import { Tag } from "@/components/Tag";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
-import { useAnyRelayConnected } from "@/hooks/useRelayCount";
 import { RelativeTime } from "@/components/note/TimeStamp";
 import { displayName, relativeTime } from "@/lib/format";
 import { animateNextLayout, registerLayoutList } from "@/lib/layoutMotion";
@@ -312,13 +312,13 @@ function SuggestedRecipient({ pubkey }: { pubkey: string }) {
 }
 
 export default function DmListScreen() {
+  countRender("DmListScreen");
   const canSign = useCanSign();
   // 一覧に要るものだけを見る（相手の DM 用リレー・開いている会話などが変わるたびに描き直さない）
   const state = useDmStore(
     useShallow((s) => ({ ready: s.ready, owner: s.owner, byPeer: s.byPeer, lastRead: s.lastRead, pending: s.pending, failed: s.failed })),
   );
   const muted = useMutedPubkeys();
-  const relayCount = useAnyRelayConnected() ? 1 : 0;
   const { colors } = useTheme();
   // 引っぱって更新したあいだだけくるくるを出す
   const [pulled, setPulled] = useState(false);
@@ -682,9 +682,9 @@ export default function DmListScreen() {
               ListEmptyComponent={
                 canSign ? (
                   settled ? (
-                    relayCount === 0 ? (
-                      <NoRelayState />
-                    ) : search.trim() ? (
+                    // つながっているかは小さな部品だけが見る（画面ごと読むと、接続の出入りのたびに DM の一覧を全部描き直していた）
+                    <OfflineGate>
+                    {search.trim() ? (
                       <EmptyState title={t("見つかりませんでした")} body={t("名前か、最後のメッセージの言葉で探せます")} />
                     ) : box === "requests" ? (
                       <EmptyState title={t("リクエストはありません")} body={t("知らない人からの DM は、ここに分けて置きます")} />
@@ -701,7 +701,8 @@ export default function DmListScreen() {
                         body={t("相手を名前・npub で選んで始められます。メッセージは暗号化され、相手にしか読めません")}
                         action={composing ? undefined : { label: t("メッセージを書く"), icon: "edit", onPress: () => setComposing(true) }}
                       />
-                    )
+                    )}
+                    </OfflineGate>
                   ) : (
                     <SkeletonRows count={5} />
                   )

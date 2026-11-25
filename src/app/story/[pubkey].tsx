@@ -14,6 +14,7 @@
 //   - 自分のけむり：残りの時間・見た人・見せた人（封をして届けたもの）・消す・もう 1 つ上げる。
 //     「アクティビティ」（StoryInsights.tsx）で、見た人・リアクション・コメント・ステッカーの結果
 //   - ほかの人のけむり：⋯ からミュート。見たことは、上げた人にだけ知らせる（sendStoryView。設定でオフにできる）
+import { countRender } from "@/nostr/diagnostics";
 import { useFollows, useProfileValue } from "@nostr-dev-kit/react";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -202,6 +203,7 @@ function NoteActions({ noteId, mine }: { noteId: string; mine: boolean }) {
 }
 
 export default function StoryScreen() {
+  countRender("StoryScreen");
   const { pubkey = "" } = useLocalSearchParams<{ pubkey: string }>();
   const me = useAccount((s) => s.pubkey);
   const follows = useFollows();

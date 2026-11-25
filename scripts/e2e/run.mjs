@@ -17709,6 +17709,78 @@ test("Kemuri のハイライト：前の版の 1 つだけの並びは「ハイ�
   return page;
 });
 
+test("描き直しの量：リレーの出入り・新着・反応が続いても、主な画面のいちばん上を描き直し続けない（押すのが遅れない）", async () => {
+  // 2026-11-25 本人の「全体的に動きやタッチの精度が悪くなってきている」。画面のいちばん上の部品が、変わり続ける置き場（リレーの接続など）を
+  // 丸ごと読んでいると、出入り・新着のたびに画面ごと描き直して JS のスレッドが埋まる（10-113 章の設定と同じ形）
+  const me = user("e2e-churn-me");
+  const friend = user("e2e-churn-friend");
+  await profile(me);
+  await profile(friend);
+  await contacts(me, [friend]);
+  const notes = [];
+  for (let i = 0; i < 6; i++) notes.push(await publish(friend, { kind: 1, content: `出入りの確かめ ${i}`, created_at: now() - 600 + i }));
+  const root = notes[notes.length - 1];
+  await publish(friend, { kind: 1, content: "スレッドの返信", tags: [["e", root.id, "", "root"], ["p", friend.pk]] });
+  await sendRaw(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "出入りの DM"));
+  const mine = await publish(me, { kind: 1, content: "自分の投稿", created_at: now() - 300 });
+  await publish(friend, {
+    kind: 20,
+    content: "出入りの Kemuri",
+    created_at: now() - 60,
+    tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)]],
+  });
+  const page = await open(me);
+  const screens = [
+    ["/", "FeedScreen", () => visible(page, "出入りの確かめ 5")],
+    ["/alerts", "AlertsScreen", async () => true],
+    ["/dm", "DmListScreen", () => visible(page, "出入りの DM")],
+    [`/dm/${nip19.npubEncode(friend.pk)}`, "DmChatScreen", () => visible(page, "出入りの DM")],
+    ["/me", "MenuHome", async () => true],
+    [`/user/${nip19.npubEncode(friend.pk)}`, "ProfileView", () => visible(page, "のろしの記録")],
+    [`/thread/${root.id}`, "ThreadScreen", () => visible(page, "スレッドの返信")],
+    ["kemuri", "StoryScreen", () => visible(page, "出入りの Kemuri")],
+  ];
+  const report = [];
+  let n = 0;
+  for (const [to, name, ready] of screens) {
+    if (to === "kemuri") {
+      // Kemuri はホームの列から開く（URL を直に開くと、列を読み込む前で「消えました」になる）
+      await goInApp(page, "/");
+      const ring = page.getByLabel(new RegExp(`^${friend.name} の Kemuri`)).first();
+      await until(async () => (await ring.count()) > 0, "ホームに Kemuri の輪が出ない", 20_000);
+      await ring.click();
+    } else {
+      await goInApp(page, to);
+    }
+    await until(ready, `${to} が開かない`, 20_000);
+    await sleep(3000);
+    await page.evaluate(() => (window.__noroshiRenderTally = {}));
+    for (let i = 0; i < 3; i++) {
+      await dropConnections();
+      await sleep(2500);
+    }
+    const drop = await page.evaluate(() => window.__noroshiRenderTally ?? {});
+    await page.evaluate(() => (window.__noroshiRenderTally = {}));
+    // 新着と反応が続く（フォローの人の投稿・自分の投稿へのいいね）
+    for (let i = 0; i < 4; i++) {
+      n += 1;
+      await publish(friend, { kind: 1, content: `続く新着 ${n}` });
+      await publish(friend, { kind: 7, content: "+", tags: [["e", root.id], ["p", friend.pk]] });
+      await publish(user(`e2e-churn-liker${n}`), { kind: 7, content: "+", tags: [["e", mine.id], ["p", me.pk]] });
+      await sleep(900);
+    }
+    await sleep(1500);
+    const flow = await page.evaluate(() => window.__noroshiRenderTally ?? {});
+    report.push({ to, name, drop: drop[name] ?? 0, flow: flow[name] ?? 0, dropAll: drop, flowAll: flow });
+  }
+  for (const r of report) log(`      ${r.name}：出入り ${r.drop} 回・新着 ${r.flow} 回  ${process.env.E2E_TRACE ? JSON.stringify(r.dropAll) + " / " + JSON.stringify(r.flowAll) : ""}`);
+  // 画面のいちばん上と、その画面の一覧・見出し（Kemuri の画面は、うしろに隠れたホームが動くので画面だけ）
+  const watched = (r) => (r.name === "StoryScreen" ? [r.name] : [r.name, "NoteList", "HomeHeader", "StoriesBar"]);
+  const bad = report.flatMap((r) => watched(r).filter((k) => (r.dropAll[k] ?? 0) > 3).map((k) => `${r.name} の ${k} ${r.dropAll[k]} 回`));
+  if (bad.length) throw new Error(`リレーの出入り 3 回で、画面ごと描き直した：${bad.join("、")}`);
+  return page;
+});
+
 // ↑ ここより上に足す（遊び機能の確認）
 
 async function main() {

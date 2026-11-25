@@ -974,6 +974,7 @@ function ScheduledNote({ conv }: { conv: string }) {
 }
 
 export default function DmChatScreen() {
+  countRender("DmChatScreen");
   const { colors } = useTheme();
   const params = useLocalSearchParams<{ pubkey: string; msg?: string }>();
   const raw = params.pubkey ?? "";

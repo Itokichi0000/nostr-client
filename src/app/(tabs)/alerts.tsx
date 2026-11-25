@@ -1,3 +1,4 @@
+import { countRender } from "@/nostr/diagnostics";
 import { useProfileValue } from "@nostr-dev-kit/react";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { router, useFocusEffect, useIsFocused, useScrollToTop } from "expo-router";
@@ -10,7 +11,7 @@ import { DashedLine } from "@/components/DashedLine";
 import { FadeEdge } from "@/components/FadeEdge";
 import { FeedSwipe, tabNeighbors } from "@/components/home/FeedSwipe";
 import { useChipScroll } from "@/hooks/useChipScroll";
-import { NoRelayState } from "@/components/NoteList";
+import { OfflineGate } from "@/components/NoteList";
 import { toast } from "@/components/overlay/Toast";
 import { EmptyState, SkeletonRows } from "@/components/Placeholders";
 import { Icon, type IconName } from "@/components/icons/Icon";
@@ -18,7 +19,6 @@ import { Txt } from "@/components/Txt";
 import { Window } from "@/components/Window";
 import { NoteContent } from "@/components/note/NoteContent";
 import { ReactionGlyph } from "@/components/note/NoteRow";
-import { useAnyRelayConnected } from "@/hooks/useRelayCount";
 import { useMinuteNow } from "@/lib/clock";
 import { RelativeTime } from "@/components/note/TimeStamp";
 import { useScrollTopSignal } from "@/lib/scrollTopSignal";
@@ -411,12 +411,12 @@ function SectionLabel({ label }: { label: string }) {
 }
 
 export default function AlertsScreen() {
+  countRender("AlertsScreen");
   const items = useAlertsStore((s) => s.items);
   const lastSeen = useAlertsStore((s) => s.lastSeen);
   const ready = useAlertsStore((s) => s.ready);
   // はじめの読み込みがリレーの返事なしで時間切れになった（「まだありません」と言い切らない）
   const timedOut = useAlertsStore((s) => s.timedOut);
-  const relayCount = useAnyRelayConnected() ? 1 : 0;
   const newCount = useNewAlertCount();
   // 安全の設定で「たたむ」にした知らない人の通知は、下の「見る」で出す
   const [showStrangers, setShowStrangers] = useState(false);
@@ -646,9 +646,10 @@ export default function AlertsScreen() {
               ListEmptyComponent={
                 !ready ? (
                   <SkeletonRows count={6} />
-                ) : relayCount === 0 ? (
-                  <NoRelayState />
-                ) : timedOut ? (
+                ) : (
+                  // つながっているかは小さな部品だけが見る（画面ごと読むと、接続の出入りのたびに通知の画面を全部描き直していた）
+                  <OfflineGate>
+                  {timedOut ? (
                   // 見出しに「通知」が入ると、のろしくんが「まだ来てないよ」と言うので場面を決めておく
                   <EmptyState
                     scene="loading"
@@ -686,6 +687,8 @@ export default function AlertsScreen() {
                           : undefined
                     }
                   />
+                  )}
+                  </OfflineGate>
                 )
               }
             />

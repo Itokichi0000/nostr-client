@@ -69,13 +69,35 @@ export function useConnectedCount(urls: string[]): number {
  * 押したときの一覧（relayStatus.ts）と同じものを数える（前はほかの人のリレーへの一時的な接続まで数え、一覧は 6/8 なのに 8/8 と出ていた）
  */
 export function useActiveRelayCount(): { lit: number; total: number } {
-  const connected = useConnectedRelays();
   const active = useActiveRelays((s) => s.urls);
-  return useMemo(() => {
-    const urls = active.length > 0 ? active : (ndk.explicitRelayUrls ?? []);
-    const on = new Set(connected.map(norm));
-    return { lit: urls.filter((u) => on.has(norm(u))).length, total: urls.length };
-  }, [connected, active]);
+  // 一時的なリレーの出入りでは数が変わらないことが多いので、数（数字）だけを置き場にして、変わったときだけ描き直す
+  const count = useMemo(() => {
+    const pick = () => (active.length > 0 ? active : (ndk.explicitRelayUrls ?? []));
+    return () => {
+      const urls = pick();
+      const on = new Set(ndk.pool.connectedRelays().map((r) => norm(r.url)));
+      return { lit: urls.filter((u) => on.has(norm(u))).length, total: urls.length };
+    };
+  }, [active]);
+  const [lit, setLit] = useState(() => count().lit);
+  const [total, setTotal] = useState(() => count().total);
+  useEffect(() => {
+    const update = () => {
+      const n = count();
+      setLit(n.lit);
+      setTotal(n.total);
+    };
+    update();
+    ndk.pool.on("relay:connect", update);
+    ndk.pool.on("relay:disconnect", update);
+    const id = setInterval(update, 5000);
+    return () => {
+      ndk.pool.off("relay:connect", update);
+      ndk.pool.off("relay:disconnect", update);
+      clearInterval(id);
+    };
+  }, [count]);
+  return useMemo(() => ({ lit, total }), [lit, total]);
 }
 
 /**
