@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, View, type GestureResponderEvent, type ViewStyle } from "react-native";
 
 import { feedback } from "@/lib/feedback";
+import { createTapGate, DOUBLE_TAP_MS } from "@/lib/tapGesture";
 import { usePrefs } from "@/lib/prefs";
 import { markFailed } from "@/lib/reactionFx";
 import { reactTo } from "@/nostr/actions";
@@ -15,9 +16,6 @@ import { resolveChoice, savedChoice } from "../EmojiPicker";
 import { FxOnce } from "../Flair";
 import { runAction } from "./noteMenu";
 import { glyphLabel, ReactionGlyph } from "./ReactionChips";
-
-/** 2 回目の押しを待つ長さ。これを過ぎたら 1 回の押し（写真を大きく開く） */
-export const DOUBLE_TAP_MS = 260;
 
 /** ダブルタップで送る：まだ付けていなければ付ける。付けていれば何もしない（取り消さない） */
 export function doubleTapLike(event: NDKEvent) {
@@ -58,19 +56,25 @@ const HEART = 84;
 const clamp = (v: number, max: number) => (max > HEART ? Math.min(max - HEART / 2, Math.max(HEART / 2, v)) : v);
 
 /**
- * ダブルタップを見分ける。1 回目は DOUBLE_TAP_MS 待ってから onSingle（写真を開く）、2 回目が来たら onSingle をやめて、
- * 押したところにハートを出して target にいいねする。返す hearts を <HeartLayer> に渡す
+ * ダブルタップを見分ける。1 回目は離してから DOUBLE_TAP_MS 待って onSingle（写真を開く）。そのあいだに 2 回目が触れたら
+ * onSingle をやめ、離したときに、押したところにハートを出して target にいいねする。返す onPressIn・onPress を Pressable に、
+ * hearts を <HeartLayer> に渡す
  */
 export function useDoubleTapLike(target: NDKEvent | null, onSingle: () => void) {
   const [hearts, setHearts] = useState<Heart[]>([]);
-  const last = useRef(0);
+  const [gate] = useState(() => createTapGate(DOUBLE_TAP_MS));
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onPressIn = useCallback(() => {
+    if (!target) return;
+    if (gate.pressIn(Date.now()) && pending.current) {
+      clearTimeout(pending.current);
+      pending.current = null;
+    }
+  }, [target, gate]);
   const onPress = useCallback(
     (e: GestureResponderEvent, el: unknown, size: { width: number; height: number }) => {
       if (!target) return onSingle();
-      const now = Date.now();
-      if (now - last.current < DOUBLE_TAP_MS) {
-        last.current = 0;
+      if (gate.press(Date.now()) === "double") {
         if (pending.current) clearTimeout(pending.current);
         pending.current = null;
         const p = tapPoint(e, el) ?? { x: size.width / 2, y: size.height / 2 };
@@ -81,14 +85,14 @@ export function useDoubleTapLike(target: NDKEvent | null, onSingle: () => void) 
         doubleTapLike(target);
         return;
       }
-      last.current = now;
       if (pending.current) clearTimeout(pending.current);
       pending.current = setTimeout(() => {
         pending.current = null;
+        gate.settle();
         onSingle();
       }, DOUBLE_TAP_MS);
     },
-    [target, onSingle],
+    [target, onSingle, gate],
   );
   // 1 回目を待っているあいだに画面から消えたら、写真を開かない
   useEffect(
@@ -98,7 +102,7 @@ export function useDoubleTapLike(target: NDKEvent | null, onSingle: () => void) 
     [],
   );
   const remove = useCallback((id: number) => setHearts((h) => h.filter((x) => x.id !== id)), []);
-  return { hearts, onPress, remove };
+  return { hearts, onPressIn, onPress, remove };
 }
 
 /** ハートを重ねる（入れものの中に absolute で置く）。出すのは「よく使う」の先頭（初期は ❤️。スタンプならその絵） */

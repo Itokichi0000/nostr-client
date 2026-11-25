@@ -12297,6 +12297,20 @@ test("癖になる動き：投稿の写真をダブルタップでいいね（�
   await sleep(1500);
   if ((await query({ kinds: [7], authors: [me.pk], "#e": [target.id] })).length !== 1) throw new Error("付けたあとのダブルタップで、いいねをもう 1 つ送った");
   if ((await query({ kinds: [5], authors: [me.pk] })).length > 0) throw new Error("付けたあとのダブルタップで、いいねを取り消した");
+  // ゆっくりめのダブルタップ（押す 120ms・間 170ms・押す 130ms。離すから離すまでは 300ms）も、2 回目に触れたのが
+  // 離してから 260ms のうちならダブルタップ（前は離すから離すまでで数え、全画面が開いて 2 回目がその上に届いていた）
+  await until(async () => (await page.getByTestId("double-tap-heart").count()) === 0, "ハートが消えない", 3000);
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await page.mouse.down();
+  await sleep(120);
+  await page.mouse.up();
+  await sleep(170);
+  await page.mouse.down();
+  await sleep(130);
+  await page.mouse.up();
+  await until(async () => (await page.getByTestId("double-tap-heart").count()) > 0, "ゆっくりめのダブルタップでハートが出ない", 3000);
+  await sleep(600);
+  if (await visible(page, "icon-512.png")) throw new Error("ゆっくりめのダブルタップで全画面が開いた");
   return page;
 });
 
@@ -17706,6 +17720,78 @@ test("Kemuri のハイライト：前の版の 1 つだけの並びは「ハイ�
     return !!s && !s.tags.some((t) => t[0] === "e") && del.some((e) => e.tags.some((t) => t[0] === "a" && t[1] === `30006:${me.pk}:${d}`));
   }, "消しても、まとまりが空にならない・削除が上がらない", 15_000);
   await until(async () => (await page.getByLabel(/^ハイライト：旅/).count()) === 0, "消したハイライトがプロフィールに残る", 15_000);
+  return page;
+});
+
+test("描き直しの量：リレーの出入り・新着・反応が続いても、主な画面のいちばん上を描き直し続けない（押すのが遅れない）", async () => {
+  // 2026-11-25 本人の「全体的に動きやタッチの精度が悪くなってきている」。画面のいちばん上の部品が、変わり続ける置き場（リレーの接続など）を
+  // 丸ごと読んでいると、出入り・新着のたびに画面ごと描き直して JS のスレッドが埋まる（10-113 章の設定と同じ形）
+  const me = user("e2e-churn-me");
+  const friend = user("e2e-churn-friend");
+  await profile(me);
+  await profile(friend);
+  await contacts(me, [friend]);
+  const notes = [];
+  for (let i = 0; i < 6; i++) notes.push(await publish(friend, { kind: 1, content: `出入りの確かめ ${i}`, created_at: now() - 600 + i }));
+  const root = notes[notes.length - 1];
+  await publish(friend, { kind: 1, content: "スレッドの返信", tags: [["e", root.id, "", "root"], ["p", friend.pk]] });
+  await sendRaw(nip17.wrapEvent(friend.sk, { publicKey: me.pk }, "出入りの DM"));
+  const mine = await publish(me, { kind: 1, content: "自分の投稿", created_at: now() - 300 });
+  await publish(friend, {
+    kind: 20,
+    content: "出入りの Kemuri",
+    created_at: now() - 60,
+    tags: [["t", "noroshi-story"], ["expiration", String(now() + 86400)]],
+  });
+  const page = await open(me);
+  const screens = [
+    ["/", "FeedScreen", () => visible(page, "出入りの確かめ 5")],
+    ["/alerts", "AlertsScreen", async () => true],
+    ["/dm", "DmListScreen", () => visible(page, "出入りの DM")],
+    [`/dm/${nip19.npubEncode(friend.pk)}`, "DmChatScreen", () => visible(page, "出入りの DM")],
+    ["/me", "MenuHome", async () => true],
+    [`/user/${nip19.npubEncode(friend.pk)}`, "ProfileView", () => visible(page, "のろしの記録")],
+    [`/thread/${root.id}`, "ThreadScreen", () => visible(page, "スレッドの返信")],
+    ["kemuri", "StoryScreen", () => visible(page, "出入りの Kemuri")],
+  ];
+  const report = [];
+  let n = 0;
+  for (const [to, name, ready] of screens) {
+    if (to === "kemuri") {
+      // Kemuri はホームの列から開く（URL を直に開くと、列を読み込む前で「消えました」になる）
+      await goInApp(page, "/");
+      const ring = page.getByLabel(new RegExp(`^${friend.name} の Kemuri`)).first();
+      await until(async () => (await ring.count()) > 0, "ホームに Kemuri の輪が出ない", 20_000);
+      await ring.click();
+    } else {
+      await goInApp(page, to);
+    }
+    await until(ready, `${to} が開かない`, 20_000);
+    await sleep(3000);
+    await page.evaluate(() => (window.__noroshiRenderTally = {}));
+    for (let i = 0; i < 3; i++) {
+      await dropConnections();
+      await sleep(2500);
+    }
+    const drop = await page.evaluate(() => window.__noroshiRenderTally ?? {});
+    await page.evaluate(() => (window.__noroshiRenderTally = {}));
+    // 新着と反応が続く（フォローの人の投稿・自分の投稿へのいいね）
+    for (let i = 0; i < 4; i++) {
+      n += 1;
+      await publish(friend, { kind: 1, content: `続く新着 ${n}` });
+      await publish(friend, { kind: 7, content: "+", tags: [["e", root.id], ["p", friend.pk]] });
+      await publish(user(`e2e-churn-liker${n}`), { kind: 7, content: "+", tags: [["e", mine.id], ["p", me.pk]] });
+      await sleep(900);
+    }
+    await sleep(1500);
+    const flow = await page.evaluate(() => window.__noroshiRenderTally ?? {});
+    report.push({ to, name, drop: drop[name] ?? 0, flow: flow[name] ?? 0, dropAll: drop, flowAll: flow });
+  }
+  for (const r of report) log(`      ${r.name}：出入り ${r.drop} 回・新着 ${r.flow} 回  ${process.env.E2E_TRACE ? JSON.stringify(r.dropAll) + " / " + JSON.stringify(r.flowAll) : ""}`);
+  // 画面のいちばん上と、その画面の一覧・見出し（Kemuri の画面は、うしろに隠れたホームが動くので画面だけ）
+  const watched = (r) => (r.name === "StoryScreen" ? [r.name] : [r.name, "NoteList", "HomeHeader", "StoriesBar"]);
+  const bad = report.flatMap((r) => watched(r).filter((k) => (r.dropAll[k] ?? 0) > 3).map((k) => `${r.name} の ${k} ${r.dropAll[k]} 回`));
+  if (bad.length) throw new Error(`リレーの出入り 3 回で、画面ごと描き直した：${bad.join("、")}`);
   return page;
 });
 

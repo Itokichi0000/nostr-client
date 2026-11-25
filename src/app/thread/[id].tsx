@@ -1,3 +1,4 @@
+import { countRender } from "@/nostr/diagnostics";
 import { NDKKind, getEventReplyId, getRootEventId, nip19, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { isHex64, safeNevent } from "@/lib/nip19Safe";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
@@ -145,6 +146,7 @@ function ReplyBar({ targetId, canSign, label }: { targetId: string; canSign: boo
 }
 
 export default function ThreadScreen() {
+  countRender("ThreadScreen");
   const { colors } = useTheme();
   const canSign = useCanSign();
   const visible = useMuteFilter();

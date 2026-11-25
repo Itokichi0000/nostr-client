@@ -555,7 +555,7 @@ export default function StoryNewScreen() {
             {/* 地の色・文字の大きさ */}
             {tray === "bg" && chrome ? (
               <TrayPanel>
-                <ScrollView horizontal scrollsToTop={false} showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 10 }}>
+                <ScrollView keyboardShouldPersistTaps="handled" horizontal scrollsToTop={false} showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 10 }}>
                   {STORY_BGS.map((b) => {
                     const paint = b.colors.length > 0 ? b.colors : [colors.accent, colors.deep];
                     const on = bg === b.id;
@@ -609,7 +609,7 @@ export default function StoryNewScreen() {
       {/* 下の段：写真・動画の並び・ひとこと・送る先・送るボタン */}
       <View className="gap-[8px] px-[10px] pt-[8px]" pointerEvents={pens ? "none" : "auto"} style={{ opacity: pens ? 0.35 : 1 }}>
         {hasMedia ? (
-          <ScrollView horizontal scrollsToTop={false} showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 2 }}>
+          <ScrollView keyboardShouldPersistTaps="handled" horizontal scrollsToTop={false} showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 2 }}>
             {pages.map((p, k) => (
               <Pressable
                 key={p.key}

@@ -10,9 +10,12 @@ import { SPRING } from "../motionTokens";
 const AWAY_AT = 70;
 const native = Platform.OS !== "web";
 
-/** はらい終えたばかりの時刻（Web 版では、離したときのブラウザの click がボタンにも届くので、そのあいだの押すを捨てる） */
+/**
+ * はらい終えたばかりの時刻（Web 版では、離したときのブラウザの click がボタンにも届くので、そのあいだの押すを捨てる）。
+ * iPhone・Android は、引き取った時点でボタンの押すが取り消されるので捨てない（はらって戻したすぐあとの「取り消す」を捨てていた）
+ */
 let swipedAt = 0;
-export const justSwipedToast = () => Date.now() - swipedAt < 400;
+export const justSwipedToast = () => !native && Date.now() - swipedAt < 400;
 const markSwiped = () => {
   swipedAt = Date.now();
 };

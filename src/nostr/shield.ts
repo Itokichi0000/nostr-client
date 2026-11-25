@@ -12,7 +12,7 @@
 //
 // 判断はどれも端末の中だけで、リレーには何も出さない
 import { NDKKind, NDKSubscriptionCacheUsage, type NDKEvent, type NDKSubscription } from "@nostr-dev-kit/ndk";
-import { useMemo } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
@@ -160,8 +160,38 @@ const INSIDE_KEEP_SEC = 7 * 86400;
 const OUTSIDE_KEEP_SEC = 6 * 3600;
 const MAX_CIRCLE = 4000;
 
-/** 画面を描き直すための番号（調べ終わったら増やす） */
+/** 画面を描き直すための番号（だれにでも効く変化：自分・フォロー・「大丈夫」の一覧が変わったら増やす） */
 const trustVersion = create<{ v: number }>()(() => ({ v: 0 }));
+
+/**
+ * 人ごとの変化（調べ終わった・知っている人にした）の番号。画面は、自分が聞いた人の答えが変わったときだけ描き直す
+ * （前は、だれか 1 人を調べ終わるたびに、知らない人かを見る画面＝通知・DM・スレッドを全部描き直していた。2026-11-25）
+ */
+const pkVersion = create<{ v: number }>()(() => ({ v: 0 }));
+const changedAt = new Map<string, number>();
+const MAX_CHANGED = 20_000;
+function notePkChanges(pks: Iterable<string>) {
+  if (changedAt.size > MAX_CHANGED) {
+    changedAt.clear();
+    trustVersion.setState((s) => ({ v: s.v + 1 }));
+  }
+  const v = pkVersion.getState().v + 1;
+  for (const pk of pks) changedAt.set(pk, v);
+  pkVersion.setState({ v });
+}
+/** 画面が聞いた人を覚える（useStrangerCheck の入れもの） */
+function rememberAsked(asked: Set<string>, pk: string) {
+  asked.add(pk);
+}
+/** 画面が聞いた人のうち、いちばん新しい変化の番号 */
+function askedVersion(asked: Set<string>): number {
+  let max = 0;
+  for (const pk of asked) {
+    const v = changedAt.get(pk);
+    if (v !== undefined && v > max) max = v;
+  }
+  return max;
+}
 
 let me: string | null = null;
 let follows: Set<string> = new Set();
@@ -213,13 +243,13 @@ export function setShieldSelf(pubkey: string | null, followSet: Set<string>) {
 
 /** DM で自分から話した人など、知っている人に足す */
 export function markKnown(pubkeys: Iterable<string>) {
-  let changed = false;
+  const added: string[] = [];
   for (const pk of pubkeys)
     if (HEX64.test(pk) && !known.has(pk)) {
       known.add(pk);
-      changed = true;
+      added.push(pk);
     }
-  if (changed) trustVersion.setState((s) => ({ v: s.v + 1 }));
+  if (added.length > 0) notePkChanges(added);
 }
 
 const queued = new Set<string>();
@@ -316,7 +346,7 @@ async function lookup(batch: string[]) {
     else circle.set(pk, { inside: false, at });
   }
   saveCircle();
-  trustVersion.setState((s) => ({ v: s.v + 1 }));
+  notePkChanges(batch);
 }
 
 /**
@@ -338,11 +368,17 @@ export function strangerState(pk: string): boolean | null {
 export function useStrangerCheck(): (pk: string) => boolean {
   const v = trustVersion((s) => s.v);
   const trusted = useShieldPrefs((s) => s.trusted);
+  // この画面が聞いた人。その人たちの答えが変わったときだけ描き直す（ほかの画面のための調べでは描き直さない）
+  const [asked] = useState(() => new Set<string>());
+  const mine = useSyncExternalStore(pkVersion.subscribe, () => askedVersion(asked));
   return useMemo(
-    () => (pk: string) => strangerState(pk) === true,
-    // v・trusted が変わったら作り直す
+    () => (pk: string) => {
+      rememberAsked(asked, pk);
+      return strangerState(pk) === true;
+    },
+    // v・trusted・聞いた人の答えが変わったら作り直す
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [v, trusted],
+    [v, trusted, mine, asked],
   );
 }
 

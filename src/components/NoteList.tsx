@@ -1,7 +1,7 @@
 import { NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { router, useFocusEffect, useScrollToTop } from "expo-router";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactElement } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactElement, type ReactNode } from "react";
 import { AppState, Platform, Pressable, RefreshControl, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
 import { useAnyRelayConnected } from "@/hooks/useRelayCount";
@@ -258,6 +258,25 @@ export function NoRelayState({ onReconnect }: { onReconnect?: () => void } = {})
   );
 }
 
+/**
+ * つながっていなければ NoRelayState、つながっていれば children。リレーのつながりはこの小さな部品だけが見る
+ * （一覧の画面ごと読むと、接続が切れる・つながるたびに画面全体を描き直して、押すのが遅れる。10-113 章）
+ */
+export function OfflineGate({ children, onReconnect }: { children: ReactNode; onReconnect?: () => void }) {
+  return useAnyRelayConnected() ? children : <NoRelayState onReconnect={onReconnect} />;
+}
+
+/** 一覧が空のとき：読み込み中の影 → 「投稿がありません」か「つながっていません」。つながりはここだけが見る */
+function EmptyBody({ loading, empty }: { loading: boolean; empty: ReactNode }) {
+  const online = useAnyRelayConnected();
+  const kind = loading ? null : online ? "empty" : "offline";
+  return (
+    <Enter playKey={kind} kind="fade">
+      {kind === "offline" ? <NoRelayState /> : kind === "empty" ? empty : <SkeletonRows />}
+    </Enter>
+  );
+}
+
 type Props = {
   feed: NoteFeed;
   header?: ReactElement;
@@ -316,8 +335,6 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   countRender("NoteList");
   const { colors } = useTheme();
   const frame = usePostLook().frame;
-  // つながっているリレーがなければ、「投稿がありません」ではなくそのことを知らせる
-  const relayCount = useAnyRelayConnected() ? 1 : 0;
   // ミュートした人・言葉を含む投稿、この端末で消した投稿は出さない
   const visible = useMuteFilter();
   const deleted = useDeleted((s) => s.ids);
@@ -777,8 +794,8 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
   // 「前回の続きへ」（消えていくあいだは、前の件数のまま）
   const markShown = markIndex >= 3 && !jumped && !markSeen;
   const markCount = useHeld(markShown, markIndex);
-  // 何もないときに出すもの（読み込み中の影・つながっていない・投稿がない）
-  const emptyKind = feed.eose && !digging && !(only && loadingMore) ? (relayCount === 0 ? "offline" : "empty") : "loading";
+  // 何もないときに出すもの（読み込み中の影・つながっていない・投稿がない）。つながっているかは EmptyBody が見る
+  const emptyLoading = !(feed.eose && !digging && !(only && loadingMore));
 
   const jumpToTop = () => {
     feedback.tap();
@@ -834,17 +851,14 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
           ListEmptyComponent={
             // 読み込み中の影から「投稿がありません」「つながっていません」に替わるときは、ふわっと入れ替える（ぱっと替えない）。
             // 影はそのまま出す（開いたときに待たせない）
-            <Enter playKey={emptyKind === "loading" ? null : emptyKind} kind="fade">
-              {emptyKind === "offline" ? (
-                <NoRelayState />
-              ) : emptyKind === "empty" ? (
+            <EmptyBody
+              loading={emptyLoading}
+              empty={
                 <EmptyState title={emptyText ?? t("投稿がありません")} action={emptyAction}>
                   {emptySecondary ? <Button label={emptySecondary.label} icon={emptySecondary.icon} onPress={emptySecondary.onPress} /> : null}
                 </EmptyState>
-              ) : (
-                <SkeletonRows />
-              )}
-            </Enter>
+              }
+            />
           }
           ListFooterComponent={
             <View className="p-[12px]" style={{ paddingBottom: 12 + bottomInset }}>

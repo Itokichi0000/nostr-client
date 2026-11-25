@@ -106,7 +106,7 @@ export default function EmojiPacksScreen() {
               <Txt tone="sub" className="text-[12.5px] leading-[19px]">
                 {t("みんなが作ったカスタム絵文字のまとまり（NIP-30）。「使う」を押すと、リアクション・DM の絵文字の一覧に並びます。Misskey・nostter などでも同じパックが使えます")}
               </Txt>
-              <ScrollView horizontal scrollsToTop={false} showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 6 }}>
+              <ScrollView keyboardShouldPersistTaps="handled" horizontal scrollsToTop={false} showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 6 }}>
                 {TABS.map((item) => (
                   <Button
                     key={item.id}

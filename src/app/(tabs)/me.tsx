@@ -1,3 +1,4 @@
+import { countRender } from "@/nostr/diagnostics";
 import { View } from "react-native";
 
 import { MenuHome } from "@/components/menu/MenuHome";
@@ -10,6 +11,7 @@ import { t } from "@/i18n";
  * 自分のプロフィール・編集・QR コード・設定は「マイページ」タブ（profile.tsx）にある
  */
 export default function MeScreen() {
+  countRender("MeScreen");
   const me = useAccount((s) => s.pubkey);
   if (!me) return null;
   return (

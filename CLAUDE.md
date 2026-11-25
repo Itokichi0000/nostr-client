@@ -1608,7 +1608,7 @@ NDK まわりで気をつけること（同じ不具合を作らないために�
 - 「押した瞬間（楽観的に足した）・リレーが受け取った・払えた」を見分けて出す：自分のリアクションは `NoteStats.mine[label].id`、リポストは `myRepostId` がまだないあいだ `Pending`（淡く）。Zap は `wallet.ts` の `useZapPending`（払っているあいだ淡く、払えたら `zappedByMe` で弾む）。手ごたえは、押した瞬間（pop・press）と払えたとき（zap）だけ。リレーが受け取ったときには震わせない（2 回震えてうるさい）
 - 引っぱって更新の触覚は `feedback.refresh()`（iPhone は UIRefreshControl が自分で震えるので何もしない）。くるくるの色は `RefreshSmoke.tsx` の `refreshTint`、一覧の入れものに `<RefreshSmoke refreshing={…} />`（iPhone だけ、更新しているあいだだけ動く）
 - 下のタブは iPhone・Web はすぐ切り替える、Android だけ fade（`(tabs)/_layout.tsx`）
-- DM の吹き出しを左へはらうと返信（`components/dm/SwipeReply.tsx`、2026-10-29 本人の依頼「DM のスワイプで返信も」）。右へはらう形にしない（iPhone の左の端からの「戻る」と重なる）。吹き出しの中の Pressable（押す・長押し・ダブルタップ）が先に受け取っていても、左へはっきり動いたとき（横が縦の 1.8 倍）だけ `onMoveShouldSetPanResponderCapture` で引き取り、縦の動きは一覧のスクロールに渡す。境目は `REPLY_AT`（64）、はじく速さは 0.6。動きは React Native の Animated（吹き出しは何十と並ぶので Reanimated にしない。Animated の値は `useState(() => new Animated.Value(0))` で持つ。`useRef(…).current` は React Compiler の lint で止まる）。自動の確認「DM：吹き出しを左へはらうと返信」は、はらう動きを止めると失敗することを確かめた
+- DM の吹き出しを左へはらうと返信（`components/dm/SwipeReply.tsx`、2026-10-29 本人の依頼「DM のスワイプで返信も」）。右へはらう形にしない（iPhone の左の端からの「戻る」と重なる）。吹き出しの中の Pressable（押す・長押し・ダブルタップ）が先に受け取っていても、左へはっきり動いたとき（12px 以上・横が縦の 2 倍。2026-11-25 に 1.8 倍から厳しくした）だけ `onMoveShouldSetPanResponderCapture` で引き取り、縦の動きは一覧のスクロールに渡す。境目は `REPLY_AT`（64）、はじく速さは 0.6。動きは React Native の Animated（吹き出しは何十と並ぶので Reanimated にしない。Animated の値は `useState(() => new Animated.Value(0))` で持つ。`useRef(…).current` は React Compiler の lint で止まる）。自動の確認「DM：吹き出しを左へはらうと返信」は、はらう動きを止めると失敗することを確かめた
 - 自動の確認は、Web 版の `window.__noroshiFeel`（配列を置いたときだけ、`feedback` が震わせる代わりに名前を足す）で手ごたえを見る。読み込み直すと消えるので、確認の中で画面を移るときは `goInApp`。足した確認「手ざわり：…」は、手ごたえをリレーの返事のあとに戻すと失敗することを確かめた
 - 確かめたこと：`npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run e2e`
 
@@ -1773,7 +1773,7 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 同じ不具合を作らないための決まり：
 
 - PanResponder の `onMoveShouldSetPanResponder(Capture)` の中で `gestureState.x0`・`y0` を使わない（引き取ったあとにしか入らず、それまでは 0）。指を置いた位置は `g.moveX - g.dx`。前は `x0` で画面の端を見ていて、行のはらう動きが一度も始まらなかった
-- 一覧の行・投稿の中に横の ScrollView（焚き火の列など）があるところでは、外側のはらう動きは bubble（`onMoveShouldSetPanResponder`）で引き取る（中の横の ScrollView が先にすべる）。行の Pressable の上ではらうもの（`SwipeRow`・`SwipeReply`）は Capture で、横が縦の 2 倍（`SwipeReply` は 1.8 倍）より大きいときだけ
+- 一覧の行・投稿の中に横の ScrollView（焚き火の列など）があるところでは、外側のはらう動きは bubble（`onMoveShouldSetPanResponder`）で引き取る（中の横の ScrollView が先にすべる）。行の Pressable の上ではらうもの（`SwipeRow`・`SwipeReply`）は Capture で、横が縦の 2 倍より大きいときだけ
 - 画面の左右の端（24px）から始めたものは引き取らない（Android の端からの「戻る」・iPhone の左の端からの「戻る」と重ねない）
 - Web 版：react-native-web の Pressable は DOM の click で押したことになるので、マウスではらって離すと行が押される。`SwipeRow` は、はらい終えた直後（400ms、イベントの timeStamp で比べる）のクリックを捨てる。画像の上をマウスで引くとブラウザが画像のドラッグ（dragstart）を始め、react-native-web はそれを「指が離れた」として動きを打ち切るので、`ImageViewer` は dragstart を止めて react-native-web に届けない。どちらも ref は**ふつうの View** に付ける（Animated.View の ref は DOM の要素にならない）
 - 押す・はらう動きの値は `MOTION`・`SPRING`、手ごたえは `feedback.snap`（境目を越えた）。一覧の行に何十と並ぶものは React Native の Animated（10-63 章）
@@ -3396,8 +3396,12 @@ DM：
 - 見出しの右の「＋ 作る」は `HeaderCreateButton`（文字を大きくする設定では ＋ だけ。見出しの右の枠は幅が決まっている）
 - 下の余白の色：中身の地が `bg-page` の画面は `<ScreenFrame tone="page">`、中身が自分で下をあける画面は `bottom="content"`（iPhone の下の帯が白く切れていた）
 - 設定の画面全体（`SettingsScreen`）で、リレーの接続・ウォレットのように変わり続ける置き場を読まない。使うまとまりの部品（`RelaysSection` など）だけで読む（公開リレーでは一時的なリレーの出入りのたびに全部の行を描き直し、JS のスレッドが埋まって押すのが遅れていた。2026-11-25 本人の報告「設定画面のあたりでたまにタッチの反応が悪い」）
+- 主な画面（ホーム・通知・DM・広場・プロフィール）のいちばん上・一覧の部品で、リレーの接続を読まない（2026-11-25 本人の報告「全体的に動きやタッチの精度が悪くなってきている」）。「つながっていません」は `NoteList.tsx` の `OfflineGate`（一覧の空のところ）、ホームの「N/M リレー」は `HomeHeader` の `RelayChip`、広場は `OfflineButton` だけが読む。`useActiveRelayCount` は数が変わったときだけ描き直す。自動の確認「描き直しの量：…」（テスト用リレーを 3 回 DROP して、画面・NoteList・HomeHeader が 3 回を超えて描き直さないか。直す前はホームの NoteList 7 回・HomeHeader 5 回で失敗）
+- 知らない人かを見る画面（`useStrangerCheck`・`useShield`）は、その画面が聞いた人の答えが変わったときだけ描き直す（`shield.ts` の `pkVersion`・`askedVersion`）。人ごとの変化は `notePkChanges`、だれにでも効く変化（自分・フォロー・「大丈夫」）だけ `trustVersion` を上げる
 - **iPhone の見た目は、この Mac の iPhone シミュレーターで確かめられる**（2026-11-25）：worktree で `EXPO_NO_DOTENV=1 EXPO_PUBLIC_RELAY_MODE=dev EXPO_PUBLIC_DEV_RELAY_URL=ws://localhost:7777 npx expo prebuild --platform ios --clean --no-install` → `pod install` → `xcodebuild … -configuration Release -sdk iphonesimulator CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= build`（署名なしだと Keychain が使えず起動で落ちる）→ `npm run dev-relay -- --seed` → `xcrun simctl install/launch <UDID>` → `xcrun simctl io <UDID> screenshot`。ログインと開く画面は、コミットしない仕掛け（起動の引数 `-simRoute` などを `Settings.get` で読む）で決める。`xcrun simctl openurl` は「〜で開きますか？」が出て押せない。**シミュレーターは専用のものを作って UDID で指す**（`booted` はほかの作業のシミュレーターに当たる）
 
+- ダブルタップは `lib/tapGesture.ts` で、1 回目を離してから 2 回目に触れるまでで見分ける（離すから離すまでで数えると、2 回目を押している時間の分だけ窓が短くなり、ふつうの速さのダブルタップが 2 回の押しに分かれていた）。引いた・はらった直後の押すを捨てる窓（`justDragged` など）は Web 版だけ（iPhone は PanResponder が引き取った時点で Pressable の押すが取り消される）
+- 入れ子の ScrollView（一覧の中の横の列など）は、内側にも `keyboardShouldPersistTaps="handled"` を付ける（内側が既定のままだと、外側に付いていても 1 回目の押しがキーボードを閉じるだけになる）
 【要確認】：
 
 - iPhone で、シンプルの投稿の下のボタン（数の字を細く・アイコンと数の間を 4）・リポストの見出しの字下げが見やすいか

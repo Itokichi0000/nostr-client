@@ -209,6 +209,7 @@ function Tile({
       ref={box}
       accessibilityRole="imagebutton"
       accessibilityLabel={img.meta?.alt ? t("画像：{alt}。{label}", { alt: img.meta.alt, label }) : label}
+      onPressIn={failed ? undefined : double.onPressIn}
       onPress={(e) => (failed ? openUrl(img.url) : double.onPress(e, box.current, size.current))}
       onLayout={target ? (e) => (size.current = e.nativeEvent.layout) : undefined}
       className="items-center justify-center overflow-hidden rounded-[12px] bg-chip"

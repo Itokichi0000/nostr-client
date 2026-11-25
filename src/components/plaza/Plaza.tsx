@@ -264,13 +264,19 @@ function RoundButton({
   );
 }
 
+/** つながっていないときだけ出す札。リレーのつながりはこの札だけが見る（広場ごと読むと、接続の出入りのたびに広場の全員を描き直していた） */
+function OfflineButton() {
+  const online = useAnyRelayConnected();
+  if (online) return null;
+  return <RoundButton icon="server" label={t("リレーにつながっていません")} hot onPress={() => toast(t("リレーにつながっていません。つながると、広場に人が集まってきます"), "error")} />;
+}
+
 export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props) {
   countRender("Plaza");
   const { colors } = useTheme();
   const me = useAccount((s) => s.pubkey);
   const visible = useMuteFilter();
   const reduced = useReducedMotion();
-  const online = useAnyRelayConnected();
   const now = useNow();
   const tod = timeOfDay(new Date(now * 1000));
   const canSign = useCanSign();
@@ -1212,9 +1218,7 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
           hint={t("押すと、広場のしくみの説明")}
           onPress={explain}
         />
-        {!online ? (
-          <RoundButton icon="server" label={t("リレーにつながっていません")} hot onPress={() => toast(t("リレーにつながっていません。つながると、広場に人が集まってきます"), "error")} />
-        ) : null}
+        <OfflineButton />
         {approach ? <Chip icon="footprints" tone="accent" label={t("{names} のところへ…", { names: peopleNames })} /> : null}
         <View style={{ flex: 1 }} />
         {circles.length > 0 || loners.length > 0 ? (

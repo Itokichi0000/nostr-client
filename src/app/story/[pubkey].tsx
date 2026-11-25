@@ -14,12 +14,13 @@
 //   - 自分のけむり：残りの時間・見た人・見せた人（封をして届けたもの）・消す・もう 1 つ上げる。
 //     「アクティビティ」（StoryInsights.tsx）で、見た人・リアクション・コメント・ステッカーの結果
 //   - ほかの人のけむり：⋯ からミュート。見たことは、上げた人にだけ知らせる（sendStoryView。設定でオフにできる）
+import { countRender } from "@/nostr/diagnostics";
 import { useFollows, useProfileValue } from "@nostr-dev-kit/react";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { nip19 } from "nostr-tools";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Keyboard, PanResponder, Pressable, TextInput, View } from "react-native";
+import { ActivityIndicator, Keyboard, PanResponder, Platform, Pressable, TextInput, View } from "react-native";
 import Animated, { cancelAnimation, Easing, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue } from "react-native-reanimated";
 
 import { Avatar } from "@/components/Avatar";
@@ -55,6 +56,7 @@ import type { StorySticker } from "@/nostr/storyStickers";
 import { canReshare, deleteStory, markStorySeen, sendStoryView, setStoryMuted, useStories, useStoryRings, useStoryViewers, type Story } from "@/nostr/stories";
 // Amethyst・細かい動き（書く）：秘密鍵（nsec1…）を書いたまま送らない
 import { stopIfSecret } from "@/lib/secretGuard";
+import { createTapGate, DOUBLE_TAP_MS } from "@/lib/tapGesture";
 import { t } from "@/i18n";
 import { ACTION_COLORS } from "@/theme/postLook";
 
@@ -202,6 +204,7 @@ function NoteActions({ noteId, mine }: { noteId: string; mine: boolean }) {
 }
 
 export default function StoryScreen() {
+  countRender("StoryScreen");
   const { pubkey = "" } = useLocalSearchParams<{ pubkey: string }>();
   const me = useAccount((s) => s.pubkey);
   const follows = useFollows();
@@ -232,8 +235,6 @@ export default function StoryScreen() {
   return <StoryPerson key={pubkey} pubkey={pubkey} enter={enter} onNextPerson={() => go(1)} onPrevPerson={() => go(-1)} />;
 }
 
-/** ダブルタップとして数える長さ（1 回の押しは、これだけ待ってから前・次へ） */
-const DOUBLE_TAP_MS = 260;
 /** 動画の音を消したか（見る画面を閉じても、次に開いたときまで覚えておく） */
 let videoSoundOff = false;
 
@@ -403,10 +404,12 @@ function StoryPerson({
   useEffect(() => {
     blockPan.current = !!panel || !!asking;
   });
-  // はらったすぐあとの「押した」は数えない（Web 版では、はらったあとに前・次の Pressable の押す知らせも届き、2 つ進んでいた）
+  // はらったすぐあとの「押した」は数えない（Web 版では、はらったあとに前・次の Pressable の押す知らせも届き、2 つ進んでいた）。
+  // iPhone・Android は、はらう動きが Pressable の押すを取り消すので要らない（窓があると、はらってすぐの次の押しを捨てていた）
   const pannedAt = useRef(0);
-  // ダブルタップ：2 回目が来たらハート。1 回だけなら少し待ってから前・次へ
-  const lastTap = useRef(0);
+  // ダブルタップ：1 回目を離してから DOUBLE_TAP_MS のうちに 2 回目が触れたらハート。1 回だけなら少し待ってから前・次へ
+  // （2 回目かどうかは触れた時刻で決める。lib/tapGesture.ts）
+  const [tapGate] = useState(() => createTapGate(DOUBLE_TAP_MS));
   const tapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
@@ -416,22 +419,27 @@ function StoryPerson({
   );
   const canDouble = !!story && !mine && !story.note && canSign;
   const likeRef = useRef<(big: boolean) => void>(() => {});
+  const tapZoneIn = () => {
+    if (!canDouble) return;
+    if (tapGate.pressIn(Date.now()) && tapTimer.current) {
+      clearTimeout(tapTimer.current);
+      tapTimer.current = null;
+    }
+  };
   const tapZone = (side: "prev" | "next") => {
     const fn = side === "prev" ? prev : next;
-    if (Date.now() - pannedAt.current < 400) return;
+    if (Platform.OS === "web" && Date.now() - pannedAt.current < 400) return;
     if (!canDouble) return fn();
-    const now = Date.now();
-    if (now - lastTap.current < DOUBLE_TAP_MS) {
-      lastTap.current = 0;
+    if (tapGate.press(Date.now()) === "double") {
       if (tapTimer.current) clearTimeout(tapTimer.current);
       tapTimer.current = null;
       likeRef.current(true);
       return;
     }
-    lastTap.current = now;
     if (tapTimer.current) clearTimeout(tapTimer.current);
     tapTimer.current = setTimeout(() => {
       tapTimer.current = null;
+      tapGate.settle();
       fn();
     }, DOUBLE_TAP_MS);
   };
@@ -737,6 +745,7 @@ function StoryPerson({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t("前の Kemuri")}
+              onPressIn={tapZoneIn}
               onPress={() => tapZone("prev")}
               onLongPress={hold}
               onPressOut={() => setHeld(false)}
@@ -746,6 +755,7 @@ function StoryPerson({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t("次の Kemuri")}
+              onPressIn={tapZoneIn}
               onPress={() => tapZone("next")}
               onLongPress={hold}
               onPressOut={() => setHeld(false)}
