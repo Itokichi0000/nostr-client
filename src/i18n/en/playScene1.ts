@@ -56,8 +56,7 @@ const playScene1: Dict = {
   "目安は、10 分に 1 ブロックで数えたものです（実際は前後します）。ブロック高は mempool.space から、1 分ごとに読みます。":
     "The estimate assumes one block every 10 minutes (the real date will vary). The block height is read from mempool.space once a minute.",
   "半減期カウントダウン：くわしく": "Halving countdown: details",
-  "半減期カウントダウンはオフになっています": "The halving countdown is turned off",
-  "遊び機能の設定を開く": "Open fun feature settings",
+  "半減期カウントダウンはいまは使えません": "The halving countdown isn't available right now",
 };
 
 export default playScene1;

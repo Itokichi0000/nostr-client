@@ -11516,7 +11516,7 @@ test("ショート動画（遊び機能・初期オン）：オフにすると�
   await until(async () => (await page.getByLabel("機能をさがす").filter({ visible: true }).count()) > 0, "メニューが開かない", 15_000);
   if ((await page.getByRole("button", { name: /^ショート動画/ }).filter({ visible: true }).count()) > 0) throw new Error("オフなのに、メニューにショート動画がある");
   await goInApp(page, "/shorts");
-  await until(() => visible(page, "ショート動画はオフになっています"), "オフのとき、わけを出していない", 10_000);
+  await until(() => visible(page, "ショート動画はいまは使えません"), "オフのとき、わけを出していない", 10_000);
 
   await turnOnPlay(page, { shorts: true });
   await goInApp(page, "/me");
@@ -11611,100 +11611,88 @@ const fxParticles = (page) => page.getByTestId("fx-particle").count();
 const playSwitch = (page, name) => page.getByRole("switch", { name, exact: true }).filter({ visible: true }).first();
 const isOn = async (loc) => (await loc.getAttribute("aria-checked")) === "true";
 
-test("遊び機能：設定の一覧から開け、演出をためすと粒が出て終わると消える。演出オフでは出さず（音は鳴る）、選んだ値は開き直しても残る", async () => {
+/** ブックマークして、薪をくべる火（遊び機能 bookmarkFire・初期オン）を上げる。演出の層を確かめるのに使う */
+async function bookmarkForFx(page, text) {
+  await until(() => visible(page, text), `「${text}」が出ない`, 15_000);
+  const rows = page.locator('[data-testid^="post-frame-"]').filter({ hasText: text }).filter({ visible: true });
+  await rows.first().getByLabel("その他の操作").first().click();
+  await page.getByText("ブックマーク", { exact: true }).filter({ visible: true }).first().click();
+  await until(() => visible(page, "ブックマークしました"), "ブックマークできない", 10_000);
+}
+
+test("音と演出：設定の一覧から開け、遊び機能のスイッチ・演出をためす・この端末の記録は出さない。演出の粒は上限までで押せない層に出て終わると消え、演出オフでは出さず、開き直しても残る", async () => {
   const me = user("e2e-play-me");
-  await profile(me);
+  const friend = user("e2e-play-friend");
+  await Promise.all([profile(me), profile(friend)]);
+  await contacts(me, [friend]);
+  await note(friend, "演出にする投稿 1", 60);
+  await note(friend, "演出にする投稿 2", 30);
   const page = await open(me, { width: 375, height: 667 });
   await goInApp(page, "/settings");
-  const row = page.getByRole("button", { name: "音・演出・遊びの設定", exact: true }).filter({ visible: true }).first();
-  await until(async () => (await row.count()) > 0, "設定の一覧に「音・演出・遊び」がない", 15_000);
+  const row = page.getByRole("button", { name: "音と演出の設定", exact: true }).filter({ visible: true }).first();
+  await until(async () => (await row.count()) > 0, "設定の一覧に「音と演出」がない", 15_000);
+  if ((await page.getByRole("button", { name: "音・演出・遊びの設定", exact: true }).count()) > 0) throw new Error("設定の一覧に、前の名前「音・演出・遊び」が残っている");
   await row.click();
-  await until(() => playSwitch(page, "演出を出す").isVisible(), "遊び機能の画面が開かない", 15_000);
-  // はじめ：演出を出す・前からある演出（Zap の花火・流れ星）はオン
-  for (const name of ["演出を出す", "Zap で空に花火", "新しいブロックで流れ星"]) if (!(await isOn(playSwitch(page, name)))) throw new Error(`「${name}」がはじめからオンでない`);
-  if ((await page.getByTestId("play-group-fx").count()) === 0) throw new Error("演出のまとまりのカードがない");
-  // ほかのまとまりは、はじめはたたんで「オンの数」だけ。押すとその場で開く（80 ほどのスイッチを全部並べない）
-  if (await visible(page, "酔っ払いガード")) throw new Error("遊び機能のまとまりが、はじめから開いている");
-  await page.getByRole("button", { name: "投稿を作るの遊び機能", exact: true }).click();
-  await until(() => playSwitch(page, "酔っ払いガード").isVisible(), "まとまりを押しても開かない");
-  await page.getByRole("button", { name: "投稿を作るの遊び機能", exact: true }).click();
-  await until(async () => !(await visible(page, "酔っ払いガード")), "もう一度押してもたたまない");
-
-  // 演出をためす：粒が出る（上限まで）・記録に残る・音も鳴らす・終わると層ごと消える
-  await page.evaluate(() => {
-    window.__noroshiFx = [];
-    window.__noroshiSound = [];
-  });
-  await page.getByRole("button", { name: "演出をためす：紙吹雪", exact: true }).click();
-  await until(async () => (await fxParticles(page)) > 0, "紙吹雪の粒が出ない");
-  const count = await fxParticles(page);
-  if (count > 36) throw new Error(`粒が多すぎる（${count}）`);
-  // 粒は押せない層の上（下のボタンを押すじゃまをしない）
-  const blocked = await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="fx-layer"]')).pointerEvents);
-  if (blocked !== "none") throw new Error(`演出の層が押せてしまう（pointer-events: ${blocked}）`);
-  if (process.env.E2E_SHOTS) await page.screenshot({ path: path.join(process.env.E2E_SHOTS, "play-confetti.png") });
-  const log1 = await page.evaluate(() => ({ fx: window.__noroshiFx, sound: window.__noroshiSound }));
-  if (log1.fx.join() !== "confetti") throw new Error(`出した演出の記録が違う（${log1.fx}）`);
-  if (!log1.sound.includes("pop")) throw new Error(`紙吹雪の音を鳴らしていない（${log1.sound}）`);
-  await until(async () => (await page.getByTestId("fx-layer").count()) === 0, "演出が終わっても、層が残っている", 8000);
-
-  // ほかの演出も、落ちずに出て消える
-  for (const name of ["煙", "火", "絵文字の雨", "コイン"]) {
-    await page.getByRole("button", { name: `演出をためす：${name}`, exact: true }).click();
-    await until(async () => (await fxParticles(page)) > 0, `「${name}」の粒が出ない`);
+  await until(() => playSwitch(page, "演出を出す").isVisible(), "音と演出の画面が開かない", 15_000);
+  if (!(await isOn(playSwitch(page, "演出を出す")))) throw new Error("「演出を出す」がはじめからオンでない");
+  if (!(await isOn(playSwitch(page, "効果音")))) throw new Error("「効果音」がはじめからオンでない");
+  // 遊び機能の一覧は出さない（2026-11-25 本人の「遊び場の項目は全て削除」）
+  for (const text of ["酔っ払いガード", "演出をためす", "この端末の記録", "遊び機能"]) {
+    if (await visible(page, text)) throw new Error(`音と演出の画面に「${text}」が残っている`);
   }
-  // 同時に動かすのは 2 つまで（残りは順番待ち）
-  const live = await fxParticles(page);
-  if (live > 72) throw new Error(`同時に出ている粒が多すぎる（${live}）`);
-  await until(async () => (await page.getByTestId("fx-layer").count()) === 0, "続けて出した演出が終わらない", 20_000);
-
-  // 流れ星をオフにする：前からある設定（音と演出）と同じ値
-  await playSwitch(page, "新しいブロックで流れ星").click();
-  await until(async () => !(await isOn(playSwitch(page, "新しいブロックで流れ星"))), "流れ星のスイッチがオフにならない");
-  const meteors = await page.evaluate(() => JSON.parse(localStorage.getItem("sats-os-nostr.prefs")).state.blockMeteors);
-  if (meteors !== false) throw new Error("遊び機能の流れ星のスイッチが、前からある設定に届いていない");
-
-  // 演出オフ：粒は出さない（音は「効果音」の設定に従って鳴る）。演出の行は押せなくなる
-  await playSwitch(page, "演出を出す").click();
-  await until(async () => !(await isOn(playSwitch(page, "演出を出す"))), "「演出を出す」がオフにならない");
-  if ((await playSwitch(page, "Zap で空に花火").getAttribute("aria-disabled")) !== "true") throw new Error("演出オフなのに、演出の行が押せる");
-  await page.evaluate(() => {
-    window.__noroshiFx = [];
-    window.__noroshiSound = [];
-  });
-  await page.getByRole("button", { name: "演出をためす：コイン", exact: true }).click();
-  await sleep(500);
-  if ((await fxParticles(page)) > 0) throw new Error("演出オフなのに、粒が出た");
-  const log2 = await page.evaluate(() => ({ fx: window.__noroshiFx, sound: window.__noroshiSound }));
-  if (log2.fx.length > 0) throw new Error("演出オフなのに、演出を出したことになっている");
-  if (!log2.sound.includes("coin")) throw new Error("演出オフのとき、音まで止めている（音は効果音の設定に従う）");
-
-  // 開き直しても残る。設定の一覧の行に「演出オフ」と出る
-  await page.reload();
-  await until(() => playSwitch(page, "演出を出す").isVisible(), "開き直すと、遊び機能の画面が出ない", 20_000);
-  await goInApp(page, "/settings");
-  await until(async () => /演出オフ/.test(await page.getByRole("button", { name: "音・演出・遊びの設定", exact: true }).filter({ visible: true }).first().innerText().catch(() => "")), "開き直すと、演出オフが残っていない", 15_000);
-  await goInApp(page, "/settings?section=play");
-  await until(() => playSwitch(page, "演出を出す").isVisible(), "遊び機能の画面が開かない", 15_000);
-  if (await isOn(playSwitch(page, "演出を出す"))) throw new Error("開き直すと「演出を出す」がオンに戻っている");
-  if (await isOn(playSwitch(page, "新しいブロックで流れ星"))) throw new Error("開き直すと流れ星がオンに戻っている");
+  // 花火・流れ星は遊び機能でなく、ふつうの演出の設定なので残す
+  for (const text of ["Zap で空に花火", "新しいブロックで流れ星"]) if (!(await visible(page, text))) throw new Error(`音と演出の画面に「${text}」がない`);
+  if ((await page.locator('[data-testid^="play-group-"]').count()) > 0) throw new Error("遊び機能のまとまりが残っている");
+  if ((await page.getByTestId("play-local-stats").count()) > 0) throw new Error("この端末の記録のカードが残っている");
   // 小さな iPhone の幅からはみ出さない
   const over = await page.evaluate(() => [...document.querySelectorAll('[role="switch"], [role="button"]')].map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.right > 375.5).length);
-  if (over > 0) throw new Error(`遊び機能の画面に、幅からはみ出すものがある（${over} 個）`);
+  if (over > 0) throw new Error(`音と演出の画面に、幅からはみ出すものがある（${over} 個）`);
+
+  // 演出（ブックマークの火）：粒が出る（上限まで）・押せない層の上・記録に残る・音も鳴らす・終わると層ごと消える
+  await goInApp(page, "/");
+  await page.evaluate(() => {
+    window.__noroshiFx = [];
+    window.__noroshiSound = [];
+  });
+  await bookmarkForFx(page, "演出にする投稿 2");
+  await until(async () => (await fxParticles(page)) > 0, "火の粒が出ない");
+  const count = await fxParticles(page);
+  if (count > 36) throw new Error(`粒が多すぎる（${count}）`);
+  const blocked = await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="fx-layer"]')).pointerEvents);
+  if (blocked !== "none") throw new Error(`演出の層が押せてしまう（pointer-events: ${blocked}）`);
+  const log1 = await page.evaluate(() => window.__noroshiFx);
+  if (log1.join() !== "fire") throw new Error(`出した演出の記録が違う（${log1}）`);
+  await until(async () => (await page.getByTestId("fx-layer").count()) === 0, "演出が終わっても、層が残っている", 8000);
+
+  // 演出オフ：粒は出さない。開き直しても残り、設定の一覧の行に「演出オフ」と出る
+  await goInApp(page, "/settings?section=play");
+  await until(() => playSwitch(page, "演出を出す").isVisible(), "音と演出の画面が開かない", 15_000);
+  await playSwitch(page, "演出を出す").click();
+  await until(async () => !(await isOn(playSwitch(page, "演出を出す"))), "「演出を出す」がオフにならない");
+  await page.reload();
+  await until(() => playSwitch(page, "演出を出す").isVisible(), "開き直すと、音と演出の画面が出ない", 20_000);
+  if (await isOn(playSwitch(page, "演出を出す"))) throw new Error("開き直すと「演出を出す」がオンに戻っている");
+  await goInApp(page, "/settings");
+  await until(async () => /演出オフ/.test(await page.getByRole("button", { name: "音と演出の設定", exact: true }).filter({ visible: true }).first().innerText().catch(() => "")), "設定の一覧に「演出オフ」が出ない", 15_000);
+  await goInApp(page, "/");
+  await page.evaluate(() => (window.__noroshiFx = []));
+  await bookmarkForFx(page, "演出にする投稿 1");
+  await sleep(600);
+  if ((await fxParticles(page)) > 0) throw new Error("演出オフなのに、粒が出た");
+  if ((await page.evaluate(() => window.__noroshiFx.length)) > 0) throw new Error("演出オフなのに、演出を出したことになっている");
   return page;
 });
 
 test("遊び機能：端末の「視差効果を減らす」がオンなら、演出の粒を出さない", async () => {
   const me = user("e2e-play-reduced");
-  await profile(me);
+  const friend = user("e2e-play-reduced-friend");
+  await Promise.all([profile(me), profile(friend)]);
+  await contacts(me, [friend]);
+  await note(friend, "視差の投稿", 30);
   const page = await open(me, { reducedMotion: "reduce" });
-  await goInApp(page, "/settings?section=play");
-  await until(() => playSwitch(page, "演出を出す").isVisible(), "遊び機能の画面が開かない", 15_000);
-  for (const name of ["紙吹雪", "煙"]) {
-    await page.getByRole("button", { name: `演出をためす：${name}`, exact: true }).click();
-    await sleep(400);
-    if ((await fxParticles(page)) > 0) throw new Error(`視差効果を減らすがオンなのに、「${name}」の粒が出た`);
-  }
+  await bookmarkForFx(page, "視差の投稿");
+  await sleep(600);
+  if ((await fxParticles(page)) > 0) throw new Error("視差効果を減らすがオンなのに、火の粒が出た");
   // 頼まれた演出は、すぐ終わったことにする（あとで設定を戻したときに、古い演出が動き出さない）
   if ((await page.getByTestId("fx-layer").count()) > 0) throw new Error("視差効果を減らすがオンなのに、演出の層がある");
   return page;
@@ -11721,9 +11709,8 @@ test("遊び機能：保存してあった値が壊れていても・知らな�
   // 知らない表示モード（bbs）を覚えていても、ホームはタイムラインのまま（モードの札は出ない）
   if ((await page.getByRole("radiogroup", { name: "表示モード" }).count()) > 0) throw new Error("選べるモードが 1 つなのに、モードの札が出ている");
   await goInApp(page, "/settings?section=play");
-  await until(() => playSwitch(page, "演出を出す").isVisible(), "遊び機能の画面が開かない", 15_000);
+  await until(() => playSwitch(page, "演出を出す").isVisible(), "音と演出の画面が開かない", 15_000);
   if (!(await isOn(playSwitch(page, "演出を出す")))) throw new Error("壊れた値（fxOff が文字）で、演出オフになった");
-  if (!(await isOn(playSwitch(page, "Zap で空に花火")))) throw new Error("壊れた値で、Zap の花火がオフになった");
   return page;
 });
 
@@ -11767,7 +11754,7 @@ test("外部データ：流れ星がオフなら mempool.space に問い合わ�
   return page;
 });
 
-test("端末内の統計：自分の投稿と、開いているあいだに届いた反応を数える。昔の通知は数えず、同じものは 2 回数えず、開き直しても残り、消せる", async () => {
+test("端末内の統計：自分の投稿と、開いているあいだに届いた反応を数える。昔の通知は数えず、同じものは 2 回数えず、開き直しても残る（設定には出さない。端末の記録だけを見る）", async () => {
   const me = user("e2e-stats-me");
   const fan = user("e2e-stats-fan");
   await profile(me);
@@ -11776,15 +11763,24 @@ test("端末内の統計：自分の投稿と、開いているあいだに届�
   const old = await note(me, "きのうの投稿", 7200);
   await publish(fan, { kind: 7, content: "+", created_at: now() - 3600, tags: [["e", old.id], ["p", me.pk]] });
   const page = await open(me);
-  const STAT_IDS = { "今日の投稿": "posts", "今日もらった反応": "reactions", "今日もらった Zap": "zaps", "連続投稿": "streak" };
-  const stat = async (label) => (await page.getByTestId(`play-stat-${STAT_IDS[label]}`).filter({ visible: true }).first().innerText()).replace(label, "").trim();
-  await sleep(2000);
-  await goInApp(page, "/settings?section=play");
-  await until(() => page.getByTestId("play-local-stats").isVisible(), "遊び機能に「この端末の記録」がない", 15_000);
-  if ((await stat("今日の投稿")) !== "0" || (await stat("今日もらった反応")) !== "0") throw new Error(`はじめから数が入っている（投稿 ${await stat("今日の投稿")}・反応 ${await stat("今日もらった反応")}）`);
+  // 端末に置いた記録（lib/localStats.ts、noroshi.stats.<公開鍵>）を全部の日で足す
+  const totals = async () =>
+    page.evaluate((pk) => {
+      const raw = localStorage.getItem(`noroshi.stats.${pk}`);
+      const days = raw ? JSON.parse(raw).days ?? {} : {};
+      const sum = { posts: 0, reactions: 0, satsIn: 0 };
+      for (const d of Object.values(days)) {
+        sum.posts += d.posts ?? 0;
+        sum.reactions += (d.reactions ?? 0) + (d.replies ?? 0);
+        sum.satsIn += d.satsIn ?? 0;
+      }
+      return sum;
+    }, me.pk);
+  await sleep(3000);
+  const start = await totals();
+  if (start.posts !== 0 || start.reactions !== 0) throw new Error(`はじめから数が入っている（投稿 ${start.posts}・反応 ${start.reactions}）`);
 
-  // 投稿する → 今日の投稿 1・連続 1 日
-  await goInApp(page, "/");
+  // 投稿する → 投稿 1
   await page.getByLabel("投稿する（のろしを上げる）").filter({ visible: true }).first().click();
   await page.getByLabel("投稿の本文").fill("統計に数える投稿");
   await page.getByRole("button", { name: "のろしを上げる", exact: true }).filter({ visible: true }).last().click();
@@ -11795,30 +11791,19 @@ test("端末内の統計：自分の投稿と、開いているあいだに届�
   await publish(fan, { kind: 1, content: "いいですね", tags: [["e", mine.id, "", "root"], ["p", me.pk]] });
   const request = finalizeEvent({ kind: 9734, created_at: now(), content: "", tags: [["p", me.pk], ["e", mine.id], ["amount", "21000"]] }, fan.sk);
   await publish(fan, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(21)], ["description", JSON.stringify(request)]] });
-  await goInApp(page, "/settings?section=play");
-  await until(async () => (await stat("今日の投稿")) === "1", `投稿を数えていない（${await stat("今日の投稿").catch(() => "?")}）`, 10_000);
-  await until(async () => (await stat("今日もらった反応")) === "2", "いいねと返信を数えていない（2 になるはず）", 15_000);
-  await until(async () => (await stat("今日もらった Zap")) === "21 sats", "もらった Zap を数えていない", 15_000);
-  if ((await stat("連続投稿")) !== "1 日") throw new Error(`連続投稿が 1 日でない（${await stat("連続投稿")}）`);
+  await until(async () => (await totals()).posts === 1, "投稿を数えていない", 15_000);
+  await until(async () => (await totals()).reactions === 2, "いいねと返信を数えていない（2 になるはず）", 15_000);
+  await until(async () => (await totals()).satsIn === 21, "もらった Zap を数えていない", 15_000);
 
   // 開き直す：通知がもう一度届いても、2 回数えない。数は残る
   await sleep(1600);
-  await goInApp(page, "/");
   await page.reload();
   await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
-  await sleep(2500);
-  await goInApp(page, "/settings?section=play");
-  await until(() => page.getByTestId("play-local-stats").isVisible(), "開き直すと「この端末の記録」が出ない", 15_000);
-  await until(async () => (await stat("今日の投稿")) === "1", "開き直すと、投稿の数が消えた");
-  await sleep(1500);
-  if ((await stat("今日もらった反応")) !== "2") throw new Error(`開き直すと、反応の数が変わった（${await stat("今日もらった反応")}。同じ通知を 2 回数えたか、消えた）`);
-  if ((await stat("今日もらった Zap")) !== "21 sats") throw new Error(`開き直すと、Zap の数が変わった（${await stat("今日もらった Zap")}）`);
-
-  // 記録を消す（確かめが出る）
-  await page.getByRole("button", { name: "記録を消す", exact: true }).click();
-  await until(async () => (await stat("今日の投稿")) === "0", "記録を消しても、数が残っている");
-  if (!page.dialogs.some((d) => d.includes("この端末の記録を消しますか"))) throw new Error("記録を消す前に、確かめが出ていない");
-  if (await page.evaluate((pk) => localStorage.getItem(`noroshi.stats.${pk}`), me.pk)) throw new Error("記録を消しても、端末に残っている");
+  await sleep(4000);
+  const after = await totals();
+  if (after.posts !== 1) throw new Error(`開き直すと、投稿の数が変わった（${after.posts}）`);
+  if (after.reactions !== 2) throw new Error(`開き直すと、反応の数が変わった（${after.reactions}。同じ通知を 2 回数えたか、消えた）`);
+  if (after.satsIn !== 21) throw new Error(`開き直すと、Zap の数が変わった（${after.satsIn}）`);
   return page;
 });
 
@@ -13637,9 +13622,6 @@ test("酔っ払いガード（遊び機能・初期オフ）：決めた時間�
   await profile(me);
   const h = new Date().getHours();
   const page = await open(me, { play: { drunkGuard: true }, playOpts: { drunkGuard: { from: h, to: (h + 2) % 24 } } });
-  // 設定 →「遊び機能」：オンのあいだ、時間帯の行が出る
-  await goInApp(page, "/settings?section=play&group=post");
-  await until(async () => (await page.getByRole("button", { name: `酔っ払いガードのはじまり：${h} 時`, exact: true }).filter({ visible: true }).count()) > 0, "設定に、酔っ払いガードの時間帯が出ない", 15_000);
   await page.goto(`${BASE}/compose`);
   const input = page.getByLabel("投稿の本文");
   await input.fill("夜おそくのひとこと");
@@ -13780,7 +13762,7 @@ test("使い捨て投稿（遊び機能・初期オフ・ブラウザと Mac ア
   await until(async () => (await page.getByLabel("機能をさがす").filter({ visible: true }).count()) > 0, "メニューが開かない", 15_000);
   if ((await page.getByRole("button", { name: /^使い捨て投稿/ }).filter({ visible: true }).count()) > 0) throw new Error("オフなのに、メニューに使い捨て投稿がある");
   await goInApp(page, "/burner");
-  await until(() => visible(page, "使い捨て投稿はオフになっています"), "オフのとき、わけを出していない", 10_000);
+  await until(() => visible(page, "使い捨て投稿はいまは使えません"), "オフのとき、わけを出していない", 10_000);
 
   await turnOnPlay(page, { burner: true });
   await goInApp(page, "/me");
@@ -14242,7 +14224,7 @@ test("景色：どれもオフ（初期値）なら mempool.space に問い合�
   await sleep(2500);
   // オフの画面を開いても読み込まない
   await goInApp(page, "/halving");
-  await until(() => visible(page, "半減期カウントダウンはオフになっています"), "オフのとき、わけを出していない", 10_000);
+  await until(() => visible(page, "半減期カウントダウンはいまは使えません"), "オフのとき、わけを出していない", 10_000);
   await sleep(1200);
   if (calls.length > 0) throw new Error(`景色の機能がどれもオフなのに、mempool.space に問い合わせた（${calls[0]}）`);
   await page.getByLabel("戻る").filter({ visible: true }).first().click();
@@ -14595,66 +14577,6 @@ test("手描きアイコン：プロフィールの編集の「アイコンを�
   return page;
 });
 
-test("署名（遊び機能・初期オフ）：設定で描いて置くと、ふつうの投稿の最後に絵の URL と imeta（alt 署名）が付く。返信には付けない・外すと付かない", async () => {
-  const me = user("e2e-signature-me");
-  const friend = user("e2e-signature-friend");
-  await Promise.all([profile(me), profile(friend)]);
-  const target = await note(friend, "署名の返信先", 60);
-  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` }, play: { signature: true } });
-  await goInApp(page, "/settings?section=play&group=draw");
-  const draw = page.getByRole("button", { name: "署名を描く", exact: true }).filter({ visible: true }).first();
-  await until(async () => (await draw.count()) > 0, "遊び機能の設定に「署名を描く」がない", 15_000);
-  if (!(await visible(page, "ほかのクライアントでは、投稿のたびに画像が 1 枚付いて見えます"))) throw new Error("ほかのクライアントでの見え方を書いていない");
-  await draw.click();
-  const box = await doodlePaper(page);
-  await doodleStroke(page, box, [0.1, 0.6], [0.9, 0.4]);
-  await page.getByRole("button", { name: "署名にする" }).click();
-  await until(() => visible(page, "署名を置きました。次の投稿から付きます"), "署名を置けない", 15_000);
-  await until(async () => (await page.getByLabel("いまの署名").count()) > 0, "置いた署名が設定に出ない");
-  // ふつうの投稿：最後に絵の URL と imeta
-  await goInApp(page, "/compose");
-  await page.locator("textarea").first().fill("署名つきの投稿");
-  await page.getByRole("button", { name: "のろしを上げる", exact: true }).last().click();
-  let ev;
-  await until(async () => {
-    ev = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content.startsWith("署名つきの投稿"));
-    return !!ev;
-  }, "署名つきの投稿が上がらない", 15_000);
-  const imeta = imetaOf(ev);
-  if (!imeta.url || !ev.content.endsWith(`\n${imeta.url}`)) throw new Error(`署名の URL が本文の最後にない（${ev.content}）`);
-  if (imeta.alt !== "署名" || imeta.m !== "image/png") throw new Error(`署名の imeta がおかしい（${JSON.stringify(imeta)}）`);
-  const counts = await countPixels(page, imeta.url, { clear: { max: [255, 255, 255, 0] } });
-  if (counts.clear < counts.total * 0.5) throw new Error(`署名の地が透明でない（${JSON.stringify(counts)}）`);
-  // 返信には付けない
-  await goInApp(page, `/compose?reply=${target.id}`);
-  // 返信先の投稿が読み込めてから押す（読み込む前に押すと送らない）
-  await until(() => visible(page, "署名の返信先"), "返信先の投稿が投稿画面に出ない", 15_000);
-  await page.locator("textarea").first().fill("署名なしの返信");
-  await page.getByText("返信する", { exact: true }).last().click();
-  let reply;
-  await until(async () => {
-    reply = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content.startsWith("署名なしの返信"));
-    return !!reply;
-  }, "返信が上がらない", 25_000);
-  if (reply.content.includes(imeta.url)) throw new Error("返信に署名が付いた");
-  // 外すと付かない
-  await goInApp(page, "/settings?section=play&group=draw");
-  await page.getByRole("button", { name: "署名を外す", exact: true }).filter({ visible: true }).first().click();
-  // 確かめ（Web 版はブラウザの confirm。確認ではいつも「OK」）
-  await until(() => page.dialogs.some((m) => m.includes("署名を外しますか")), "署名を外す前に確かめない");
-  await until(async () => (await page.getByLabel("いまの署名").count()) === 0, "署名を外せない");
-  await goInApp(page, "/compose");
-  await page.locator("textarea").first().fill("外したあとの投稿");
-  await page.getByRole("button", { name: "のろしを上げる", exact: true }).last().click();
-  let after;
-  await until(async () => {
-    after = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content.startsWith("外したあとの投稿"));
-    return !!after;
-  }, "外したあとの投稿が上がらない", 15_000);
-  if (after.content.includes(imeta.url) || after.tags.some((t) => t[0] === "imeta")) throw new Error("外したのに署名が付いた");
-  return page;
-});
-
 test("写真フレームとステッカー（遊び機能・初期オフ）：選んだ写真に枠（ポップ）と絵文字のステッカーを重ね、1 枚の PNG にして添付できる", async () => {
   const me = user("e2e-frame-me");
   const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` }, play: { photoFrame: true } });
@@ -14994,7 +14916,7 @@ test("実績バッジ（初期オン）：はじめて投稿すると「はじ�
   if ((await query({ kinds: [8, 30009, 30008, 10008], authors: [me.pk] })).length > 0) throw new Error("実績をリレーに出している");
   await turnOnPlay(page, { achievements: false });
   await goInApp(page, "/achievements");
-  await until(() => visible(page, "「実績バッジ」はオフになっています"), "オフなのに、実績の画面が出る");
+  await until(() => visible(page, "「実績バッジ」はいまは使えません"), "オフなのに、実績の画面が出る");
   return page;
 });
 
@@ -15003,7 +14925,7 @@ test("今日のお題（初期オフ）：オンにすると日付で決まる�
   await profile(me);
   const page = await open(me);
   await page.goto(`${BASE}/daily-topic`);
-  await until(() => visible(page, "「今日のお題」はオフになっています"), "オフなのに、お題の画面が出る");
+  await until(() => visible(page, "「今日のお題」はいまは使えません"), "オフなのに、お題の画面が出る");
   await turnOnPlay(page, { dailyTopic: true });
   await page.goto(`${BASE}/daily-topic`);
   await page.getByTestId("daily-topic").waitFor({ timeout: 15_000 });
@@ -15342,13 +15264,6 @@ test("景色・壁紙（初期オフ）：オンにするとホームの一覧�
   // 投稿は今までどおり押せる
   await page.getByText("壁紙の上の投稿").first().click();
   await until(() => page.url().includes("/thread/"), "壁紙を敷いたら、投稿が押せない", 10_000);
-  // 設定で選ぶ
-  await goInApp(page, "/settings?section=play&group=scene");
-  const dots = page.getByRole("radio", { name: "壁紙：ドット" }).filter({ visible: true }).first();
-  await until(async () => (await dots.count()) > 0, "設定に壁紙の模様の選び方がない", 15_000);
-  await dots.click();
-  await goInApp(page, "/");
-  await until(async () => (await page.getByTestId("wallpaper-dots").count()) > 0, "設定で選んだ模様に替わらない", 10_000);
   return page;
 });
 
@@ -15958,7 +15873,7 @@ test("反応・Zap の着信音と振動（初期オン）：受け取った額�
   return page;
 });
 
-test("反応・今日の焚き火（初期オン）：メニューの遊び場から開け、その日に届いた反応・Zap が 1 枚のカードに出る。オフなら「オフになっています」", async () => {
+test("反応・今日の焚き火（初期オン）：メニューの遊び場から開け、その日に届いた反応・Zap が 1 枚のカードに出る。オフなら「いまは使えません」", async () => {
   const me = user("e2e-daily-me");
   const fan = user("e2e-daily-fan");
   await profile(fan);
@@ -15982,7 +15897,7 @@ test("反応・今日の焚き火（初期オン）：メニューの遊び場�
   await until(async () => (await page.getByTestId("daily-fire-heat-0").count()) > 0, "前の日に移れない", 5000);
   await turnOnPlay(page, { dailyFire: false });
   await goInApp(page, "/daily-fire");
-  await until(() => visible(page, "今日の焚き火はオフになっています"), "オフなのに、今日の焚き火の画面が出る", 10_000);
+  await until(() => visible(page, "今日の焚き火はいまは使えません"), "オフなのに、今日の焚き火の画面が出る", 10_000);
   return page;
 });
 
@@ -16304,7 +16219,7 @@ test("焚き火部屋：入ると「いる」を公開の一時イベントで�
   // オフのとき：中身を読み込まずに案内だけ
   const off = await open(me);
   await goInApp(off, "/campfire");
-  await until(() => visible(off, "焚き火部屋はオフになっています"), "オフのとき、案内が出ない");
+  await until(() => visible(off, "焚き火部屋はいまは使えません"), "オフのとき、案内が出ない");
   await off.context().close();
 
   const heard = await live8Watch({ kinds: [20771, 20772], "#t": ["noroshi-campfire"] });

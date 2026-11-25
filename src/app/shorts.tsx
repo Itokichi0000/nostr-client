@@ -181,7 +181,7 @@ export default function ShortsScreen() {
     <View style={{ flex: 1, backgroundColor: "#000" }}>
       {focused ? <StatusBar style="light" /> : null}
       {!on ? (
-        <Notice title={t("ショート動画はオフになっています")} body={t("設定 →「遊び機能」でオンにすると、ここで見られます")} />
+        <Notice title={t("ショート動画はいまは使えません")} />
       ) : items.length === 0 ? (
         <Notice
           title={feed.eose || (!all && authors.length === 0) ? t("縦の短い動画がまだありません") : t("読み込んでいます…")}
@@ -250,7 +250,7 @@ export default function ShortsScreen() {
   );
 }
 
-function Notice({ title, body, action }: { title: string; body: string; action?: { label: string; onPress: () => void } }) {
+function Notice({ title, body, action }: { title: string; body?: string; action?: { label: string; onPress: () => void } }) {
   return (
     <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 28 }}>
       <Txt round className="text-center text-[16px]" style={{ color: WHITE }}>

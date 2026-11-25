@@ -1,8 +1,6 @@
 // 今日の焚き火（遊び機能 dailyFire。初期オン）：その日の投稿・もらった反応・返信・Zap を 1 枚のカードにまとめる画面。
 // 数は端末内の統計（lib/localStats.ts。この端末の Noroshi で上げた投稿と、開いているあいだに届いた通知）だけ。リレーには問い合わせない。
 // 入り口はメニューの「遊び場」（lib/play/screens.ts）と、夜の知らせ（lib/play/dailyFire.ts。iPhone・Android）。オフなら読み込まずに知らせる
-import { playSettingsParams } from "@/lib/play/features";
-import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { ScrollView, View } from "react-native";
 
@@ -34,9 +32,7 @@ export default function DailyFireScreen() {
           <DailyFire />
         ) : (
           <EmptyState
-            title={t("今日の焚き火はオフになっています")}
-            body={t("設定 →「遊び機能」でオンにすると、ここで見られます")}
-            action={{ label: t("遊び機能の設定を開く"), icon: "gear", onPress: () => router.push({ pathname: "/settings", params: playSettingsParams("dailyFire") }) }}
+            title={t("今日の焚き火はいまは使えません")}
           />
         )}
       </Window>

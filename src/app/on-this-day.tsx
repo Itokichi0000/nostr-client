@@ -1,7 +1,5 @@
 // 遊び機能「去年の今日」（onThisDay・初期オン）：1 年前・2 年前…の今日に自分が書いた投稿を、年ごとに並べる。
 // 入り口はホームのカード（components/scene2/OnThisDayCard.tsx）。初期オンなので、メニューの「遊び場」には出さない（遊び場がだれのメニューにも出てしまうため）。オフのときは読み込まずに、オフだと知らせる
-import { playSettingsParams } from "@/lib/play/features";
-import { router } from "expo-router";
 import { useEffect } from "react";
 import { ScrollView, View } from "react-native";
 import { useShallow } from "zustand/react/shallow";
@@ -29,9 +27,7 @@ export default function OnThisDayScreen() {
           <Body />
         ) : (
           <EmptyState
-            title={t("去年の今日はオフになっています")}
-            body={t("設定 →「遊び機能」でオンにすると、ここで見られます")}
-            action={{ label: t("遊び機能の設定を開く"), icon: "gear", onPress: () => router.push({ pathname: "/settings", params: playSettingsParams("onThisDay") }) }}
+            title={t("去年の今日はいまは使えません")}
           />
         )}
       </Window>

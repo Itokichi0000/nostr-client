@@ -49,7 +49,6 @@ const playReact4: Dict = {
   // ── 合いの手
   "合いの手「{text}」を取り消す": "Remove chime-in \"{text}\"",
   "合いの手「{text}」を送る": "Send chime-in \"{text}\"",
-  "合いの手の並びを変える": "Edit chime-ins",
   "合いの手を 1 つ以上入れてください": "Enter at least one chime-in",
   "合いの手の並びを覚えました（{n} 個）": "Saved your chime-ins ({n})",
   "合いの手の並び": "Chime-ins",
@@ -63,7 +62,7 @@ const playReact4: Dict = {
   "{name} から ⚡ {sats} sats：{comment}": "⚡ {sats} sats from {name}: {comment}",
 
   // ── 今日の焚き火
-  "今日の焚き火はオフになっています": "Daily fire is turned off",
+  "今日の焚き火はいまは使えません": "Daily fire isn't available right now",
   "ログインすると、その日の焚き火が見られます": "Log in to see your daily fire",
   "もらった返信": "Replies received",
   "送った Zap": "Zaps sent",
@@ -89,7 +88,7 @@ const playReact4: Dict = {
   "今日の焚き火を知らせる時：{h} 時": "Daily fire notice: {h}:00",
 
   // ── 割り勘 Zap
-  "割り勘 Zap はオフになっています": "Split Zap is turned off",
+  "割り勘 Zap はいまは使えません": "Split Zap isn't available right now",
   "送る相手が見つかりません": "Couldn't find who to send to",
   "割り勘 Zap は、ウォレットをつないでいるときだけ送れます": "Split Zaps can only be sent with a connected wallet",
   "分ける人を足してください": "Add someone to split with",
@@ -115,7 +114,7 @@ const playReact4: Dict = {
 
   // ── 投げ銭の瓶
   "投げ銭の瓶を置く": "Put out a tip jar",
-  "投げ銭の瓶はオフになっています": "Tip jar is turned off",
+  "投げ銭の瓶はいまは使えません": "Tip jar isn't available right now",
   "瓶の題を入れてください": "Enter a title for the jar",
   "目標の額を 1 sats 以上で入れてください": "Enter a target of at least 1 sat",
   "瓶を置きました": "Your tip jar is out",

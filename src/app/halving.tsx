@@ -1,7 +1,5 @@
 // 半減期カウントダウン（遊び機能。初期オフ）：次の半減期までの残りのブロック数・目安の日数・いまの区間の進みぐあい。
 // 入り口はメニューの「遊び場」（lib/play/screens.ts）と、パソコンの右の列のカード。オフのときは読み込まずに、オフだと知らせる
-import { playSettingsParams } from "@/lib/play/features";
-import { router } from "expo-router";
 import { ScrollView } from "react-native";
 
 import { EmptyState } from "@/components/Placeholders";
@@ -26,9 +24,7 @@ export default function HalvingScreen() {
           </ScrollView>
         ) : (
           <EmptyState
-            title={t("半減期カウントダウンはオフになっています")}
-            body={t("設定 →「遊び機能」でオンにすると、ここで見られます")}
-            action={{ label: t("遊び機能の設定を開く"), icon: "gear", onPress: () => router.push({ pathname: "/settings", params: playSettingsParams("halving") }) }}
+            title={t("半減期カウントダウンはいまは使えません")}
           />
         )}
       </Window>

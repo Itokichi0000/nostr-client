@@ -98,8 +98,7 @@ const playDraw2: Dict = {
 
   // ── 投稿を画像にして共有（app/note-card.tsx・lib/imageOut.ts）
   "画像にして共有": "Share as image",
-  "「画像にして共有」はオフになっています": "“Share as image” is turned off",
-  "設定 →「遊び機能」でオンにすると、投稿を 1 枚の画像にできます": "Turn it on in Settings → Fun features to turn posts into images",
+  "「画像にして共有」はいまは使えません": "“Share as image” isn't available right now",
   "この投稿は見つかりませんでした": "Couldn’t find this post",
   "共有する画像の見本": "Preview of the image to share",
   "画像を保存": "Save image",

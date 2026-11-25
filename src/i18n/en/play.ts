@@ -5,7 +5,6 @@ import { plural } from "../plural";
 
 const play: Dict = {
   // ── 設定の一覧
-  "遊び機能": "Fun features",
   "演出オフ": "Effects off",
 
   // ── まとめて
@@ -13,7 +12,6 @@ const play: Dict = {
   "オフにすると、花火・粒などの演出を全部止めます": "Turning this off stops all effects such as fireworks and particles",
   "演出の音も、ここに従います": "Effect sounds follow this too",
   "端末の「視差効果を減らす」がオンのときも、演出は出しません。": "Effects are also hidden when Reduce Motion is on in your device settings.",
-  "{desc}（{host} に接続します）": "{desc} (connects to {host})",
 
   // ── まとまりの名前（lib/play/features.ts の PLAY_GROUPS）
   "便利な機能": "Handy features",
@@ -75,8 +73,7 @@ const play: Dict = {
   "みんなの動画を見る": "See videos from everyone",
   "フォローの人の動画": "Videos from people you follow",
   "みんなの動画": "Videos from everyone",
-  "ショート動画はオフになっています": "Short videos are turned off",
-  "設定 →「遊び機能」でオンにすると、ここで見られます": "Turn it on in Settings → Fun features to watch here",
+  "ショート動画はいまは使えません": "Short videos aren't available right now",
   "縦の短い動画がまだありません": "No short videos yet",
   "フォローしている人が縦の短い動画（NIP-71）を上げると、ここに並びます": "Vertical short videos (NIP-71) from people you follow will show up here",
   "ショート動画。縦にはらうと次の動画": "Short videos. Swipe up for the next one",
@@ -105,24 +102,11 @@ const play: Dict = {
   "遊び場": "Playground",
 
   // ── 演出をためす
-  "演出をためす": "Try the effects",
-  "演出をためす：{name}": "Try effect: {name}",
-  "煙": "Smoke",
   "火": "Fire",
-  "紙吹雪": "Confetti",
-  "絵文字の雨": "Emoji rain",
   "コイン": "Coins",
 
   // ── この端末の記録（lib/localStats.ts）
-  "この端末の記録": "Stats on this device",
   "この端末の Noroshi で数えたものだけです。端末の中にだけ置き、リレーには出しません。": "Only what Noroshi counted on this device. Kept on the device and never sent to relays.",
-  "今日の投稿": "Posts today",
-  "今日もらった反応": "Reactions received today",
-  "今日もらった Zap": "Zaps received today",
-  "連続投稿": "Posting streak",
-  "記録を消す": "Clear stats",
-  "この端末の記録を消しますか？": "Clear the stats on this device?",
-  "投稿数・もらった反応・連続投稿日数を、今日から数え直します。投稿そのものは消えません。": "Post counts, reactions received and your streak will restart from today. Your posts are not deleted.",
 
   // ── 表示モード（components/modes）
   "表示モード": "View mode",

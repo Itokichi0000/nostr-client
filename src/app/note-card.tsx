@@ -107,7 +107,7 @@ export default function NoteCardScreen() {
     <ScreenFrame>
       <Window title={t("画像にして共有")} onClose={goBack}>
         {!on ? (
-          <EmptyState title={t("「画像にして共有」はオフになっています")} body={t("設定 →「遊び機能」でオンにすると、投稿を 1 枚の画像にできます")} />
+          <EmptyState title={t("「画像にして共有」はいまは使えません")} />
         ) : !id || note === null ? (
           <EmptyState title={t("この投稿は見つかりませんでした")} />
         ) : !note || !card ? (

@@ -455,9 +455,8 @@ const settings: Dict = {
   "見つかった設定（{n}）": "Matching settings ({n})",
   // ── 設定の一覧をしぼった（2026-11-25）
   "通知と DM": "Notifications & DMs",
-  "音・演出・遊び": "Sound, effects & fun",
-  "効果音・Zap の花火・流れ星・遊び機能": "Sound effects, Zap fireworks, shooting stars, fun features",
-  "効果音・触覚・Zap の花火・流れ星・遊び機能": "Sound effects, haptics, Zap fireworks, shooting stars, fun features",
+  "効果音・演出を出す": "Sound effects and visual effects",
+  "効果音・触覚・演出を出す": "Sound effects, haptics and visual effects",
   "おやすみ時間・フォロー中だけ・キーワード・プッシュ通知": "Quiet hours, following only, keywords, push notifications",
   "既読・入力中・オンライン": "Read receipts, typing, online",
   "つなぐリレー・自分のリレー一覧・DM 用・検索用": "Relays, my relay list, DM and search relays",
@@ -472,10 +471,6 @@ const settings: Dict = {
   "枠つきのボタンでは、＋ の長押しで付きます。": "With framed buttons, long-press + to add it.",
   "Zap・キーワード・投稿の通知は出します。会話ごとの通知は、投稿の「⋯」で切れます。": "Zaps, keyword and post alerts still show. You can silence a thread from a post's \"⋯\".",
   "上の一覧にないものも {n} 個つないでいます。編集は下の「自分のリレー一覧」で。": "Also connected to {n} relays not in the list above. Edit them in \"My relay list\" below.",
-  "{on} / {all} オン": "{on} / {all} on",
-  "{label}の遊び機能": "{label} (fun features)",
-  "まとまりを押すと、機能をひとつずつオン・オフできます。": "Tap a group to turn its features on or off one by one.",
-  "押したところから出ます。": "Effects start from where you tap.",
 
   // ── アカウント
   "署名・DM の復号は、署名アプリに頼みます。": "Signing and DM decryption are handled by your signer app.",

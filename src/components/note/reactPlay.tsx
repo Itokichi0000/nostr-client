@@ -1,11 +1,9 @@
 // 反応の遊び機能（react4）のうち、投稿のメニューから開くもの：
 // - 合いの手（chimeIn。初期オン）：リアクションを選ぶところの上に、文字のリアクションの定型の並び（「わかる」「それな」など）。
-//   並びは 設定 →「遊び機能」の細かい設定で変えられる（lib/play/opts.ts の chimeIn.list）。送るのはふつうの kind 7（中身がその文字）
+//   並びは lib/play/opts.ts の chimeIn.list（2026-11-25 から設定の画面はない。はじめの並びのまま）。送るのはふつうの kind 7（中身がその文字）
 // - 連打リアクション（rapidReact。初期オフ）：投稿の「⋯」→「そのほか」→「連打する」。押した回数を数え、1 つの kind 7 に
 //   独自タグ ["noroshi-count", 回数]（1〜100。lib/play/reactMath.ts）を付けて送る。ほかのアプリでは、ふつうの 1 つのリアクション
-import { playSettingsParams } from "@/lib/play/features";
 import type { NDKEvent } from "@nostr-dev-kit/ndk";
-import { router } from "expo-router";
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
 
@@ -20,7 +18,6 @@ import { reactionLabel, useStatsStore } from "@/nostr/stats";
 import { useTheme } from "@/theme/ThemeProvider";
 import { Button } from "../Button";
 import { Kick } from "../Flair";
-import { Icon } from "../icons/Icon";
 import { MOTION, Squish } from "../motion";
 import { closeSheet, openSheet, type SheetItem } from "../overlay/ActionSheet";
 import { Txt } from "../Txt";
@@ -76,21 +73,6 @@ export function ChimeRow({ selected, onPick }: { selected: string[]; onPick: (te
           );
         })}
       </ScrollView>
-      <Squish
-        accessibilityRole="button"
-        accessibilityLabel={t("合いの手の並びを変える")}
-        hitSlop={8}
-        to={MOTION.pressIcon}
-        onPress={() => {
-          closeSheet();
-          router.push({ pathname: "/settings", params: playSettingsParams("chimeIn") });
-        }}
-      >
-        {/* 押せる部品とわかるよう、丸い地に載せる（並びを変える設定へ移る） */}
-        <View className="h-[28px] w-[28px] items-center justify-center rounded-full bg-chip">
-          <Icon name="sliders" size={15} tone="sub" />
-        </View>
-      </Squish>
     </View>
   );
 }

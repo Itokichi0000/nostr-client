@@ -73,7 +73,7 @@ const en: Dict = {
   "くすぶり": "Smoldering",
 
   // ── 画面・カード
-  "「{name}」はオフになっています": (v) => `“${v.name}” is turned off`,
+  "「{name}」はいまは使えません": (v) => `“${v.name}” isn't available right now`,
   "実績を解きました：{name}": (v) => `Achievement unlocked: ${v.name}`,
   "実績を {n} つ解きました": (v) => `Unlocked ${v.n} achievements`,
   "{name}：解いた": (v) => `${v.name}: unlocked`,
