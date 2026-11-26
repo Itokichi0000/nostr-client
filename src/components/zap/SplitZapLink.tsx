@@ -5,6 +5,7 @@ import { Pressable, View } from "react-native";
 
 import { t } from "@/i18n";
 import { usePlay } from "@/lib/play/flags";
+import { handOffSplitZap } from "@/lib/play/splitZapHandoff";
 import { Icon } from "../icons/Icon";
 import { Txt } from "../Txt";
 
@@ -17,7 +18,11 @@ export function SplitZapLink({ event, pubkey, sats, comment, disabled }: { event
       accessibilityLabel={t("割り勘で送る（ほかの人にも分ける）")}
       disabled={disabled}
       hitSlop={6}
-      onPress={() => router.push({ pathname: "/zap-split", params: { ...(event ? { event } : {}), pubkey, sats: String(sats), comment } })}
+      onPress={() => {
+        // 額とひとことは URL に書かずに渡す（URL の額・ひとことは「リンクから入ったもの」として出すので）
+        handOffSplitZap(event, pubkey, sats, comment);
+        router.push({ pathname: "/zap-split", params: { ...(event ? { event } : {}), pubkey } });
+      }}
       className="mx-[16px] mt-[10px] flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[10px]"
     >
       <Icon name="users" size={16} tone="accent" />
