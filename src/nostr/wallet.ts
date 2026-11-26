@@ -8,6 +8,7 @@ import { emitPlazaFx } from "@/lib/plazaFx";
 import { invoiceMsat } from "@/lib/content";
 import { cleanName } from "@/lib/format";
 import { markReacted, markZapped } from "@/lib/reactionFx";
+import { decodeLud06, invoiceDescribes, sendableProblem } from "@/lib/lnurl";
 import { isPrivateHost } from "@/lib/relayUrl";
 import { fetchNoRedirect, readTextUpTo, timeoutSignal } from "@/lib/safeFetch";
 import { parseUrl, safeEncode } from "@/lib/urlParts";
@@ -306,7 +307,7 @@ const originalSign = NDKEvent.prototype.sign as Sign;
 };
 
 type ZapperInternals = {
-  getLnInvoice: (zapRequest: NDKEvent, amount: number, data: { callback?: unknown; nostrPubkey?: unknown }) => Promise<string | null>;
+  getLnInvoice: (zapRequest: NDKEvent, amount: number, data: { callback?: unknown; nostrPubkey?: unknown; minSendable?: unknown; maxSendable?: unknown }) => Promise<string | null>;
   getZapSplits: () => { pubkey: string; amount: number }[];
 };
 
@@ -318,12 +319,19 @@ const providerOfRequest = new Map<string, string>();
 
 /**
  * 請求書の取得（NDK の getLnInvoice）も zapFetch と同じ守りで取りに行く。NDK はふつうの fetch で取りに行き、
- * 転送（家の中の機械に向けられることがある）を受け、返事の大きさにも上限がなかった
+ * 転送（家の中の機械に向けられることがある）を受け、返事の大きさにも上限がなかった。
+ * - 頼む額が、相手のサーバーの受け付ける範囲（minSendable〜maxSendable）の中か、頼む前に確かめる
+ * - 返ってきた請求書の description_hash が、送った Zap リクエストの文字列の SHA-256 と同じか確かめる（NIP-57 付録 B）。
+ *   違えば、ほかの支払いのための請求書なので払わない
  */
 (NDKZapper.prototype as unknown as ZapperInternals).getLnInvoice = async function (zapRequest, amount, data) {
   const callback = data?.callback;
   if (!isPublicHttps(callback)) throw new Error(t("相手の Lightning アドレスの請求書の取り先が安全ではありません"));
-  const nostr = encodeURIComponent(JSON.stringify(zapRequest.rawEvent()));
+  const range = sendableProblem(data, amount);
+  if (range === "low") throw new Error(t("相手の Lightning アドレスが受け取れる額より少ないので、送れません"));
+  if (range === "high") throw new Error(t("相手の Lightning アドレスが受け取れる額より多いので、送れません"));
+  const request = JSON.stringify(zapRequest.rawEvent());
+  const nostr = encodeURIComponent(request);
   const url = `${callback}${callback.includes("?") ? "&" : "?"}amount=${Math.round(amount)}&nostr=${nostr}`;
   const res = await fetchNoRedirect(url, { signal: timeoutSignal(15_000) });
   const body = await readLimited(res);
@@ -335,6 +343,7 @@ const providerOfRequest = new Map<string, string>();
     throw new Error(t("相手の Lightning アドレスの返事が読めません"));
   }
   if (typeof pr !== "string" || pr.length > 4096) throw new Error(t("相手の Lightning アドレスの返事に請求書がありません"));
+  if (!invoiceDescribes(pr, request)) throw new Error(t("相手のサーバーが、この Zap のものではない請求書を返しました。支払いはしていません"));
   if (typeof data.nostrPubkey === "string" && /^[0-9a-f]{64}$/.test(data.nostrPubkey) && zapRequest.id) {
     providerOfRequest.set(zapRequest.id, data.nostrPubkey);
     if (providerOfRequest.size > 50) providerOfRequest.delete(providerOfRequest.keys().next().value as string);
@@ -407,8 +416,19 @@ export function prefetchZap(lud16?: string | null) {
 export async function zapProviderPubkey(lud16: string): Promise<string | null | undefined> {
   const [name, domain] = lud16.split("@");
   if (!name || !domain || /[/?#\s@]/.test(domain)) return null;
+  return zapProviderAt(`https://${domain}/.well-known/lnurlp/${encodeURIComponent(name)}`);
+}
+
+/** 古い形の Lightning アドレス（lud06。LNURL の bech32）の、Zap の受領に署名する鍵。読めない・https でないものは null */
+export async function zapProviderPubkeyOfLud06(lud06: string): Promise<string | null | undefined> {
+  const url = decodeLud06(lud06);
+  if (!url || !isPublicHttps(url)) return null;
+  return zapProviderAt(url);
+}
+
+async function zapProviderAt(url: string): Promise<string | null | undefined> {
   try {
-    const res = await zapFetch(`https://${domain}/.well-known/lnurlp/${encodeURIComponent(name)}`);
+    const res = await zapFetch(url);
     if (res.status === 400) return null;
     if (res.status !== 200) return undefined;
     const spec = (await res.json()) as { nostrPubkey?: string };
