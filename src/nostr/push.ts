@@ -11,7 +11,9 @@ import { router } from "expo-router";
 import { Platform } from "react-native";
 
 import { NOTIFY_API_KEY, NOTIFY_SERVER_URL } from "@/config/notify";
+import { toast } from "@/components/overlay/Toast";
 import { kv } from "@/lib/kv";
+import { canRetryDelete, parsePending, pendingAfterRegister } from "@/lib/pushPending";
 import { usePrefs } from "@/lib/prefs";
 import { ndk } from "./ndk";
 import { signEvent } from "./signers";
@@ -32,6 +34,10 @@ const TOKEN_KEY = "sats-os-nostr.push.token";
 const LAST_TAP_KEY = "sats-os-nostr.push.lastTap";
 /** 最後に登録できた中身（同じなら登録し直さない。署名のたびに Face ID・署名アプリの確認を出さないように） */
 const LAST_REGISTERED_KEY = "sats-os-nostr.push.registered";
+/** 消せなかった登録（lib/pushPending.ts） */
+const PENDING_DELETE_KEY = "sats-os-nostr.push.pendingDelete";
+/** 登録を消す署名を待つ時間（署名アプリが返事をしないとき） */
+const DELETE_TIMEOUT_MS = 30_000;
 /** 中身が同じでも、これだけたったら登録し直す（サーバーの記録が消えていたとき用） */
 const REREGISTER_MS = 7 * 24 * 3600_000;
 
@@ -126,23 +132,51 @@ export async function registerPush(pubkey: string, relays: string[], marmotGroup
         return null;
       }
     })();
+    // 前に消せなかった登録を片づける：同じアカウントで入り直したなら、違うトークンの古い登録を消し直す
+    const pending = parsePending(kv.getItem(PENDING_DELETE_KEY));
+    if (pending && canRetryDelete(pending, signerPubkey, token)) {
+      if (await call("DELETE", { token: pending.token }).then(() => true, () => false)) kv.removeItem(PENDING_DELETE_KEY);
+    }
     if (last?.key === key && Date.now() - last.at < REREGISTER_MS) return "registered";
     await call("POST", body);
     kv.setItem(TOKEN_KEY, token);
     kv.setItem(LAST_REGISTERED_KEY, JSON.stringify({ key, at: Date.now() }));
+    // 同じトークンを登録し直せたら、前のアカウントの登録はこちらに付け替わった（消し直さなくてよい）
+    if (pending && !pendingAfterRegister(pending, token)) kv.removeItem(PENDING_DELETE_KEY);
     return "registered";
   } catch {
     return "error";
   }
 }
 
-/** ログアウト時に登録を消す */
-export async function unregisterPush() {
+/**
+ * ログアウト時に登録を消す。サーバーが受け付けた（2xx）ときだけ、端末のトークンを忘れる。
+ * 署名を断った・返事がなかったときは、消せなかった記録を残して（lib/pushPending.ts）、次に登録するときに片づける。
+ * 消せたら true
+ */
+export async function unregisterPush(): Promise<boolean> {
   const token = kv.getItem(TOKEN_KEY);
-  if (!token || !pushConfigured()) return;
-  await call("DELETE", { token }).catch(() => {});
+  if (!token || !pushConfigured()) return true;
+  const pubkey = ndk.signer ? ((await ndk.signer.user().catch(() => null))?.pubkey ?? null) : null;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("timeout")), DELETE_TIMEOUT_MS);
+      call("DELETE", { token }).then(
+        () => (clearTimeout(timer), resolve()),
+        (e) => (clearTimeout(timer), reject(e)),
+      );
+    });
+  } catch {
+    if (pubkey) kv.setItem(PENDING_DELETE_KEY, JSON.stringify({ token, pubkey, at: Date.now() }));
+    // 次のアカウントで登録し直すように（同じ中身でも送る）
+    kv.removeItem(LAST_REGISTERED_KEY);
+    toast(t("通知サーバーから、この端末の登録を消せませんでした（署名がされませんでした）。前のアカウントの通知が届き続けることがあります"), "error", { ms: 10_000 });
+    return false;
+  }
   kv.removeItem(TOKEN_KEY);
   kv.removeItem(LAST_REGISTERED_KEY);
+  if (parsePending(kv.getItem(PENDING_DELETE_KEY))?.token === token) kv.removeItem(PENDING_DELETE_KEY);
+  return true;
 }
 
 /** 通知をタップしたら、該当の投稿・会話を開く（data.url は /thread/…、/dm、/alerts） */
