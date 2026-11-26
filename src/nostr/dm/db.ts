@@ -24,6 +24,14 @@ function open(): SQLite.SQLiteDatabase {
   return db;
 }
 
+/** Web 版は暗号化した記録を開くのを待つ（db.web.ts）。SQLite はすぐ読めるので、いつでも読める */
+export function prepareDb(_owner: string): Promise<void> {
+  return Promise.resolve();
+}
+export function dbReady(_owner: string): boolean {
+  return true;
+}
+
 type Row = Omit<DmMessage, "members"> & { meta: string | null };
 
 export function loadMessages(owner: string): DmMessage[] {
