@@ -1,14 +1,24 @@
 #!/usr/bin/env python3
 """Owner-gated Claude implementer + independent read-only Codex reviewer."""
-import json, os, pathlib, subprocess, sys
+import fnmatch, json, os, pathlib, subprocess, sys
 
 R = pathlib.Path.cwd()
 issue = json.loads(pathlib.Path(os.environ["ISSUE_PATH"]).read_text())
 report_path = pathlib.Path(os.environ["REPORT_PATH"])
 summary_path = pathlib.Path(os.environ["SUMMARY_PATH"])
 review_path = report_path.parent / "codex-review.json"
-PROTECTED = (".github/", "scripts/ai_factory.py", "CLAUDE.md", "AGENTS.md",
-             "package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml")
+# Paths the agent must not touch. Anything that runs as code during checks (lint/typecheck/npm ci)
+# or in CI/build tooling is protected. Keep in sync with the PROTECTED check in
+# .github/workflows/ai-factory.yml (job "publish"), which re-checks the patch independently.
+PROTECTED = (".github/*", "CLAUDE.md", "AGENTS.md",
+             "package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", ".npmrc",
+             "eslint.config.js", "app.config.js", "babel.config.js", "metro.config.js",
+             "tailwind.config.js", "fingerprint.config.js",
+             "scripts/*", ".eas/*", "desktop/*", "server/package*.json")
+
+def is_protected(p):
+    while p.startswith("./"): p = p[2:]
+    return any(fnmatch.fnmatchcase(p, pat) for pat in PROTECTED)
 RULES = R / ".github/ai/engineering-rules.md"
 SCHEMA = R / ".github/ai/review-schema.json"
 
@@ -33,7 +43,7 @@ def status():
     for line in r.stdout.splitlines():
         files += line[3:].strip('"').split(" -> ")
     for p in files:
-        if p.startswith(".github/") or p in PROTECTED:
+        if is_protected(p):
             raise RuntimeError("AI modified protected file: "+p)
     return files
 

@@ -17,8 +17,14 @@ concurrency:
   group: ai-factory-${{ github.event.issue.number || inputs.issue_number }}
   cancel-in-progress: false
 
+# 2 つの job に分ける（書き込みの権限を、AI とリポジトリのコードが動く runner に置かない）：
+#   build   … AI（Claude・Codex）とチェック（npm ci・lint・typecheck）を動かす。権限は読むだけ。
+#             できた変更は git の patch にして artifact で渡す（この runner の中のもの・環境はあとに残らない）
+#   publish … 新しい runner で patch を受け取り、守る場所（PROTECTED）に触れていないかを自分で確かめ直してから、
+#             commit・push・PR を作る。ここでは npm もリポジトリのコード（scripts/ など）も動かさない
+# どちらも main への直接の push はしない（PR を作るだけ。merge は持ち主が見てから）。
 jobs:
-  build-and-review:
+  build:
     if: >-
       (github.event_name == 'issues' &&
        github.event.label.name == 'ai-build' &&
@@ -29,35 +35,32 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 65
     permissions:
-      contents: write
-      issues: write
-      pull-requests: write
+      contents: read
+      issues: read
     env:
       ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
-      AI_OWNER: Itokichi0000
-      BASE_BRANCH: main
-      AI_BRANCH: ai/issue-${{ github.event.issue.number || inputs.issue_number }}-run-${{ github.run_id }}
+      OUT_DIR: ${{ runner.temp }}/ai-out
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      # npm のキャッシュは使わない（この job で動いたコードが、ほかの実行に残るキャッシュを書き換えられないように）
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
-          cache: npm
 
-      - name: Install Claude Code and Codex
-        run: npm install -g @anthropic-ai/claude-code @openai/codex
+      - name: Install Claude Code and Codex (pinned)
+        run: npm install -g @anthropic-ai/claude-code@2.1.332 @openai/codex@0.172.0
 
-      - name: Obtain owner-created issue and create isolated branch
+      - name: Obtain owner-created issue
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          mkdir -p "$OUT_DIR"
           gh issue view "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --json number,title,body,author > "$RUNNER_TEMP/issue.json"
-          git switch -c "$AI_BRANCH"
 
       - name: Claude implementation and independent Codex review
         id: agents
@@ -65,51 +68,111 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           ISSUE_PATH: ${{ runner.temp }}/issue.json
-          REPORT_PATH: ${{ runner.temp }}/report.json
-          SUMMARY_PATH: ${{ runner.temp }}/summary.md
+          REPORT_PATH: ${{ runner.temp }}/ai-out/report.json
+          SUMMARY_PATH: ${{ runner.temp }}/ai-out/summary.md
         run: python3 scripts/ai_factory.py
 
-      - name: Create pull request without merging
+      # 変更を patch にする（gitignore されたものは入らない）。ここで作ったものは publish では「信用しないデータ」として扱う
+      - name: Export changes as a patch
         if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPORT_PATH: ${{ runner.temp }}/report.json
-          SUMMARY_PATH: ${{ runner.temp }}/summary.md
         run: |
           set -euo pipefail
-          if [[ ! -f "$REPORT_PATH" ]]; then
+          mkdir -p "$OUT_DIR"
+          git -c core.hooksPath=/dev/null -c core.fsmonitor= add -A
+          git -c core.hooksPath=/dev/null -c core.fsmonitor= diff --cached --binary --no-renames > "$OUT_DIR/ai.patch"
+          git rev-parse HEAD > "$OUT_DIR/base-sha"
+
+      - name: Upload patch and review results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ai-factory-${{ github.run_id }}
+          path: ${{ runner.temp }}/ai-out/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  publish:
+    needs: build
+    if: >-
+      always() && needs.build.result != 'skipped' && needs.build.result != 'cancelled' &&
+      ((github.event_name == 'issues' &&
+        github.event.label.name == 'ai-build' &&
+        github.actor == 'Itokichi0000' &&
+        github.event.issue.user.login == 'Itokichi0000') ||
+       (github.event_name == 'workflow_dispatch' &&
+        github.actor == 'Itokichi0000'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    env:
+      ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
+      BASE_BRANCH: main
+      AI_BRANCH: ai/issue-${{ github.event.issue.number || inputs.issue_number }}-run-${{ github.run_id }}
+      IN_DIR: ${{ runner.temp }}/ai-in
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        continue-on-error: true
+        with:
+          name: ai-factory-${{ github.run_id }}
+          path: ${{ runner.temp }}/ai-in
+
+      # ここから先は、この workflow に書いたコマンドだけを使う（npm・scripts/ など、リポジトリのコードは動かさない）
+      - name: Verify patch, commit, push and open pull request (no merge)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          report="$IN_DIR/report.json"
+          summary="$IN_DIR/summary.md"
+          patch="$IN_DIR/ai.patch"
+          if [[ ! -f "$report" || ! -f "$summary" || ! -f "$patch" ]]; then
             gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body "AI実行が完了できませんでした。Actionsのログをご確認ください: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             exit 1
           fi
-          if [[ -z "$(git status --porcelain --untracked-files=all)" ]]; then
+          if [[ ! -s "$patch" ]]; then
             gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body "AIはコード変更を作成しませんでした。Actionsのログをご確認ください。"
             exit 0
           fi
-          # 前の手順で動いたコード（依存の install スクリプト・eslint の設定など）が置いた git の hooks・設定で、
-          # GH_TOKEN を持つこの手順に入り込ませない（hooks を使わない・fsmonitor を動かさない）。
-          # これだけでは防ぎきれないので、main は GitHub のルール（PR とチェックが必須）で守ること（README 3 章）
+          # build と同じ base の上に当てる
+          base="$(tr -dc '0-9a-f' < "$IN_DIR/base-sha" | head -c 40)"
+          if [[ "$base" != "$(git rev-parse HEAD)" ]]; then
+            echo "::error::patch base $base does not match checkout"; exit 1
+          fi
+          git switch -c "$AI_BRANCH"
+          git -c core.hooksPath=/dev/null apply --index --whitespace=nowarn "$patch"
+          # 守る場所（scripts/ai_factory.py の PROTECTED と同じ）。build の確かめは信用せず、ここで確かめ直す
+          git diff --cached --name-only --no-renames -z > "$RUNNER_TEMP/changed"
+          python3 - "$RUNNER_TEMP/changed" <<'PY'
+          import fnmatch, sys
+          PROTECTED = (".github/*", "CLAUDE.md", "AGENTS.md",
+                       "package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", ".npmrc",
+                       "eslint.config.js", "app.config.js", "babel.config.js", "metro.config.js",
+                       "tailwind.config.js", "fingerprint.config.js",
+                       "scripts/*", ".eas/*", "desktop/*", "server/package*.json")
+          files = [f for f in open(sys.argv[1], "rb").read().decode("utf-8", "surrogateescape").split("\0") if f]
+          if not files:
+              sys.exit("empty patch")
+          bad = [f for f in files if any(fnmatch.fnmatchcase(f, p) for p in PROTECTED)]
+          if bad:
+              sys.exit("AI modified protected files: " + ", ".join(bad[:20]))
+          print("changed files:", len(files))
+          PY
+          draft="$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1])).get("draft");print("false" if d is False else "true")' "$report")"
           safe_git() { git -c core.hooksPath=/dev/null -c core.fsmonitor= -c core.sshCommand= "$@"; }
-          safe_git config user.name 'github-actions[bot]'
-          safe_git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          safe_git add -A
-          safe_git commit --no-verify -m "AI implementation for issue #$ISSUE_NUMBER"
+          safe_git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit --no-verify -m "AI implementation for issue #$ISSUE_NUMBER"
           gh auth setup-git
           safe_git push --no-verify -u origin "$AI_BRANCH"
-          draft="$(python3 -c 'import json,os;print(str(json.load(open(os.environ["REPORT_PATH"]))["draft"]).lower())')"
           pr_args=()
           if [[ "$draft" == "true" ]]; then pr_args+=(--draft); fi
-          pr_url="$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE_BRANCH" --head "$AI_BRANCH" --title "AI: issue #$ISSUE_NUMBER" --body-file "$SUMMARY_PATH" "${pr_args[@]}")"
+          pr_url="$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE_BRANCH" --head "$AI_BRANCH" --title "AI: issue #$ISSUE_NUMBER" --body-file "$summary" "${pr_args[@]}")"
           gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body "AI開発のPRができました: $pr_url"
           echo "AI Factory PR: $pr_url" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload structured review results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ai-factory-${{ github.run_id }}
-          path: |
-            ${{ runner.temp }}/report.json
-            ${{ runner.temp }}/summary.md
-            ${{ runner.temp }}/codex-review.json
-          if-no-files-found: ignore
-          retention-days: 14
