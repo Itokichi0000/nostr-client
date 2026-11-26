@@ -43,9 +43,12 @@ function agentClass() {
     // 既定の dispatcher は、fetch か WebSocket をはじめて使うときに作られる
     void globalThis.WebSocket;
     void globalThis.fetch;
-    const g = globalThis[Symbol.for("undici.globalDispatcher.1")];
-    const Agent = g?.constructor;
-    return typeof Agent === "function" && Agent.name === "Agent" ? Agent : null;
+    // Node 22・24 は .1、Node 26 からは .2 に Agent がある（.1 は古い形に合わせる包み）
+    for (const name of ["undici.globalDispatcher.2", "undici.globalDispatcher.1"]) {
+      const Agent = globalThis[Symbol.for(name)]?.constructor;
+      if (typeof Agent === "function" && Agent.name === "Agent") return Agent;
+    }
+    return null;
   } catch {
     return null;
   }
