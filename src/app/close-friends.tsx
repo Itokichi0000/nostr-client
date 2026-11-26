@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { FlatList, Pressable, View } from "react-native";
 
 import { Icon } from "@/components/icons/Icon";
-import { ONLINE_GREEN } from "@/components/dm/PresenceBar";
+import { ONLINE_GREEN } from "@/components/dm/OnlineDot";
 import { PersonRow } from "@/components/PersonRow";
 import { toast } from "@/components/overlay/Toast";
 import { EmptyState, SkeletonRows } from "@/components/Placeholders";

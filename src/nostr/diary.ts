@@ -22,7 +22,7 @@ export function jstDayKey(sec: number): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
 }
 
-/** 日本時間の朝（5〜10 時）の投稿か（ラジオ体操のハンコ。components/profile/RadioTaiso.tsx） */
+/** 日本時間の朝（5〜10 時）の投稿か */
 const isMorning = (sec: number) => {
   const h = Math.floor(((sec + 9 * 3600) % 86400) / 3600);
   return h >= 5 && h < 10;

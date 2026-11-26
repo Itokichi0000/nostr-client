@@ -8,7 +8,7 @@ import { useMinuteNow } from "@/lib/clock";
 import { cleanName } from "@/lib/format";
 import { isHttpUrl } from "@/lib/openUrl";
 import { ndk } from "./ndk";
-import { CHAT_D, chatUntil, MAX_CHAT_TEXT, newerPresence, ONLINE_D, ONLINE_TTL_SEC, presenceAlive, presenceFaces, readPresence, type ChatDuration, type Presence, type PresenceFace } from "./presenceMath";
+import { CHAT_D, chatUntil, MAX_CHAT_TEXT, newerPresence, ONLINE_D, ONLINE_TTL_SEC, presenceAlive, readPresence, type ChatDuration, type Presence } from "./presenceMath";
 import { signAndPublishReplaceable } from "./signers";
 
 export const STATUS_KIND = 30315 as NDKKind;
@@ -185,7 +185,7 @@ export async function setMusic(me: string, text: string, url?: string) {
 }
 
 
-// ── 今ひま・オンライン（presenceMath.ts。DM の上の列 components/dm/PresenceBar.tsx）
+// ── 今ひま・オンライン（presenceMath.ts。DM の一覧の行の札と緑の点。今ひまは狼煙ボタンから出す）
 
 /** その人のいまの今ひま（なければ null） */
 export function useChat(pubkey: string | undefined): Presence | null {
@@ -201,14 +201,6 @@ export function useOnline(pubkey: string | undefined): boolean {
   // 分ごとの時計（期限が来たら、遅くとも 1 分で出さなくなる）
   const now = useMinuteNow();
   return presenceAlive(p, now);
-}
-
-/** DM の上に並べる人（今ひま → オンライン）。allowed：並べてよい人（フォロー・ミュートでない・自分でない） */
-export function usePresenceFaces(allowed: (pubkey: string) => boolean): PresenceFace[] {
-  const chat = useStatusStore((st) => st.chatByPubkey);
-  const online = useStatusStore((st) => st.onlineByPubkey);
-  const minute = useMinuteNow();
-  return presenceFaces(chat, online, allowed, minute);
 }
 
 /** 今ひまを出す。text：ひとこと（空なら「話しかけて OK」）。choice の長さで消える */

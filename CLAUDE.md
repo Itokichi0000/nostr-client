@@ -2014,6 +2014,8 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 
 ### 10-74. ラジオたいそう皆勤賞（2026-10-31、ブランチ `claude/intelligent-wright-aqjnnn`）
 
+> **2026-11-26 にアプリから外した**（本人「ラジオ体操は一回消しましょう」）。カード（`RadioTaiso.tsx`）・皆勤賞の画面（`taiso-awards.tsx`）・`nostr/taiso.ts`・`config/taiso.json` を消した。通知サーバーの見張り番（`server/src/taiso*.js`）は残している。戻すときは git の履歴から。
+
 本人の思いつき「ラジオ体操で 10 日連続ポストで sats をもらえるようにしたら、ユーザーが最初に入ってくるインセンティブになる」。App Store のガイドライン 3.1.5（暗号資産のアプリは、SNS への投稿などの見返りに通貨を渡してはいけない）とずる（投稿の時刻は本人が決められる・アカウントはいくらでも作れる）を伝え、本人が「アプリの中はバッジ、sats は公式アカウントから手で Zap」の形を選んだ。内容は HISTORY.md の「ラジオたいそう皆勤賞」、動かし方は README 4 章「ラジオたいそう皆勤賞の見張り番」。ライブラリは足していない。
 
 - アプリ：公式アカウントは `src/config/taiso.json` の `official`（npub。空のあいだは皆勤賞のしくみを出さない。自動の確認は `EXPO_PUBLIC_TAISO_OFFICIAL`）、`badge`（d タグ）、`days`。読むのは `src/nostr/taiso.ts`（`TAISO_OFFICIAL`・`TAISO_COORD`・`streakOf`・`useTaisoAward`・`useTaisoAwardees`）。カードは `components/profile/RadioTaiso.tsx` の `TaisoStatus`、公式の一覧は `app/taiso-awards.tsx`
@@ -3241,6 +3243,8 @@ DM：
 - Safari（Web 版）で声が使えるか（WebCodecs の Opus の対応による。使えなければ案内が出る）
 
 ### 10-108. 今ひま・オンラインを DM の上に（2026-11-20、ブランチ `claude/magical-heisenberg-3w3gog`）
+
+> **2026-11-26 に DM の上の列（`PresenceBar`・`chatSheet`）を外した**（本人「DM 欄の今ひまコーナーいらない」）。今ひまはホームの狼煙ボタンから出し、DM の一覧の行の札と緑の点（`components/dm/OnlineDot.tsx`）、設定の「オンラインを出す」は残している。
 
 本人の依頼「みんながオンライン上でつながっている感じを出したい。各ユーザーがより身近に感じられるように」→「オンライン・オフラインのステータスや『今ひま』の設定をすると、DM の上にストーリーのように『今ひま・話しかけて』のアイコンが出る」。案（今ひまは自分で出して時間で消える／オンラインは初期オフで、秘密鍵を端末に保存したログインのときだけ／顔を押すと DM が開く／並ぶのはフォローしている人）を出して承認をもらった。内容は HISTORY.md の「今ひま・オンラインを DM の上に」。ライブラリは足していない（EAS Update で届く）。
 
