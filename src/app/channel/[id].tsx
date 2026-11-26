@@ -230,7 +230,7 @@ function Conversation({ channel, me }: { channel: Channel; me: string | null }) 
   );
   // いいねの数を数える（いつもの反応の数と同じしくみ）
   useEffect(() => {
-    if (chat.messages.length > 0) watchStats(chat.messages.map((e) => e.id).slice(-120), me);
+    if (chat.messages.length > 0) watchStats(chat.messages.slice(-120), me);
   }, [chat.messages, me]);
 
   const send = async () => {

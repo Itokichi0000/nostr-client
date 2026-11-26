@@ -78,8 +78,17 @@ export function useModeStats(feed: NoteFeed, ids: readonly string[]): Record<str
   const { statsByView } = feed;
   useEffect(() => statsByView(() => [...idsRef.current]), [statsByView]);
   const key = ids.join(",");
+  const eventsRef = useRef(feed.events);
   useEffect(() => {
-    if (key) watchStats(key.split(","), me);
+    eventsRef.current = feed.events;
+  }, [feed.events]);
+  useEffect(() => {
+    if (!key) return;
+    // 投稿そのものも渡す（Zap の受領の受け取った人が作者かを確かめる。stats.ts）
+    const want = new Set(key.split(","));
+    const byId = new Map<string, NDKEvent>();
+    for (const e of eventsRef.current) if (want.has(e.id)) byId.set(e.id, e);
+    watchStats([...want].map((id) => byId.get(id) ?? id), me);
   }, [key, me]);
   const list = useStatsStore(useShallow((s) => ids.map((id) => s.byId[id])));
   return useMemo(() => {

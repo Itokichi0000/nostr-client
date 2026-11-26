@@ -1,7 +1,7 @@
 import { NDKKind, NDKSubscriptionCacheUsage, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { FlashList } from "@shopify/flash-list";
 import { useLocalSearchParams } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { Loading } from "@/components/Cursor";
@@ -21,13 +21,15 @@ import { isMediaUrl } from "@/lib/mediaUrl";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { ListGuard } from "@/components/ListGuard";
 import { readZapReceipt } from "@/nostr/zapReceipt";
-import { isOwnZapProvider } from "@/nostr/zapProvider";
+import { useNote } from "@/nostr/eventCache";
+import { zapReceiptVerdict } from "@/nostr/zapProvider";
+import { zapRecipientsOf, type ZapVerdict } from "@/nostr/zapRecipients";
 import { useTheme } from "@/theme/ThemeProvider";
 import { openAddEmojiSheet } from "@/components/emoji/addEmojiSheet";
 import { t } from "@/i18n";
 
 type Tab = "like" | "repost" | "quote" | "zap";
-type Row = { key: string; pubkey: string; at: number; label?: string; url?: string; sats?: number; comment?: string; event?: NDKEvent };
+type Row = { key: string; pubkey: string; at: number; label?: string; url?: string; sats?: number; comment?: string; event?: NDKEvent; unverified?: boolean };
 
 /** 投稿に反応した人（いいね・リポスト・引用・Zap）の一覧。引用は X の「引用」のように、引用した投稿ごと出す */
 export default function ReactionsScreen() {
@@ -37,12 +39,22 @@ export default function ReactionsScreen() {
   const [tab, setTab] = useState<Tab>(() => (["like", "repost", "quote", "zap"].includes(firstTab ?? "") ? (firstTab as Tab) : "like"));
   const [events, setEvents] = useState<NDKEvent[]>([]);
   const [eose, setEose] = useState(false);
+  /** Zap の受領（確かめる前） */
+  const [zapEvents, setZapEvents] = useState<NDKEvent[]>([]);
+  /** Zap の受領（id）ごとの確かめの答え */
+  const [verdicts, setVerdicts] = useState<Record<string, ZapVerdict>>({});
+  /** 確かめを始めた受領 */
+  const asked = useRef(new Set<string>());
+  // 受け取った人が、この投稿の作者か zap タグの人かを確かめるため、投稿そのもの（署名を確かめた本物）を読む
+  const post = useNote(id);
 
   useEffect(() => {
     if (!id) return;
     const map = new Map<string, NDKEvent>();
+    const zaps = new Map<string, NDKEvent>();
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let zapTimer: ReturnType<typeof setTimeout> | null = null;
     // 人の名前で並べるので、署名を確かめてから（NDK は確かめる前に渡してくる。偽の写しが先に届いても、本物の写しを通す）
     const take = (e: NDKEvent) => {
       if (stopped || map.has(e.id)) return;
@@ -51,13 +63,10 @@ export default function ReactionsScreen() {
     };
     const gate = genuineGate((e) => {
       if (e.kind !== NDKKind.Zap) return take(e);
-      // Zap の受領は、書いたのが受け取った人（p タグ）の Zap のサーバーのものだけ（だれでも書ける偽の受領で、
-      // 大きな額で一覧の上に出させない。確かめられないものも出さない）
-      const recipient = e.tagValue("p");
-      if (!recipient) return;
-      void isOwnZapProvider(recipient, e.pubkey).then((ok) => {
-        if (ok) take(e);
-      });
+      // Zap の受領は、投稿が届いてから確かめる（下の effect）
+      if (stopped || zaps.has(e.id)) return;
+      zaps.set(e.id, e);
+      if (!zapTimer) zapTimer = setTimeout(() => ((zapTimer = null), setZapEvents([...zaps.values()])), 100);
     });
     // 書き手のない問い合わせなので、ふだん読むリレーにだけ聞く（反応の数と同じ。NDK に任せると DM 用リレー・部屋・検索のリレーにも送っていた）。
     // 反応のとても多い投稿でも受け取りすぎないよう、1 つのリレーから 1000 件まで
@@ -76,8 +85,22 @@ export default function ReactionsScreen() {
       stopped = true;
       sub.stop();
       if (timer) clearTimeout(timer);
+      if (zapTimer) clearTimeout(zapTimer);
     };
   }, [id]);
+
+  // Zap の受領を確かめる：受け取った人（p タグ）が、この投稿の作者か zap タグの人で（自分宛ての受領に、ほかの人の投稿の
+  // e タグを付けて額を出させない）、書いたのが受け取った人の Zap のサーバーのものだけ（だれでも書ける偽の受領で、大きな額で
+  // 一覧の上に出させない）。サーバーに聞けないものは額を出さず「?」にする
+  useEffect(() => {
+    if (!post || post.id !== id) return;
+    const recipients = zapRecipientsOf(post);
+    for (const e of zapEvents) {
+      if (asked.current.has(e.id)) continue;
+      asked.current.add(e.id);
+      void zapReceiptVerdict(e, recipients).then((v) => setVerdicts((s) => ({ ...s, [e.id]: v })));
+    }
+  }, [post, id, zapEvents]);
 
   // 引用（q タグでこの投稿を指す kind 1。NIP-18）。投稿の中身を出すので、署名を確かめてから並べる
   const [quotes, setQuotes] = useState<NDKEvent[]>([]);
@@ -112,6 +135,14 @@ export default function ReactionsScreen() {
 
   const rows = useMemo(() => {
     const out: Record<Tab, Row[]> = { like: [], repost: [], quote: [], zap: [] };
+    for (const e of zapEvents) {
+      const v = Object.hasOwn(verdicts, e.id) ? verdicts[e.id] : undefined;
+      if (v !== "ok" && v !== "unknown") continue;
+      const zap = readZapReceipt(e);
+      if (!zap || zap.eventId !== id) continue;
+      // 確かめられないものは額を出さない（だれでも書ける受領の額なので）
+      out.zap.push({ key: e.id, pubkey: zap.sender, at: e.created_at ?? 0, sats: v === "ok" ? zap.sats : undefined, comment: zap.comment, unverified: v !== "ok" });
+    }
     for (const e of [...quotes].sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0)))
       out.quote.push({ key: e.id, pubkey: e.pubkey, at: e.created_at ?? 0, event: e });
     const seen = new Set<string>();
@@ -127,9 +158,7 @@ export default function ReactionsScreen() {
         const url = isMediaUrl(emojiUrl) ? emojiUrl : undefined;
         out.like.push({ key: e.id, pubkey: e.pubkey, at, label, url });
       } else if (e.kind === NDKKind.Zap) {
-        const zap = readZapReceipt(e);
-        if (!zap || zap.eventId !== id) continue;
-        out.zap.push({ key: e.id, pubkey: zap.sender, at, sats: zap.sats, comment: zap.comment });
+        continue;
       } else {
         if (seen.has(`r:${e.pubkey}`)) continue;
         seen.add(`r:${e.pubkey}`);
@@ -138,7 +167,7 @@ export default function ReactionsScreen() {
     }
     out.zap.sort((a, b) => (b.sats ?? 0) - (a.sats ?? 0));
     return out;
-  }, [events, quotes, id]);
+  }, [events, quotes, id, zapEvents, verdicts]);
 
   const total = rows.zap.reduce((n, r) => n + (r.sats ?? 0), 0);
   const tabs: { id: Tab; label: string }[] = [
@@ -218,7 +247,7 @@ export default function ReactionsScreen() {
                             textShadowRadius: 0,
                           }}
                         >
-                          {formatNumber(item.sats ?? 0)}
+                          {item.unverified ? "?" : formatNumber(item.sats ?? 0)}
                         </Txt>
                       </View>
                     ) : (

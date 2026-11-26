@@ -67,6 +67,7 @@ const note: Dict = {
   "リアクション {n}件。押すと絵文字・スタンプを選ぶ、長押しで {quick} をすぐ送る": (v) => `${plural(v.n, "reaction", "reactions")}. Tap to pick emoji or stickers, long-press to send ${v.quick} right away`,
   "Zap {sats} sats。押すと既定の金額をすぐ送る（長押しで金額を選ぶ）": "Zap, {sats} sats. Tap to send the default amount (long-press to pick an amount)",
   "Zap {sats} sats。長押しで金額を選んですぐ送る": "Zap, {sats} sats. Long-press to pick an amount and send",
+  "確かめられない Zap": "unverified zaps",
   "その他の操作": "More actions",
   "のろしが {n} 人に継がれました。広がりを見る": (v) => `Reposted by ${plural(v.n, "person", "people")}. See how it spread`,
   "{n} 人が継いだ": (v) => plural(v.n, "repost", "reposts"),

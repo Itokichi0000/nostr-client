@@ -161,8 +161,9 @@ function NoteActions({ noteId, mine }: { noteId: string; mine: boolean }) {
   const event = useNote(noteId);
   const liked = useNoteStats(noteId).likedByMe;
   useEffect(() => {
-    watchStats([noteId], me);
-  }, [noteId, me]);
+    // 投稿が届いたら投稿ごと渡す（Zap の受け取った人を確かめる）
+    watchStats([event ?? noteId], me);
+  }, [noteId, me, event]);
   const pill = "h-[42px] flex-row items-center gap-[6px] rounded-full px-[16px]";
   const pillStyle = { borderWidth: 1.5, borderColor: "rgba(255,255,255,0.45)" };
   return (

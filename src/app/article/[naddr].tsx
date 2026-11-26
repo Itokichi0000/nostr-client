@@ -55,7 +55,8 @@ export default function ArticleScreen() {
   // いいね・リポスト・Zap の数と、自分が反応済みか
   const eventId = event?.id;
   useEffect(() => {
-    if (eventId) watchStats([eventId], me);
+    if (eventId && event) watchStats([event], me);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 同じ id の写しが替わっても聞き直さない
   }, [eventId, me]);
 
   const draft = event?.kind === ARTICLE_DRAFT_KIND;

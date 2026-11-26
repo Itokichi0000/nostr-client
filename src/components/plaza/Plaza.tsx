@@ -1025,7 +1025,15 @@ export function Plaza({ source, emptyText, emptyAction, emptySecondary }: Props)
   const livePostsRef = useRef(livePosts);
   useEffect(() => {
     livePostsRef.current = livePosts;
-    watchStats([...livePosts.keys()], me ?? null, livePosts);
+    // 投稿そのものも渡す（Zap の受領の受け取った人が作者かを確かめる）
+    const posts = new Map<string, NDKEvent>();
+    for (const pk of residents) {
+      const post = postOf(pk);
+      if (post?.id) posts.set(post.id, post);
+    }
+    for (const it of stripItems) posts.set(it.post.id, it.post);
+    watchStats([...livePosts.keys()].map((id) => posts.get(id) ?? id), me ?? null, livePosts);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- livePosts は residents・postOf・stripItems から作る
   }, [livePosts, me]);
   const { statsByView } = source;
   const [liveWindow] = useState(() => () => [...livePostsRef.current.keys()]);

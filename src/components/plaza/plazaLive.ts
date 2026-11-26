@@ -109,10 +109,11 @@ export function usePlazaLive(posts: ReadonlyMap<string, string>, active: boolean
           return;
         case NDKKind.Zap: {
           // 中の Zap リクエストと、受領の署名・書いたのが受け取った人の Zap のサーバーかを確かめたものだけ
-          // （だれでも書ける偽の受領で、大きな額の ⚡ を出さない）
+          // （だれでも書ける偽の受領で、大きな額の ⚡ を出さない）。受け取った人は、この投稿を書いた人だけ
+          // （自分宛ての受領に、ほかの人の投稿の e タグを付けて ⚡ を出させない）
           const zap = readZapReceipt(event);
           if (!zap || zap.eventId !== postId || zap.sender === me) return;
-          void isGenuineZapReceipt(event).then((ok) => {
+          void isGenuineZapReceipt(event, [author]).then((ok) => {
             if (ok) emit({ kind: "zap", author, postId, sats: zap.sats });
           });
           return;

@@ -19,6 +19,7 @@ import { ndk } from "./ndk";
 import { relaysFor } from "./relayUse";
 import { verified } from "./sigQueue";
 import { checkZapRequest, previewZapReceipt, type ZapInfo } from "./zapReceipt";
+import { zapRecipientsOf, type ZapVerdict } from "./zapRecipients";
 import { noticeEmojis } from "@/lib/play/emojiDexStore";
 
 export type NoteStats = {
@@ -26,6 +27,11 @@ export type NoteStats = {
   reposts: number;
   likes: number;
   zapSats: number;
+  /**
+   * 確かめられなかった Zap の数（受領を書いたのが受け取った人の Zap のサーバーか、聞けなかった・聞かない設定のもの）。
+   * 額は zapSats に足さない（だれでも書ける受領の額なので）。画面は「?」として出す
+   */
+  zapUnverified?: number;
   likedByMe: boolean;
   repostedByMe: boolean;
   /** 自分のリポスト（取り消すときに消すイベント） */
@@ -173,6 +179,8 @@ function forget(drop: string[]) {
     optimisticZaps.delete(id);
     askedAt.delete(id);
     authorOf.delete(id);
+    postOf.delete(id);
+    zapRecipients.delete(id);
     dropCandidates(id);
     checks.delete(id);
     wanted.delete(id);
@@ -197,6 +205,13 @@ export function trimStats(keep: Set<string>) {
 const askedAt = new Map<string, number>();
 /** 投稿の作者（わかるときだけ。作者の受け取りリレーにも聞く） */
 const authorOf = new Map<string, string>();
+/**
+ * 数えている投稿そのもの（watchStats に投稿を渡したとき）。Zap の受領の受け取った人が、投稿の作者・zap タグの人かを見るため。
+ * authorOf（リポストの p タグから作ることもある＝リポストした人が書ける）は使わない
+ */
+const postOf = new Map<string, NDKEvent>();
+/** 投稿の Zap を受け取れる人（作者と zap タグの人。中身から計算した id が合う投稿からだけ作る）。null は投稿が偽物 */
+const zapRecipients = new Map<string, string[] | null>();
 
 /** 数え直した回数。前のアカウントのときに始めた購読から遅れて届いた反応は数えない */
 let generation = 0;
@@ -214,6 +229,8 @@ export function resetStats() {
   optimisticZaps.clear();
   askedAt.clear();
   authorOf.clear();
+  postOf.clear();
+  zapRecipients.clear();
   candidates.clear();
   candidateCount = 0;
   checks.clear();
@@ -376,10 +393,34 @@ export function wantReactionDetail(id: string, faces: boolean) {
  * Zap の受領を信じてよいか（受領の署名・書いたのが受け取った人の Zap のサーバーか。zapProvider.ts）。
  * zapProvider.ts → wallet.ts → このファイルと読み込みの輪になるので、使うときに読む
  */
-function zapReceiptTrusted(event: NDKEvent): Promise<boolean> {
+function zapReceiptTrusted(event: NDKEvent, recipients: readonly string[] | null): Promise<ZapVerdict> {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { isGenuineZapReceipt } = require("./zapProvider") as typeof import("./zapProvider");
-  return isGenuineZapReceipt(event, false).catch(() => false);
+  const { zapReceiptVerdict } = require("./zapProvider") as typeof import("./zapProvider");
+  return zapReceiptVerdict(event, recipients, false).catch((): ZapVerdict => "bad");
+}
+
+/** メモリに覚えている投稿（画面に出したもの・取り寄せたもの）。読み込みの輪にならないよう、使うときに読む */
+function knownPost(id: string): NDKEvent | undefined {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { peekNote } = require("./eventCache") as typeof import("./eventCache");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { peekLoaded } = require("./eventLoader") as typeof import("./eventLoader");
+  return peekNote(id) ?? peekLoaded(id);
+}
+
+/**
+ * 投稿 id の Zap を受け取れる人。投稿がまだわからないときは null（その受領は「確かめられない」）。
+ * 中身から計算した id が合う投稿の作者だけを使う（id は作者の公開鍵も含めて計算するので、偽の写しで作者を差し替えられない）
+ */
+function zapRecipientsFor(id: string): string[] | null {
+  const held = zapRecipients.get(id);
+  if (held !== undefined) return held;
+  const post = postOf.get(id) ?? knownPost(id);
+  if (!post) return null;
+  const list = post.id === id && idMatchesContent(post) ? zapRecipientsOf(post) : null;
+  // 偽の写しだったときは覚えない（あとで本物の写しが渡されたら、そちらで作る）
+  if (list) zapRecipients.set(id, list);
+  return list;
 }
 
 function countZap(id: string, zap: ZapInfo, seen: Set<string>, me: string | null) {
@@ -388,6 +429,8 @@ function countZap(id: string, zap: ZapInfo, seen: Set<string>, me: string | null
   if (seen.has(requestKey)) return;
   seen.add(requestKey);
   const cur = draft(id);
+  // 先に「確かめられない」で数えた同じ Zap が、あとで確かめられた
+  if (seen.has(`zapunv:${zap.requestId}`) && (cur.zapUnverified ?? 0) > 0) cur.zapUnverified = (cur.zapUnverified ?? 0) - 1;
   const sats = zap.sats;
   const mine = !!me && zap.sender === me;
   const ahead = mine ? (optimisticZaps.get(id) ?? 0) : 0;
@@ -395,6 +438,16 @@ function countZap(id: string, zap: ZapInfo, seen: Set<string>, me: string | null
   if (ahead > 0 && sats <= ahead) optimisticZaps.set(id, ahead - sats);
   else cur.zapSats += sats;
   if (mine) cur.zappedByMe = true;
+}
+
+/** 確かめられなかった Zap：額は足さず、数だけ（同じ Zap リクエストは 1 回。あとで確かめられたものとも重ねない） */
+function countUnverifiedZap(id: string, zap: ZapInfo, seen: Set<string>) {
+  const requestKey = `zapreq:${zap.requestId}`;
+  const unverifiedKey = `zapunv:${zap.requestId}`;
+  if (seen.has(requestKey) || seen.has(unverifiedKey)) return;
+  seen.add(unverifiedKey);
+  const cur = draft(id);
+  cur.zapUnverified = (cur.zapUnverified ?? 0) + 1;
 }
 
 function apply(event: NDKEvent, me: string | null) {
@@ -452,11 +505,13 @@ function apply(event: NDKEvent, me: string | null) {
           if (!pre) break;
           const gen = generation;
           const live = () => gen === generation && watched.has(id);
+          // 受け取った人（p タグ）が、この投稿の作者か zap タグの人かも見る（自分宛ての受領で、ほかの人の投稿に額を足させない）
           void checkZapRequest(pre.request)
-            .then((ok) => ok && live() && zapReceiptTrusted(event))
-            .then((ok) => {
-              if (!ok || !live()) return;
-              countZap(id, pre.info, seen, me);
+            .then((ok): ZapVerdict | Promise<ZapVerdict> => (ok && live() ? zapReceiptTrusted(event, zapRecipientsFor(id)) : "bad"))
+            .then((verdict) => {
+              if (verdict === "bad" || !live()) return;
+              if (verdict === "ok") countZap(id, pre.info, seen, me);
+              else countUnverifiedZap(id, pre.info, seen);
               scheduleFlush();
             });
           break;
@@ -752,7 +807,16 @@ function sendBatch() {
  * まだ数えていない投稿の反応を取りに行く。結果は useNoteStats で読む。
  * authors（投稿の id → 作者）を渡すと、作者の受け取りリレー（つながっているもの）にも聞く
  */
-export function watchStats(ids: string[], me: string | null, authors?: ReadonlyMap<string, string>) {
+export function watchStats(posts: readonly (string | NDKEvent)[], me: string | null, authors?: ReadonlyMap<string, string>) {
+  const ids: string[] = [];
+  for (const p of posts) {
+    if (typeof p === "string") ids.push(p);
+    else if (p?.id) {
+      ids.push(p.id);
+      // 投稿そのものを渡されたら覚える（Zap の受け取った人を確かめる。同じ投稿の新しい写しで作り直さない）
+      if (!zapRecipients.has(p.id)) postOf.set(p.id, p);
+    }
+  }
   const fresh = ids.filter((id) => !watched.has(id));
   if (fresh.length === 0) return;
   fresh.forEach((id) => watched.add(id));
