@@ -1,2 +1,0 @@
-<!-- アイコンの形だけ（Android のテーマアイコン・通知のアイコン用。色は OS が付ける） -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><path d="M560 290 C 530 420 470 600 400 700 C 360 760 270 740 262 640 C 250 470 390 310 560 310 C 720 310 800 430 790 560 C 780 690 660 790 510 790" fill="none" stroke="#000" stroke-width="130" stroke-linecap="round" stroke-linejoin="round"/><circle cx="700" cy="150" r="53.6" fill="#000"/><circle cx="790" cy="96" r="37.9" fill="#000"/></svg>

@@ -643,18 +643,18 @@ async function createAccount(page, name, password) {
   return nip19.decode(npub.trim()).data;
 }
 
-/** 投稿画面の道具を押す（スマホの幅では「そのほかの道具」の中にあるものは、それを開いてから） */
-/** 投稿画面の「そのほか」（投稿の設定の一覧）を開く（もう開いていれば何もしない） */
+/** 投稿画面の道具・設定の札を押す（札は横にすべる並びの中。見えていなければ Playwright が寄せて押す） */
+/** 投稿画面の設定の札（横に並ぶ）が出るまで待つ。2026-11-27 までの「そのほか」の一覧を開く手助けの名残 */
 const composeMoreOpen = async (page) => (await page.getByTestId("compose-more-title").filter({ visible: true }).count().catch(() => 0)) > 0;
 async function openComposeMore(page) {
   if (await composeMoreOpen(page)) return;
-  await page.getByLabel("そのほかの道具").filter({ visible: true }).first().click();
+  await openComposeMore(page);
   await until(() => composeMoreOpen(page), "投稿画面の「そのほか」が開かない", 5000);
 }
 
 async function composeTool(page, label) {
   const direct = page.getByRole("button", { name: label, exact: true }).filter({ visible: true });
-  if ((await direct.count()) === 0) await page.getByLabel("そのほかの道具").filter({ visible: true }).first().click();
+  if ((await direct.count()) === 0) await openComposeMore(page);
   await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).first().click();
 }
 
@@ -1634,7 +1634,7 @@ test("投稿画面：予約とライブ配信が小さな iPhone でもすぐ押
   const page = await open(me, { width: 375, height: 667 });
   await page.goto(`${BASE}/compose`);
   // 予約・ライブ配信は「そのほか」の一覧にある（2026-11-19。札を横に並べると、はみ出して切れていた）
-  await page.getByLabel("そのほかの道具").filter({ visible: true }).first().click();
+  await openComposeMore(page);
   for (const label of ["予約して送る", "ライブ配信"])
     await until(
       async () => (await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) > 0,
@@ -2140,13 +2140,13 @@ test("新しく作ったアカウントで、そのまま投稿・いいね・�
   await page.goto(`${BASE}/user/${friend.pk}`);
   await unlock();
   await until(() => visible(page, "はじめまして、の相手"), "相手の投稿が出ない");
-  // 新しく作ったアカウントは、はじめの見た目（シンプル）：ハートを押すと ❤️（2026-11-19。長押しは絵文字を選ぶ）
+  // 新しく作ったアカウントは、はじめの見た目（もちもち。2026-11-27 に build 9 の形へ戻した）：＋ の長押しで ❤️ をすぐ送る
   // プロフィールの名刺（バッジ・のろしの記録）が読み込み終わって、投稿の位置が落ち着いてから押す
-  const likeButton = page.getByLabel(/^いいね \d+件。押すと/).filter({ visible: true }).first();
+  const likeButton = page.getByLabel(/^リアクション \d+件。押すと/).filter({ visible: true }).first();
   await likeButton.scrollIntoViewIfNeeded();
   await sleep(1500);
   await likeButton.scrollIntoViewIfNeeded();
-  await likeButton.click();
+  await likeButton.click({ delay: 800 });
   await sleep(300);
   await unlock();
   await until(async () => (await query({ kinds: [7], authors: [pk], "#e": [hello.id] })).length > 0, "新しいアカウントでいいねできない");
@@ -4335,7 +4335,36 @@ test("はじめての人：作ったばかりのアカウントのホームに�
   return page;
 });
 
-test("投稿の見た目：はじめはシンプル（区切り線のリスト・枠のないボタン）。ハートを押すと ❤️、もう一度で取り消し、長押しで絵文字を選ぶ。設定で投稿の並べ方をカードに変えられる", async () => {
+test("投稿の見た目：初めはもちもちのカード（build 9 の形）。区切り線のリストが初めの値だった版（6）のままの人はカードに移し、自分で選んだ人はそのまま", async () => {
+  const me = user("e2e-ui-v7-me");
+  const a = user("e2e-ui-v7-a");
+  await profile(a);
+  await contacts(me, [a]);
+  await note(a, "もちもちに戻った投稿", 120);
+  const page = await open(me, { prefs: { themeMode: "light" } });
+  await until(() => visible(page, "もちもちに戻った投稿"), "投稿が出ない", 15_000);
+  const setPrefs = async (uiStyle) => {
+    await page.evaluate((ui) => {
+      const raw = JSON.parse(localStorage.getItem("sats-os-nostr.prefs") || "{}");
+      const state = { ...(raw.state ?? {}) };
+      if (ui) state.uiStyle = ui;
+      else delete state.uiStyle;
+      localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state, version: 6 }));
+    }, uiStyle);
+    await page.reload();
+    await until(() => visible(page, "もちもちに戻った投稿"), "読み込み直したあと投稿が出ない", 15_000);
+  };
+  // 版 6 の初めの値（区切り線のリスト）のまま → もちもち
+  await setPrefs({ post: "simple", actions: "simple" });
+  await until(async () => (await page.getByTestId("post-frame-mochi").count()) > 0, "版 6 の初めの値のままの人が、もちもちに移らない");
+  // 版 6 で、片方だけ自分で変えていた人 → そのまま（リストのまま）
+  await setPrefs({ post: "simple", actions: "design" });
+  await until(async () => (await page.getByTestId("post-frame-flat").count()) > 0, "自分で選んだ見た目が、もちもちに変わってしまった");
+  if ((await page.getByTestId("post-frame-mochi").count()) > 0) throw new Error("自分で選んだリストなのに、カードがある");
+  return page;
+});
+
+test("投稿の見た目：シンプル（区切り線のリスト・枠のないボタン）を選んだ人は、その形。ハートを押すと ❤️、もう一度で取り消し、長押しで絵文字を選ぶ。設定で投稿の並べ方をカードに変えられる", async () => {
   const me = user("e2e-ui-me");
   const a = user("e2e-ui-a");
   await profile(a);
@@ -4403,24 +4432,24 @@ test("ワンタップのリアクション：ハートの長押しの一覧か�
   return page;
 });
 
-test("投稿画面：道具は名前つき（写真・メンション・落書き・そのほか）で、予約などは「そのほか」の一覧。選んだものは札で出る。小さな iPhone でもはみ出さない", async () => {
+test("投稿画面：build 9 の形（予約・消える・閲覧注意・投票の札が送るボタンの上に横に並び、写真・メンション・落書きは丸いボタン、送るボタンは「のろしを上げる」）。小さな iPhone でもはみ出さない", async () => {
   const me = user("e2e-compose-b");
   await profile(me);
   const page = await open(me, { width: 375, height: 667 });
   await goInApp(page, "/compose");
-  await composeBox(page).fill("案B の投稿画面");
-  for (const name of ["写真", "メンション", "落書き", "そのほか"]) if (!(await visible(page, name))) throw new Error(`道具の名前「${name}」が出ていない`);
+  await composeBox(page).fill("build 9 の投稿画面");
+  for (const name of ["画像・動画を添付", "メンションを入れる", "落書き"])
+    if ((await page.getByRole("button", { name, exact: true }).filter({ visible: true }).count()) !== 1) throw new Error(`丸いボタン「${name}」がない`);
+  if ((await page.getByLabel("そのほかの道具").count()) > 0) throw new Error("「そのほか」のボタンが残っている");
   const send = await page.getByRole("button", { name: "のろしを上げる", exact: true }).filter({ visible: true }).last().boundingBox();
   if (!send || send.x + send.width > 375) throw new Error(`375 の幅で、送るボタンがはみ出した（${JSON.stringify(send)}）`);
-  // 予約は、はじめは出ていない（「そのほか」の中）
-  if ((await page.getByRole("button", { name: "予約して送る", exact: true }).filter({ visible: true }).count()) > 0) throw new Error("「そのほか」を開く前から予約の札が並んでいる");
-  await openComposeMore(page);
+  if (!(await visible(page, "のろしを上げる"))) throw new Error("送るボタンの名前が「のろしを上げる」でない");
+  // 札ははじめから並んでいる（はみ出す分は横にすべる）
   for (const name of ["予約して送る", "消える投稿にする", "閲覧注意を付ける", "投票を作る"])
-    if ((await page.getByRole("button", { name, exact: true }).filter({ visible: true }).count()) !== 1) throw new Error(`「そのほか」に「${name}」がない`);
-  // 閲覧注意を選ぶと、一覧が閉じて札が出る。「そのほか」に数が付く
-  await page.getByRole("button", { name: "閲覧注意を付ける", exact: true }).filter({ visible: true }).first().click();
-  await until(async () => !(await composeMoreOpen(page)), "選んでも「そのほか」が閉じない");
-  await until(async () => (await page.getByRole("button", { name: "閲覧注意を付ける", exact: true }).filter({ visible: true }).count()) === 1, "選んだ閲覧注意が札で出ない");
+    if ((await page.getByRole("button", { name, exact: true }).count()) !== 1) throw new Error(`札の並びに「${name}」がない`);
+  // 閲覧注意を選ぶと、理由の欄が出る
+  await page.getByRole("button", { name: "閲覧注意を付ける", exact: true }).first().click();
+  await until(async () => (await page.getByLabel("閲覧注意の理由").filter({ visible: true }).count()) === 1, "閲覧注意を選んでも理由の欄が出ない");
   return page;
 });
 
@@ -4725,7 +4754,7 @@ test("タイムカプセル：封をした DM は、選んだ日に相手へ届�
   await page.goto(`${BASE}/dm/${peer.pk}`);
   await sleep(1000);
   await page.getByLabel("メッセージ", { exact: true }).fill("一か月後のあなたへ");
-  await page.getByLabel("そのほかの道具").click();
+  await page.getByLabel("そのほかの道具").filter({ visible: true }).first().click();
   await page.getByText("あとで送る（予約・タイムカプセル）", { exact: true }).filter({ visible: true }).first().click();
   await page.getByText("タイムカプセル", { exact: true }).filter({ visible: true }).click();
   await page.getByText("この日に届ける").click();
@@ -7741,7 +7770,7 @@ test("Amethyst・動画と写真：写真を添付して「写真として出す
   await page.goto(`${BASE}/compose`);
   // 添付がないあいだは選べない
   await sleep(500);
-  await page.getByLabel("そのほかの道具").filter({ visible: true }).first().click();
+  await openComposeMore(page);
   await until(() => composeMoreOpen(page), "「そのほか」が開かない");
   if ((await page.getByRole("button", { name: "写真として出す", exact: true }).count()) > 0) throw new Error("添付がないのに「写真として出す」が出ている");
   await page.locator("textarea").first().fill("丘の上の写真 #のろし");
@@ -8155,7 +8184,7 @@ test("手書き DM：描いたメモは送る前の欄に置き、送信で暗�
   await page.goto(`${BASE}/dm/${peer.pk}`);
   await sleep(1000);
   const before = blobs.size;
-  await page.getByLabel("そのほかの道具").click();
+  await page.getByLabel("そのほかの道具").filter({ visible: true }).first().click();
   await page.getByText("手書きメモを送る（暗号化）", { exact: true }).filter({ visible: true }).first().click();
   let box = await doodlePaper(page);
   await until(() => visible(page, "手書きメモ"), "手書きメモの見出しが出ない");
@@ -8165,7 +8194,7 @@ test("手書き DM：描いたメモは送る前の欄に置き、送信で暗�
   // 誤って閉じても、この会話の描きかけは残る
   await page.getByLabel("落書きを閉じる").click();
   await until(async () => (await page.getByLabel(/^落書きの紙/).filter({ visible: true }).count()) === 0, "手書きメモが閉じない");
-  await page.getByLabel("そのほかの道具").click();
+  await page.getByLabel("そのほかの道具").filter({ visible: true }).first().click();
   await page.getByText("手書きメモを送る（暗号化）", { exact: true }).filter({ visible: true }).first().click();
   box = await doodlePaper(page);
   await until(() => visible(page, "描きかけを戻しました"), "手書きメモの描きかけが戻らない");
@@ -8205,7 +8234,7 @@ test("手書き DM：描いたメモは送る前の欄に置き、送信で暗�
   // 送った側の画面に、絵で出る
   await until(async () => (await page.getByLabel(/暗号化された写真/).filter({ visible: true }).count()) > 0, "送ったメモが吹き出しに出ない", 10_000);
   // 送ったあとは、描きかけを残さない
-  await page.getByLabel("そのほかの道具").click();
+  await page.getByLabel("そのほかの道具").filter({ visible: true }).first().click();
   await page.getByText("手書きメモを送る（暗号化）", { exact: true }).filter({ visible: true }).first().click();
   await doodlePaper(page);
   if (await visible(page, "描きかけを戻しました")) throw new Error("送ったメモが、描きかけとして残っている");
@@ -11226,7 +11255,7 @@ test("色と投稿の見た目：明るさを夜にすると夜の色になる�
   const saved = await broken.evaluate(() => JSON.parse(localStorage.getItem("sats-os-nostr.prefs") ?? "{}").state);
   for (const k of ["palette", "postFrame", "postLayout", "actionStyle", "reactionStyle", "repostStyle", "skinLine", "skinCard"]) if (saved[k] !== undefined) throw new Error(`前の版の見た目の設定（${k}）が保存に残っている`);
   if (saved.skin !== "classic") throw new Error(`消した着せ替え（夜のポップ）が「いつもの」に戻らない：${saved.skin}`);
-  if (JSON.stringify(saved.uiStyle) !== JSON.stringify({ post: "simple", actions: "simple" })) throw new Error(`画面ごとの見た目の前の区切りが残っている：${JSON.stringify(saved.uiStyle)}`);
+  if (JSON.stringify(saved.uiStyle) !== JSON.stringify({ post: "simple", actions: "design" })) throw new Error(`画面ごとの見た目の前の区切りが残っている（知らない値は初めの値＝もちもちに）：${JSON.stringify(saved.uiStyle)}`);
   if (saved.accent !== "theme") throw new Error(`前の初期値（炎）が、デザインの色に移らない：${saved.accent}`);
   await broken.close();
   // 自分で選んでいたメインの色はそのまま
@@ -11925,7 +11954,7 @@ test("はじめての人：投稿のないアカウントのマイページが�
 // 画面の見回り（確認ではない）：TOUR=フォルダ で、スマホの幅で主な画面を撮って残す。見た目を直すときに使う
 // ─── もちもち・メニュー（2026-11-01） ───────────────
 
-test("メニュー：まとまりごとの一覧カード（名前とひとことの説明）。さがす欄で絞り込め、いちばん下の札から安全の設定が開く", async () => {
+test("メニュー：build 9 の 4 列のマス目（短い名前とひとこと、説明は読み上げのヒント）。さがす欄で絞り込め、いちばん下の札から安全の設定が開く", async () => {
   const me = user("e2e-menu-me");
   await profile(me);
   const page = await open(me);
@@ -11934,7 +11963,11 @@ test("メニュー：まとまりごとの一覧カード（名前とひとこ�
   for (const label of ["設定", "コミュニティ", "グループ", "チャンネル", "バッジ", "使い方", "安全（スパム対策）", "ホームのフィード", "アカウントの切り替え"])
     if ((await page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).count()) === 0) throw new Error(`メニューに「${label}」がない`);
   for (const label of ["おみくじ", "御朱印帳", "大喜利"]) if ((await page.getByRole("button", { name: label, exact: true }).count()) > 0) throw new Error(`外した「${label}」がメニューに残っている`);
-  for (const text of ["公開：リレーごとの部屋に参加して話す", "テーマごとの掲示板（投稿と返信）", "公開：だれでもすぐ書けるおしゃべり"]) if (!(await visible(page, text))) throw new Error(`メニューの一覧に「${text}」の説明がない`);
+  for (const text of ["テーマの掲示板", "チャットの部屋", "公開のおしゃべり"]) if (!(await visible(page, text))) throw new Error(`メニューのマス目に「${text}」のひとことがない`);
+  // 4 列のマス目（同じ行に「設定」と「ブックマーク」が横に並ぶ）
+  const a = await page.getByRole("button", { name: "設定", exact: true }).filter({ visible: true }).first().boundingBox();
+  const b = await page.getByRole("button", { name: "ブックマーク", exact: true }).filter({ visible: true }).first().boundingBox();
+  if (!a || !b || Math.abs(a.y - b.y) > 4 || b.x <= a.x) throw new Error(`メニューがマス目に並んでいない（${JSON.stringify({ a, b })}）`);
   // さがす：打った言葉に合うものだけ
   await page.getByLabel("機能をさがす").fill("チャット");
   await until(async () => (await page.getByRole("button", { name: "グループ", exact: true }).filter({ visible: true }).count()) > 0, "さがしても、合う機能が残らない");
@@ -12974,7 +13007,7 @@ if (process.env.TOUR) {
       await page.getByPlaceholder("いまどうしてる？").filter({ visible: true }).first().fill("今日は丘の上から合図を送ります");
       await sleep(400);
       await page.screenshot({ path: path.join(dir, "compose-typed.png") });
-      await page.getByLabel("そのほかの道具").filter({ visible: true }).first().click();
+      await openComposeMore(page);
       await sleep(500);
       await page.screenshot({ path: path.join(dir, "compose-more.png") });
     }
@@ -13965,6 +13998,8 @@ test("手紙モード：宛先のない手紙は送れず、返信で選ぶと�
   // 返信で手紙にする：印のタグと、宛先（p タグ）が付く。本文はそのまま
   await page.goto(`${BASE}/compose?reply=${target.id}`);
   await page.getByLabel("返信の本文").fill("お返事の手紙です");
+  // 返信先が読み込めてから送る（読み込む前に押すと「返信先の投稿がまだ読み込めていません」で止まる）
+  await until(() => visible(page, "返事を待っています"), "返信先の投稿が出ない", 15_000);
   await openComposeMore(page);
   await until(async () => (await page.getByRole("button", { name: "手紙にする", exact: true }).filter({ visible: true }).count()) > 0, "返信の画面に、手紙の札が出ない", 15_000);
   await post1Chip(page, "手紙にする");

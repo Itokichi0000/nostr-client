@@ -30,28 +30,17 @@
 
 ## アイコン
 
-原本は `assets/icon/noroshi-art.svg`（水色の地に、ずらした影のピンクの「の」と、のぼるけむりの泡。2026-11-16 から）。形だけの `assets/icon/noroshi-mark.svg` は、Android のテーマアイコンと通知のアイコンに使います。絵を変えたら、次の 2 つを順に流します。
-
-```bash
-node scripts/make-icon-art.mjs
-```
-
-```bash
-python3 scripts/make-app-icons.py
-```
-
-1 つ目（Playwright の Chromium）が SVG を 1024 四方の PNG（`noroshi-art.png`・`noroshi-mark.png`）にし、2 つ目（Pillow）がそこからほかの PNG と ICO を書き出します。
+原本は `assets/icon/noroshi-art.png`（2026-11-27 に build 9 の絵へ戻した。正方形の絵：水たばこから立ちのぼる紫のけむりが、人をつなぐ箱になって広がる）。ほかの PNG と ICO は、`python3 scripts/make-app-icons.py`（Pillow）がこの絵から書き出します。絵を差し替えたら、このスクリプトを流し直します。
 
 | ファイル | 用途 |
 |---|---|
-| `assets/icon/noroshi-art.svg` | 原本（`noroshi-art.png` はその PNG） |
-| `assets/icon/noroshi-mark.svg` | 形だけ（`noroshi-mark.png` はその PNG） |
+| `assets/icon/noroshi-art.png` | 原本 |
 | `assets/icon.png` | iPhone のアイコン（1024px・透明なし。角は OS が丸める） |
-| `assets/splash-icon.png` | 起動画面（地は絵と同じ水色 `#4dd6ff`。`app.json` の expo-splash-screen） |
+| `assets/splash-icon.png` | 起動画面（地は絵と同じ `#010101`） |
 | `favicon.ico`、`favicon-16/32/48.png` | ファビコン（Web 版は `assets/favicon.png` に 48px を使う） |
 | `apple-touch-icon.png`、`icon-192/512.png` | Web・PWA 用 |
-| `icon-maskable-192/512.png` | PWA の maskable アイコン用。絵を 72% に縮めて、真ん中の円に収めている |
-| `assets/android/` | Android 用。形が変わるアイコンの地（絵と同じ水色）と絵（丸く切っても泡が切れないよう 58% に縮める）、テーマアイコン・通知のアイコン（`noroshi-mark` の形） |
+| `icon-maskable-192/512.png` | PWA の maskable アイコン用。絵を 80% に縮めてセーフゾーンに収めている |
+| `assets/android/` | Android 用。形が変わるアイコンの地（絵と同じ黒）と絵（見える 2/3 に収める）、テーマアイコン・通知のアイコン（絵の明るいところの形） |
 | `desktop/icons/icon.png` | Mac アプリ用（1024 四方の中に、角を丸めた 824 四方の絵とうすい影） |
 
 ## 1. はじめての準備（Mac）
@@ -924,7 +913,6 @@ scripts/
   make-sounds.mjs     効果音（assets/sounds）を作り直す
   make-help-site.mjs  解説サイト（site/dist）を src/help/guide.json から作る
   deploy-site.sh      解説サイトを nsyte で Nostr に上げる（自分の Mac で）
-  make-icon-art.mjs   アイコンの原本の SVG を PNG にする
   make-app-icons.py   アイコン（iPhone・Web・Android・Mac）を assets/icon/noroshi-art.png から作り直す
   stamps/             のろしスタンプの絵（art.mjs）と PNG の書き出し（render.mjs）
   make-stamp-module.mjs  assets/stamps の PNG から src/nostr/stamps/data.ts を作る

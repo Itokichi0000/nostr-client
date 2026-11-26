@@ -9,8 +9,11 @@ export type UiArea = "post" | "actions";
 
 export type UiStyle = Record<UiArea, UiChoice>;
 
-/** 初めの値：飾りなし（ホームの案B。2026-11-19） */
-export const DEFAULT_UI_STYLE: UiStyle = { post: "simple", actions: "simple" };
+/** 初めの値：もちもち（build 9 の見た目。2026-11-27 本人の依頼で、区切り線のリスト（2026-11-19 のホームの案B）から戻した） */
+export const DEFAULT_UI_STYLE: UiStyle = { post: "design", actions: "design" };
+
+/** 2026-11-19〜11-27 の初めの値（prefs の版 7 で、このままの人だけもちもちに移す） */
+export const LEGACY_SIMPLE_UI_STYLE: UiStyle = { post: "simple", actions: "simple" };
 
 /** 設定の画面に並べる順と名前（英語は src/i18n/en/settings.ts） */
 export const UI_AREAS: { id: UiArea; label: string; simple: string; design: string }[] = [
