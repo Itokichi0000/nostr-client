@@ -4,6 +4,7 @@
 // 確かめそのものは nostr-tools（NDK と同じ @noble の実装）に任せ、自前の暗号処理はしない
 import type { NDKEvent } from "@nostr-dev-kit/ndk";
 import { getEventHash, verifyEvent, type NostrEvent } from "nostr-tools/pure";
+import { kv } from "@/lib/kv";
 
 /** done：確かめ終わった（先に回す列に移したとき、同じものが 2 つの列に入るので、あとの方は飛ばす） */
 type Job = { raw: NostrEvent; resolve: (ok: boolean) => void; done: boolean };
@@ -89,7 +90,61 @@ function remember(id: string, sig: string, ok: boolean) {
   known.delete(id);
   known.set(id, { sig, ok });
   if (known.size > MAX_KNOWN) known.delete(known.keys().next().value!);
-  if (ok) onGenuine(id);
+  if (ok) {
+    saveGenuine(id, sig);
+    onGenuine(id);
+  }
+}
+
+/**
+ * 本物と確かめたイベントを端末に覚える（id の頭 40 文字と署名の頭 24 文字）。開くたびに、前に確かめた同じ投稿・通知・プロフィールの
+ * 署名を確かめ直していて、iPhone（Hermes）では 1 件 10〜20ms、開いて 10 秒のうち 4 秒ほど JS のスレッドが埋まっていた（2026-11-26）。
+ * 使うのは、中身から計算した id が同じときだけ（id は書いた人・時刻・中身のハッシュなので、id が合えば、前に確かめた本物と同じ中身）。
+ * 署名が違う写し（署名だけ壊した偽物）は当たらないので、今までどおり確かめて偽物として扱う。偽物は覚えない
+ */
+const GENUINE_KEY = "noroshi.sig.genuine.v1";
+const MAX_SAVED = 4000;
+const SAVED_LEN = 64;
+const SAVE_AFTER_MS = 15_000;
+const savedKey = (id: string, sig: string) => id.slice(0, 40) + sig.slice(0, 24);
+let saved: Set<string> | null = null;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+function savedSet(): Set<string> {
+  if (saved) return saved;
+  saved = new Set();
+  try {
+    const s = kv.getItem(GENUINE_KEY) ?? "";
+    for (let i = 0; i + SAVED_LEN <= s.length; i += SAVED_LEN) saved.add(s.slice(i, i + SAVED_LEN));
+  } catch {}
+  return saved;
+}
+
+function saveGenuine(id: string, sig: string) {
+  if (id.length !== 64 || sig.length < 24) return;
+  const set = savedSet();
+  const k = savedKey(id, sig);
+  if (set.has(k)) return;
+  set.add(k);
+  if (set.size > MAX_SAVED) set.delete(set.values().next().value!);
+  if (!saveTimer) {
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      try {
+        kv.setItem(GENUINE_KEY, [...savedSet()].join(""));
+      } catch {}
+    }, SAVE_AFTER_MS);
+  }
+}
+
+/** 最後のアカウントのログアウト：覚えた記録を消す（見ていた投稿がわかるため。forgetAccount.ts） */
+export function forgetGenuineRecords() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = null;
+  saved = new Set();
+  try {
+    kv.removeItem(GENUINE_KEY);
+  } catch {}
 }
 
 /** この id の本物の署名を確かめたことがあるか */
@@ -126,6 +181,14 @@ export function verifyRawInSlices(raw: NostrEvent, soon = false): Promise<boolea
   if (hit && hit.sig === raw.sig) {
     verifyCounters.reused += 1;
     return Promise.resolve(hit.ok && sameContent(raw));
+  }
+  // 前に開いたときに本物と確かめたもの（中身から計算した id も同じとき）
+  if (raw.id && raw.sig && savedSet().has(savedKey(raw.id, raw.sig)) && sameContent(raw)) {
+    verifyCounters.reused += 1;
+    known.delete(raw.id);
+    known.set(raw.id, { sig: raw.sig, ok: true });
+    if (known.size > MAX_KNOWN) known.delete(known.keys().next().value!);
+    return Promise.resolve(true);
   }
   const key = `${raw.id}:${raw.sig}`;
   const pending = inflight.get(key);
@@ -181,7 +244,9 @@ export function setOnGenuine(fn: (id: string) => void) {
 export async function verified(event: NDKEvent, soon = true): Promise<boolean> {
   if (!event.id || !event.sig || isForged(event.id, event.sig)) return false;
   const raw = event.rawEvent() as NostrEvent;
-  // NDK の「確かめ済み」は id だけで決めることがある（eventIdFix.ts）。中身から計算した id と合うときだけ信じる
+  // NDK の「確かめ済み」は id だけで決めることがある（eventIdFix.ts）。中身から計算した id と合うときだけ信じる。
+  // 合わないときは偽物の印（id と署名の組）を付けない：本物の id と署名のまま中身だけ書き換えた写しで印を付けると、
+  // あとから届く本物（同じ id と署名）まで偽物として捨ててしまう
   if (!sameContent(raw)) return false;
   if (event.signatureVerified === true) return true;
   // 使う前の確かめは、NDK が後回しで確かめている列より先に回す（soon が false：急がないもの。後回しの列で確かめる）

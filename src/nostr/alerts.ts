@@ -111,6 +111,7 @@ function markReady(owner: string, timedOut = false) {
   flushItems();
   useAlertsStore.setState({ ready: true, timedOut });
   catchUpFireworks(owner);
+  if (wantAll) backfill(owner);
 }
 
 function reactionGlyph(event: NDKEvent): { label: string; url?: string }[] | undefined {
@@ -237,7 +238,7 @@ function dropPending() {
  * 本物の写しは onEventDup にしか来ない（前はそこで捨てていた）。確かめているあいだに届いた署名の違う写しは取っておき、
  * 先の写しが偽物だったら、それを確かめる
  */
-const checking = new Map<string, { sig: string | undefined; others: NDKEvent[] }>();
+const checking = new Map<string, { sig: string | undefined; first?: NDKEvent; others: NDKEvent[] }>();
 /** 1 つの id について取っておく写しの数 */
 const MAX_OTHER_COPIES = 3;
 /** 先に届いた写しが偽物で、まだ本物を見ていない id（あとから届く署名の違う写しを確かめる） */
@@ -246,13 +247,14 @@ const MAX_FAILED = 500;
 
 function add(event: NDKEvent, owner: string) {
   if (seenEvents.has(event.id) || event.pubkey === owner) return;
+  if (event.created_at && event.created_at < oldestSeen) oldestSeen = event.created_at;
   // Zap の受領は、中の Zap リクエストの署名をその場で確かめず、下の確かめ（署名の確かめの列）と一緒に確かめる。
   // 受領は開いたときにまとめて何百と届き、その場で確かめると JS が数秒止まっていた（2026-11-26）
   const zap = event.kind === NDKKind.Zap ? previewZapReceipt(event) : null;
   const item = event.kind === NDKKind.Zap ? zapAlert(zap?.info ?? null, owner, event.tags.filter((t) => t[0] === "p").at(-1)?.[1], event.created_at ?? 0) : classify(event, owner);
   if (!item) return;
   seenEvents.add(event.id);
-  const wait = { sig: event.sig, others: [] as NDKEvent[] };
+  const wait = { sig: event.sig, first: event, others: [] as NDKEvent[] };
   checking.set(event.id, wait);
   // 署名を確かめてから出す。NDK は確かめる前に渡してくるので、確かめないと、ほかの人の名前でのいいね・返信や、
   // 自分の Lightning アドレスのサーバーを名乗った偽の Zap（花火・音つき）を出してしまう。
@@ -294,8 +296,11 @@ let wantAll = false;
 
 /** 通知の一覧・星座を開いたときに呼ぶ。読んだ通知も確かめて出す（新しいものから、後回しの列で） */
 export function wantAllAlerts() {
+  openMain?.();
   if (wantAll) return;
   wantAll = true;
+  const st = useAlertsStore.getState();
+  if (st.owner && st.ready) backfill(st.owner);
   const list = deferred.sort((a, b) => b.at - a.at);
   deferred = [];
   if (list.length === 0) return;
@@ -343,7 +348,10 @@ function addCopy(raw: NDKEvent | NostrEvent, relay: NDKRelay | undefined, owner:
   if (!raw.id || !raw.sig) return;
   const wait = checking.get(raw.id);
   if (wait) {
-    if (raw.sig !== wait.sig && wait.others.length < MAX_OTHER_COPIES && !wait.others.some((o) => o.sig === raw.sig))
+    // 署名が違う写しと、署名は同じでも中身の違う写し（NDK に id を計算させていないので、中身だけ書き換えた写しが先に届くことがある）
+    const f = wait.first;
+    const differs = raw.sig !== wait.sig || (f !== undefined && (raw.content !== f.content || raw.created_at !== f.created_at || raw.pubkey !== f.pubkey || raw.kind !== f.kind || raw.tags.length !== f.tags.length));
+    if (differs && wait.others.length < MAX_OTHER_COPIES && !wait.others.some((o) => o.sig === raw.sig && o.content === raw.content))
       wait.others.push(copyOf(raw, relay));
     return;
   }
@@ -401,21 +409,90 @@ function catchUpFireworks(owner: string) {
   for (const item of missed) firework(item, owner);
 }
 
+/**
+ * 開いたときにリレーごとに読む通知の数。前は 300 で、自分宛ての反応の多いアカウントでは、開いて 1 秒のあいだに
+ * 1,000 件近くが届き、受け取る（id の計算）だけで iPhone の JS が 0.5 秒ほど止まっていた（2026-11-26）。
+ * それより前の通知は、通知の一覧を開いたときに読む（backfill）。未読の数（99+ まで）にはこれで足りる
+ */
+const INITIAL_LIMIT = 100;
+const BACKFILL_LIMIT = 200;
+/** 通知の本体の購読に届いた、いちばん古い時刻（backfill はここより前を読む） */
+let oldestSeen = Infinity;
+let backfillSub: NDKSubscription | null = null;
+let backfilled = false;
+
+/** 通知の一覧を開いた：開いたときに読んだ分より前の通知を、1 回だけ読む */
+function backfill(owner: string) {
+  if (backfilled || !Number.isFinite(oldestSeen)) return;
+  backfilled = true;
+  backfillSub = subscribeRole(
+    {
+      kinds: [NDKKind.Text, NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Reaction, NDKKind.Zap],
+      "#p": [owner],
+      until: oldestSeen,
+      limit: BACKFILL_LIMIT,
+    },
+    {
+      closeOnEose: true,
+      cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
+      skipVerification: true,
+      dontSaveToCache: true,
+      onEvent: (e) => add(e, owner),
+      onEventDup: (e, relay) => addCopy(e, relay, owner),
+    },
+    "general",
+  );
+}
+
+/**
+ * 通知の本体の購読は、アプリを読み込んでから少したってから始める。開いた直後はタイムラインの読み込み・最初の描画と重なり、
+ * 同じ量を受け取っても何倍も時間がかかって、JS が 0.5 秒ほど止まっていた（2026-11-26）。未読の数は少し遅れて出る。
+ * 通知の一覧を先に開いたときは、すぐ始める（wantAllAlerts）
+ */
+const LOADED_AT = Date.now();
+const MAIN_AFTER_MS = 2500;
+let mainTimer: ReturnType<typeof setTimeout> | null = null;
+let openMain: (() => void) | null = null;
+
+/** コメント・バッジ・投票の答えの購読は、開いて少したってから（急がない。通知の本体・タイムラインと重ねない） */
+const EXTRA_DELAY_MS = 4000;
+let extraTimer: ReturnType<typeof setTimeout> | null = null;
+
 /** refresh：作り直し（キーワード通知の項目と購読はそのまま） */
 export function startAlerts(owner: string, refresh = false) {
-  if (!refresh && useAlertsStore.getState().owner === owner && sub) return;
+  if (!refresh && useAlertsStore.getState().owner === owner && (sub || mainTimer)) return;
   if (refresh) stopMain(true);
   else stopAlerts();
   const lastSeen = Number(kv.getItem(lastSeenKey(owner)) ?? 0);
   useAlertsStore.setState((s) => ({ owner, items: refresh ? s.items : {}, lastSeen, ready: false, timedOut: false }));
   liveSince = Infinity;
   unreadSeen = 0;
+  if (mainTimer) clearTimeout(mainTimer);
+  mainTimer = null;
+  const wait = refresh ? 0 : LOADED_AT + MAIN_AFTER_MS - Date.now();
+  if (wait > 0) {
+    openMain = () => {
+      if (mainTimer) clearTimeout(mainTimer);
+      mainTimer = null;
+      openMain = null;
+      if (useAlertsStore.getState().owner === owner) openAlerts(owner, refresh);
+    };
+    mainTimer = setTimeout(openMain, wait);
+  } else openAlerts(owner, refresh);
+  if (!refresh) {
+    startKeywordAlerts(owner, usePrefs.getState().alertWords);
+    postKey = "";
+    startPostAlerts(owner, usePrefs.getState().postAlerts);
+  }
+}
+
+function openAlerts(owner: string, refresh: boolean) {
   // 自分宛ての反応は、ふだん読むリレー（アプリのリレー・自分のリレー一覧）にだけ聞く（DM 用リレー・部屋などには送らない）
   sub = subscribeRole(
     {
       kinds: [NDKKind.Text, NDKKind.Repost, NDKKind.GenericRepost, NDKKind.Reaction, NDKKind.Zap],
       "#p": [owner],
-      limit: 300,
+      limit: INITIAL_LIMIT,
     },
     {
       closeOnEose: false,
@@ -423,6 +500,10 @@ export function startAlerts(owner: string, refresh = false) {
       // 署名は add() が確かめる（まだ読んでいないものはすぐ、読んだものは一覧を開いてから）。NDK にも全部を確かめさせると、
       // 読んだ通知（何百件）まで後回しの列に積まれる。確かめていないものは端末のキャッシュに入れない
       skipVerification: true,
+      // id を中身から計算し直すのも add() の確かめ（verified()）に任せる。NDK にも計算させると、開いたときに届く数百件で
+      // 0.25 秒ほど JS が止まっていた（2026-11-26）。中身を書き換えた写しが先に届いても、verified() は偽物の印を付けないので、
+      // あとから届く本物の写し（onEventDup → addCopy）を通す
+      skipValidation: true,
       dontSaveToCache: true,
       onEvent: (e) => add(e, owner),
       onEventDup: (e, relay) => addCopy(e, relay, owner),
@@ -431,21 +512,30 @@ export function startAlerts(owner: string, refresh = false) {
     "general",
   );
   // NIP-22 のコメント・バッジ・出欠・投票の答え（alertsExtra.ts。ほかの通知と同じく add で確かめてから出す）
-  startExtraAlerts(owner, (e) => add(e, owner));
+  if (extraTimer) clearTimeout(extraTimer);
+  extraTimer = setTimeout(
+    () => {
+      extraTimer = null;
+      if (useAlertsStore.getState().owner === owner) startExtraAlerts(owner, (e) => add(e, owner));
+    },
+    refresh ? 0 : EXTRA_DELAY_MS,
+  );
   // リレーにつながっていないと EOSE が来ないので、読み込み中の影をいつまでも出さない
   if (readyTimer) clearTimeout(readyTimer);
   readyTimer = setTimeout(() => markReady(owner, true), READY_TIMEOUT_MS);
-  if (!refresh) {
-    startKeywordAlerts(owner, usePrefs.getState().alertWords);
-    postKey = "";
-    startPostAlerts(owner, usePrefs.getState().postAlerts);
-  }
 }
 
 /** keepKeyword：作り直すときは、キーワード通知の項目を残す（検索リレーには聞き直さないので） */
 function stopMain(keepKeyword = false) {
   sub?.stop();
   sub = null;
+  if (mainTimer) clearTimeout(mainTimer);
+  mainTimer = null;
+  openMain = null;
+  backfillSub?.stop();
+  backfillSub = null;
+  if (extraTimer) clearTimeout(extraTimer);
+  extraTimer = null;
   stopExtraAlerts();
   if (readyTimer) clearTimeout(readyTimer);
   readyTimer = null;
@@ -454,6 +544,8 @@ function stopMain(keepKeyword = false) {
   checking.clear();
   deferred = [];
   failedIds.clear();
+  oldestSeen = Infinity;
+  backfilled = false;
   useAlertsStore.setState((s) => ({
     owner: null,
     items: keepKeyword ? Object.fromEntries(Object.entries(s.items).filter(([, i]) => i.type === "keyword" || i.type === "post" || i.type === "reminder")) : {},

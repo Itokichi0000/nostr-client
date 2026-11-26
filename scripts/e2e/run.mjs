@@ -9659,8 +9659,8 @@ test("Amethyst・リレー通信：rate-limited で断られた通知の購読�
   // いいねの先は、どこにも出ていない投稿（ほかの読み込み（反応の数など）に混ざって届かないように）
   const mine = { id: bytesToHex(sha256(new TextEncoder().encode(`not-shown-${Date.now()}`))) };
   const refusedBefore = (await statsAt(RELAY)).refused;
-  // 通知の購読（自分宛ての反応を 300 件）だけを断る
-  await configRelay({ closeNext: [{ match: { "#p": [me.pk], kinds: [7], limit: 300 }, reason: "rate-limited: slow down", count: 1 }] });
+  // 通知の購読（自分宛ての反応を 100 件。alerts.ts の INITIAL_LIMIT）だけを断る
+  await configRelay({ closeNext: [{ match: { "#p": [me.pk], kinds: [7], limit: 100 }, reason: "rate-limited: slow down", count: 1 }] });
   try {
     const page = await open(me);
     await until(async () => (await statsAt(RELAY)).refused > refusedBefore, "通知の購読が断られない（テストの準備）", 10_000);
