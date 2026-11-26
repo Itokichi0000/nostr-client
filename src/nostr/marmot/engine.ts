@@ -12,6 +12,7 @@ import { feedback } from "@/lib/feedback";
 import { cleanName } from "@/lib/format";
 import { writeRelayUrls } from "../dm/store";
 import { isMuted } from "../mute";
+import { isFollowing } from "../myFollows";
 import { relaysFor } from "../relayUse";
 import { AccountChangedError } from "../signers";
 import { knownWriteRelays } from "../userRelays";
@@ -850,7 +851,30 @@ export async function watchMarmotHistory(
 
 // ── 招待 ──
 
-/** 端末に置いてある招待を読み直して、画面に出す形にする */
+type InvitePreview = Pick<MarmotInvite, "name" | "description" | "relays" | "joinable">;
+/** 中を読んだ招待（id ごと）。動いている Marmot ごとに持つ（アカウントを替えたら読み直す） */
+const invitePreviews = new WeakMap<Running, Map<string, InvitePreview>>();
+
+/** 招待の中身（グループの名前など）を読む。知らない人から届いたものは、本人が開くまで読まない */
+async function readInvitePreview(r: Running, rumor: WelcomeRumor): Promise<InvitePreview> {
+  let cache = invitePreviews.get(r);
+  if (!cache) invitePreviews.set(r, (cache = new Map()));
+  const hit = cache.get(rumor.id);
+  if (hit) return hit;
+  const [joinable, preview] = await Promise.all([r.client.canJoinInvite(rumor as never), r.client.previewWelcome(rumor as never)]);
+  const out: InvitePreview = {
+    name: cleanName(preview.group?.name ?? "").slice(0, 80) || t("名前のないグループ"),
+    description: cleanName(preview.group?.description ?? "").slice(0, 300),
+    relays: [...(preview.group?.relays ?? preview.relays ?? [])],
+    joinable,
+  };
+  cache.set(rumor.id, out);
+  return out;
+}
+
+/** 端末に置いてある招待を読み直して、画面に出す形にする。
+ * フォローしていない人の招待は、ここでは中を読まない（知らない人が送った大きなデータを、何もしないうちに解かせない）。
+ * 画面で開いたときに previewMarmotInvite で読む */
 export async function refreshInvites(): Promise<void> {
   const r = running;
   if (!r) return;
@@ -861,22 +885,33 @@ export async function refreshInvites(): Promise<void> {
     for (const w of stored) {
       if (isMuted(w.rumor.pubkey)) continue;
       const rumor = w.rumor as WelcomeRumor;
-      const [joinable, preview] = await Promise.all([r.client.canJoinInvite(rumor as never), r.client.previewWelcome(rumor as never)]);
-      invites.push({
-        id: rumor.id,
-        from: rumor.pubkey,
-        at: w.receivedAt,
-        name: cleanName(preview.group?.name ?? "").slice(0, 80) || t("名前のないグループ"),
-        description: cleanName(preview.group?.description ?? "").slice(0, 300),
-        relays: [...(preview.group?.relays ?? preview.relays ?? [])],
-        joinable,
-      });
+      const base = { id: rumor.id, from: rumor.pubkey, at: w.receivedAt };
+      const cached = invitePreviews.get(r)?.get(rumor.id);
+      if (!cached && !isFollowing(rumor.pubkey)) {
+        invites.push({ ...base, name: t("まだ開いていない招待"), description: "", relays: [], joinable: false, previewed: false });
+        continue;
+      }
+      try {
+        invites.push({ ...base, ...(cached ?? (await readInvitePreview(r, rumor))), previewed: true });
+      } catch {
+        // 読めない招待は出さない（ほかの招待は出す）
+      }
     }
     invites.sort((a, b) => b.at - a.at);
     if (running === r) useMarmot.setState({ invites });
   } catch {
     // 読めなければ、いまの一覧のまま
   }
+}
+
+/** 知らない人からの招待を、画面で開いたときに読む（読めたら一覧を描き直す） */
+export async function previewMarmotInvite(inviteId: string): Promise<void> {
+  const r = running;
+  if (!r) return;
+  const stored = await welcomeStore(r.owner).getItem(inviteId);
+  if (!stored || isMuted(stored.rumor.pubkey)) return;
+  await readInvitePreview(r, stored.rumor as WelcomeRumor);
+  if (running === r) await refreshInvites();
 }
 
 /** 招待を受けて参加する。参加したグループの id を返す */
