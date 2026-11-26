@@ -3408,6 +3408,8 @@ DM：
 - 公開リレーでの重さは、iPhone シミュレーターを公開リレーの設定でビルドし、コミットしない仕掛けで `diagnostics.ts` の記録をアプリの中のファイル（`expo-file-system` の Documents）に書いて、`xcrun simctl get_app_container … data` で取り出して見られる（Release では console.log がシステムのログに出ない）
 - はらう・引く動きは `lib/gesturePhysics.ts`（`claims`・`rubberBand`・`commits`・`springVelocity`・`exitDuration`・`armedAt`）にそろえる。新しくはらう動きを足すときも、これを使う（画面ごとに境目・ばねの計算を書かない）
 - Zap の受領の中のリクエストの署名は、その場で確かめない（`zapReceipt.ts` の `previewZapReceipt`・`checkZapRequest`、`sigQueue.ts` の `verifyRawInSlices`）。読んだ通知の署名は、通知の一覧・星座を開くまで確かめない（`alerts.ts` の `wantAllAlerts`）。開いた直後に何百件を急ぎの列に積むと、iPhone で数秒止まる（2026-11-26）
+- 本物と確かめたイベントは `sigQueue.ts` が端末に覚える（`noroshi.sig.genuine.v1`、id の頭 40 文字＋署名の頭 24 文字、4000 件）。次に開いたとき、中身から計算した id が同じなら確かめ直さない。偽物は覚えない。最後のログアウトで `forgetGenuineRecords`。`verified()` は id が中身と合わないとき偽物の印を付けない（本物と同じ id・署名の写しまで捨てるため）
+- 開いた直後に重ねない：通知の本体の購読は読み込みから 2.5 秒あと（`alerts.ts` の `MAIN_AFTER_MS`。通知の一覧を開いたらすぐ）、コメントなどは 4 秒あと、知らない人の調べは 6 秒あと（`shield.ts` の `FIRST_LOOKUP_AFTER_MS`）。開いたときに読む通知はリレーごとに 100 件（`INITIAL_LIMIT`）、それより前は一覧を開いたときに 1 回だけ読む（`backfill`）。通知の本体は `skipValidation`（id の計算も add() の verified() に任せる）。足した種類の通知も `skipVerification`・`dontSaveToCache`
 【要確認】：
 
 - iPhone で、シンプルの投稿の下のボタン（数の字を細く・アイコンと数の間を 4）・リポストの見出しの字下げが見やすいか
