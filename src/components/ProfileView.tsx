@@ -54,7 +54,6 @@ import { NoteList } from "./NoteList";
 import { ProfileBadges } from "./ProfileBadges";
 import { ProfilePlayCards } from "./profile/play/host";
 import { ProfileHighlights } from "./profile/ProfileHighlights";
-import { RadioTaiso } from "@/components/profile/RadioTaiso";
 import { ReceivedZaps } from "@/components/profile/ReceivedZaps";
 import { toast } from "./overlay/Toast";
 import { BodyText, Txt } from "./Txt";
@@ -536,10 +535,9 @@ function ProfileHeader({
 
           <View className="gap-[12px] px-[12px] pb-[14px] pt-[12px]">
             {isMe ? null : <PersonNoteCard pubkey={pubkey} />}
-            {/* 本人が留めた投稿は、大きなカード（ラジオたいそう・のろしの記録）より先に */}
+            {/* 本人が留めた投稿は、大きなカード（のろしの記録）より先に */}
             <PinnedNotes pubkey={pubkey} />
             <ProfileBadges pubkey={pubkey} />
-            <RadioTaiso pubkey={pubkey} />
             <NoroshiRecord pubkey={pubkey} />
             {/* 遊び機能のカード（オンにしたものだけ。components/profile/play） */}
             <ProfilePlayCards pubkey={pubkey} isMe={isMe} />

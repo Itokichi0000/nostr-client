@@ -2014,6 +2014,8 @@ main の取り込み：このブランチ（10-63・10-64）はまだ PR にな�
 
 ### 10-74. ラジオたいそう皆勤賞（2026-10-31、ブランチ `claude/intelligent-wright-aqjnnn`）
 
+> **2026-11-26 にアプリから外した**（本人「ラジオ体操は一回消しましょう」）。カード（`RadioTaiso.tsx`）・皆勤賞の画面（`taiso-awards.tsx`）・`nostr/taiso.ts`・`config/taiso.json` を消した。通知サーバーの見張り番（`server/src/taiso*.js`）は残している。戻すときは git の履歴から。
+
 本人の思いつき「ラジオ体操で 10 日連続ポストで sats をもらえるようにしたら、ユーザーが最初に入ってくるインセンティブになる」。App Store のガイドライン 3.1.5（暗号資産のアプリは、SNS への投稿などの見返りに通貨を渡してはいけない）とずる（投稿の時刻は本人が決められる・アカウントはいくらでも作れる）を伝え、本人が「アプリの中はバッジ、sats は公式アカウントから手で Zap」の形を選んだ。内容は HISTORY.md の「ラジオたいそう皆勤賞」、動かし方は README 4 章「ラジオたいそう皆勤賞の見張り番」。ライブラリは足していない。
 
 - アプリ：公式アカウントは `src/config/taiso.json` の `official`（npub。空のあいだは皆勤賞のしくみを出さない。自動の確認は `EXPO_PUBLIC_TAISO_OFFICIAL`）、`badge`（d タグ）、`days`。読むのは `src/nostr/taiso.ts`（`TAISO_OFFICIAL`・`TAISO_COORD`・`streakOf`・`useTaisoAward`・`useTaisoAwardees`）。カードは `components/profile/RadioTaiso.tsx` の `TaisoStatus`、公式の一覧は `app/taiso-awards.tsx`
@@ -3242,6 +3244,8 @@ DM：
 
 ### 10-108. 今ひま・オンラインを DM の上に（2026-11-20、ブランチ `claude/magical-heisenberg-3w3gog`）
 
+> **2026-11-26 に DM の上の列（`PresenceBar`・`chatSheet`）を外した**（本人「DM 欄の今ひまコーナーいらない」）。今ひまはホームの狼煙ボタンから出し、DM の一覧の行の札と緑の点（`components/dm/OnlineDot.tsx`）、設定の「オンラインを出す」は残している。
+
 本人の依頼「みんながオンライン上でつながっている感じを出したい。各ユーザーがより身近に感じられるように」→「オンライン・オフラインのステータスや『今ひま』の設定をすると、DM の上にストーリーのように『今ひま・話しかけて』のアイコンが出る」。案（今ひまは自分で出して時間で消える／オンラインは初期オフで、秘密鍵を端末に保存したログインのときだけ／顔を押すと DM が開く／並ぶのはフォローしている人）を出して承認をもらった。内容は HISTORY.md の「今ひま・オンラインを DM の上に」。ライブラリは足していない（EAS Update で届く）。
 
 - 形：NIP-38 のユーザーステータス（kind 30315）。今ひまは d = `noroshi-chat`（本文はひとこと 60 文字まで、expiration は 26 時間まで）、オンラインは d = `noroshi-online`（本文 `online`、expiration は 10 分後）。下ろすときは本文を空にする。名前は `customEvents.ts` の `CUSTOM_D.chatStatus`・`onlineStatus`、形は `docs/custom-events.md`
@@ -3434,6 +3438,8 @@ DM：
 - 「あなたも」は `/story-new?addyours=<id>&prompt=<お題>`。「あなたも」で上げた Kemuri には q タグを付けない（引用のカードになる）
 - 見る画面のダブルタップは、ほかの人の Kemuri で署名できるときだけ 260ms 待つ（それ以外は押してすぐ進む）
 - 封をした動画の Kemuri はまだ開けない（表紙か「動画」の文字だけ）。通知サーバーは、封をしたコメントを「新しい DM」として鳴らす
+- ハイライトの色・絵文字・並び順（2026-11-26）：タグは `noroshi-color`（`src/theme/highlightLook.ts` の id。知らない id は読み飛ばして `fallbackHighlightColor(d)`）・`noroshi-emoji`（`cleanHighlightEmoji` を通す）・`noroshi-pos`（大きいものが先）。読み書きは `storyHighlightTags.ts` だけ。ハイライトの色を直に書いてよいのは `highlightLook.ts` だけ。色の id を消す・変えない（上がっているまとまりの色が変わる。足すのはよい）。プロフィールの並びは `sortHighlightSets`、表紙は `HighlightCover` に `color={highlightColorOf(set)}` を渡す
+- 「NEW」の印は人のまとまりだけ・端末の中だけ（`noroshi.highlights.seen.<見る人>`、`markHighlightSeen` は見る画面を開いたとき）。ログアウトで `forgetHighlightSeen`（`forgetAccountData`）
 
 【要確認】（実機で確かめてほしいこと）：
 

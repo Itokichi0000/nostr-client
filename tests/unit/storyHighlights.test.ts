@@ -4,7 +4,15 @@ import { test } from "node:test";
 
 import {
   canHighlightStory,
+  cleanHighlightColor,
+  cleanHighlightEmoji,
   cleanHighlightTitle,
+  fallbackHighlightColor,
+  frontHighlightPos,
+  isHighlightNew,
+  readHighlightPos,
+  sortHighlightSets,
+  HIGHLIGHT_NEW_SEC,
   highlightAsStoryTags,
   highlightIds,
   highlightItemKind,
@@ -22,6 +30,7 @@ import {
   MAX_HIGHLIGHT_TITLE,
 } from "../../src/nostr/storyHighlightTags";
 import { CUSTOM_D } from "../../src/nostr/customEvents";
+import { HIGHLIGHT_COLOR_IDS } from "../../src/theme/highlightLook";
 
 const id = (n: number) => n.toString(16).padStart(64, "0");
 const story = { id: id(1), text: "夕焼け", image: { url: "https://example.com/a.jpg", mime: "image/jpeg", dim: "1080x1920", hash: "ab".repeat(32) } };
@@ -130,4 +139,73 @@ test("名前は 30 字まで・空は null。並びは先頭に足し、上限�
   assert.equal(ids[0], id(100 + MAX_HIGHLIGHTS + 4));
   // 壊れた e タグ・重なりは読まない
   assert.deepEqual(highlightIds([["e", "bad"], ["e", id(1)], ["e", id(1)], ["p", id(2)]]), [id(1)]);
+});
+
+// ─── 色・絵文字・並び順・「NEW」（noroshi-color・noroshi-emoji・noroshi-pos） ───
+
+test("色は表にある id だけ。知らない id は読み飛ばし、d から決めた色（いつも同じ）になる", () => {
+  assert.equal(cleanHighlightColor("sakura"), "sakura");
+  assert.equal(cleanHighlightColor("rainbow"), null);
+  assert.equal(cleanHighlightColor(""), null);
+  const d = "noroshi-highlight-abc123def456";
+  assert.equal(fallbackHighlightColor(d), fallbackHighlightColor(d));
+  assert.ok(HIGHLIGHT_COLOR_IDS.includes(fallbackHighlightColor(d)));
+  assert.equal(readHighlightSet({ tags: [["d", d], ["noroshi-color", "rainbow"], ["e", id(1)]] })?.color, undefined, "知らない色を読まない");
+  assert.equal(readHighlightSet({ tags: [["d", d], ["noroshi-color", "mint"]] })?.color, "mint");
+});
+
+test("表紙の絵文字は 8 文字まで。空白・改行・英数字・向きを変える記号を含むものは捨てる", () => {
+  assert.equal(cleanHighlightEmoji(" 🔥 "), "🔥");
+  assert.equal(cleanHighlightEmoji("👨‍👩‍👧"), "👨‍👩‍👧");
+  assert.equal(cleanHighlightEmoji("🌸🌸🌸🌸🌸🌸🌸🌸🌸"), null);
+  assert.equal(cleanHighlightEmoji("ab"), null);
+  assert.equal(cleanHighlightEmoji("🔥 🔥"), null);
+  assert.equal(cleanHighlightEmoji("🔥‮"), null);
+  assert.equal(cleanHighlightEmoji(""), null);
+});
+
+test("並び順は整数の文字列だけ。大きいものが先、同じなら新しく書き換えたものが先", () => {
+  assert.equal(readHighlightPos("3"), 3);
+  assert.equal(readHighlightPos("-2"), -2);
+  assert.equal(readHighlightPos("1.5"), null);
+  assert.equal(readHighlightPos("9999999999"), null);
+  assert.equal(readHighlightPos("x"), null);
+  const sorted = sortHighlightSets([
+    { d: "a", createdAt: 300 },
+    { d: "b", pos: 2, createdAt: 100 },
+    { d: "c", createdAt: 400 },
+    { d: "e", pos: 1, createdAt: 500 },
+  ]);
+  assert.deepEqual(sorted.map((s) => s.d), ["b", "e", "c", "a"]);
+  assert.equal(frontHighlightPos([{ pos: 2 }, {}]), 3);
+  assert.equal(frontHighlightPos([{}, {}]), 1);
+  assert.equal(frontHighlightPos([]), 1);
+});
+
+test("まとまりのタグ：色・絵文字・並び順を書き、undefined は前のまま、null は外す。形の違う値は書かない", () => {
+  const d = "noroshi-highlight-abc123def456";
+  const tags = highlightSetTags(undefined, { d, title: "旅", color: "sky", emoji: "✈️", pos: 4, ids: [id(1)] });
+  assert.deepEqual(tags.find((t) => t[0] === "noroshi-color"), ["noroshi-color", "sky"]);
+  assert.deepEqual(tags.find((t) => t[0] === "noroshi-emoji"), ["noroshi-emoji", "✈️"]);
+  assert.deepEqual(tags.find((t) => t[0] === "noroshi-pos"), ["noroshi-pos", "4"]);
+  const kept = highlightSetTags(tags, { d, ids: [id(1)] });
+  assert.equal(kept.filter((t) => t[0] === "noroshi-color").length, 1, "前のままで重ならない");
+  assert.equal(kept.find((t) => t[0] === "noroshi-emoji")?.[1], "✈️");
+  const cleared = highlightSetTags(tags, { d, emoji: null, pos: null, color: "rainbow", ids: [id(1)] });
+  assert.ok(!cleared.some((t) => ["noroshi-emoji", "noroshi-pos", "noroshi-color"].includes(t[0])));
+  assert.ok(!highlightSetTags(undefined, { d, pos: 1.5, ids: [] }).some((t) => t[0] === "noroshi-pos"));
+  const set = readHighlightSet({ tags, created_at: 10 });
+  assert.equal(set?.color, "sky");
+  assert.equal(set?.emoji, "✈️");
+  assert.equal(set?.pos, 4);
+});
+
+test("「NEW」は 3 日以内に書き換えられ、この端末でそのあと開いていないものだけ", () => {
+  const nowSec = 1_800_000_000;
+  assert.ok(isHighlightNew(nowSec - 100, undefined, nowSec));
+  assert.ok(isHighlightNew(nowSec - 100, nowSec - 200, nowSec), "前の版を開いただけなら NEW");
+  assert.ok(!isHighlightNew(nowSec - 100, nowSec - 100, nowSec), "この版を開いた");
+  assert.ok(!isHighlightNew(nowSec - HIGHLIGHT_NEW_SEC - 1, undefined, nowSec), "3 日より前");
+  assert.ok(!isHighlightNew(nowSec + 3600, undefined, nowSec), "先の時刻");
+  assert.ok(!isHighlightNew(0, undefined, nowSec));
 });

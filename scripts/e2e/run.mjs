@@ -47,11 +47,6 @@ const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7);
 /** --from=名前の一部：その確認から後だけを流す（途中で止まった全体の確認の続きを流すとき） */
 const from = process.argv.find((a) => a.startsWith("--from="))?.slice(7);
 
-/** ラジオたいそう皆勤賞の公式アカウント（自動の確認だけの決まった鍵。Web 版を作るときに渡す） */
-const TAISO_OFFICIAL = (() => {
-  const sk = hexToBytes("7a".repeat(32));
-  return { name: "公式", sk, pk: getPublicKey(sk) };
-})();
 
 const log = (...a) => console.log(...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -71,8 +66,6 @@ async function build() {
   await run("npx", ["expo", "export", "--platform", "web", "--output-dir", DIST, "--clear"], {
     EXPO_PUBLIC_RELAY_MODE: "dev",
     EXPO_PUBLIC_DEV_RELAY_URL: RELAY,
-    // ラジオたいそう皆勤賞の公式アカウント（自動の確認だけの決まった鍵）
-    EXPO_PUBLIC_TAISO_OFFICIAL: TAISO_OFFICIAL.pk,
   });
 }
 
@@ -6539,92 +6532,6 @@ test("ルビ：｜親文字《よみ》・漢字《よみ》は文字の上に�
   await page.goto(BASE);
   await until(() => visible(page, /ゆきやこんこ/), "川柳の印のある投稿が出ない", 15_000);
   if ((await page.getByLabel(/^短冊：/).count()) > 0) throw new Error("川柳の印のある投稿が短冊で出た（縦書きの表示はやめた）");
-  return page;
-});
-
-test("ラジオたいそうのカード：日本時間の朝（5〜10 時）に投稿した日にハンコが押され、朝の投稿がない人には出ない", async () => {
-  const me = user("e2e-taiso-me");
-  const early = user("e2e-taiso-早起き");
-  const late = user("e2e-taiso-夜ふかし");
-  await Promise.all([profile(me), profile(early), profile(late)]);
-  const t = now();
-  // 日本時間の 0 時（その日）から数えた時刻
-  const jstMidnight = t - ((t + 9 * 3600) % 86400);
-  const at = (daysAgo, h, m = 0) => jstMidnight - daysAgo * 86400 + h * 3600 + m * 60;
-  const mornings = [at(0, 6, 30), at(1, 7), at(2, 9, 45)].filter((x) => x <= t - 5);
-  for (const created_at of mornings) await publish(early, { kind: 1, created_at, content: "ラジオ体操いってきた" });
-  // 朝でない投稿はハンコにならない
-  await publish(early, { kind: 1, created_at: at(1, 15), content: "おやつの時間" });
-  await publish(early, { kind: 1, created_at: at(2, 4, 50), content: "まだ暗い" });
-  await publish(late, { kind: 1, created_at: at(1, 15), content: "昼に起きた" });
-  // カードの期間（夏休みは 7/20〜8/31、ほかは今月）に入る朝の日の数
-  const jst = (sec) => new Date(sec * 1000 + 9 * 3600_000);
-  const today = jst(t);
-  const [Y, M, D] = [today.getUTCFullYear(), today.getUTCMonth() + 1, today.getUTCDate()];
-  const summer = (M === 7 && D >= 20) || M === 8;
-  const inCard = (sec) => {
-    const d = jst(sec);
-    const [y, m, dd] = [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()];
-    return y === Y && (summer ? (m === 7 && dd >= 20) || m === 8 : m === M);
-  };
-  const expected = new Set(mornings.filter(inCard).map((s) => jst(s).toISOString().slice(0, 10))).size;
-  const page = await open(me);
-  await page.goto(`${BASE}/user/${early.pk}`);
-  if (expected > 0) {
-    await page.getByLabel(new RegExp(`ラジオたいそうのカード：ハンコ ${expected} こ`)).waitFor({ timeout: 15_000 });
-    await page.getByTestId("radio-taiso").getByRole("button", { name: /を開く$/ }).click();
-    if ((await page.getByLabel(/日：ハンコ$/).count()) !== expected) throw new Error("ハンコの数がカードの日の数と合わない");
-  }
-  await page.goto(`${BASE}/user/${late.pk}`);
-  await until(() => visible(page, "昼に起きた"), "朝の投稿がない人のプロフィールが開かない", 15_000);
-  await sleep(2500);
-  if ((await page.getByLabel(/ラジオたいそうのカード/).count()) > 0) throw new Error("朝の投稿がない人にもラジオ体操のカードが出ている");
-  return page;
-});
-
-test("ラジオたいそう皆勤賞：自分のカードに「あと何日」と参加の案内、公式が贈った人には皆勤賞の印（ほかの人の偽の贈りものは出さない）、公式アカウントは皆勤賞の人に Zap できる", async () => {
-  const me = user("e2e-taiso-me");
-  const friend = user("e2e-taiso-friend");
-  const other = user("e2e-taiso-other");
-  const impostor = user("e2e-taiso-impostor");
-  for (const u of [me, friend, other, TAISO_OFFICIAL]) await profile(u);
-  const coord = `30009:${TAISO_OFFICIAL.pk}:noroshi-radio-taiso-10`;
-  // 朝（日本時間 5:30）の投稿。今日の 5:30 がまだ先なら昨日
-  const jst = new Date(Date.now() + 9 * 3600_000);
-  let morning = Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth(), jst.getUTCDate(), 5 - 9, 30) / 1000;
-  if (morning > now()) morning -= 86400;
-  for (const u of [friend, other]) await publish(u, { kind: 1, created_at: morning, content: "おはよう、ラジオたいそう" });
-  await publish(TAISO_OFFICIAL, { kind: 8, created_at: now() - 60, tags: [["a", coord], ["p", friend.pk]] });
-  // 公式でない人が出した、同じバッジの贈りもの（偽物）
-  await publish(impostor, { kind: 8, created_at: now() - 60, tags: [["a", coord], ["p", other.pk]] });
-
-  const page = await open(me);
-  await goInApp(page, `/user/${me.pk}`);
-  await page.getByTestId("radio-taiso").getByRole("button", { name: /を開く$/ }).click();
-  await until(() => visible(page, /皆勤賞のバッジ/), "自分のカードに皆勤賞の案内が出ない", 15_000);
-  await until(() => visible(page, "参加するには、Noroshi の公式アカウントをフォローします"), "公式をフォローしていないのに参加の案内が出ない");
-  await goInApp(page, `/user/${friend.pk}`);
-  await page.getByTestId("radio-taiso").getByRole("button", { name: /を開く$/ }).click();
-  await until(() => visible(page, "ラジオたいそう皆勤賞"), "公式が贈った人に皆勤賞の印が出ない", 15_000);
-  await until(() => visible(page, /にもらいました/), "もらった日が出ない");
-  await goInApp(page, `/user/${other.pk}`);
-  // 日本時間の月はじめ（1 日の 5:30 より前）は、昨日の朝の投稿が今月のカードに入らず、カードが出ない
-  const jstMonth = (sec) => new Date(sec * 1000 + 9 * 3600_000).getUTCMonth();
-  if (jstMonth(morning) === jstMonth(now())) {
-    await page.getByTestId("radio-taiso").getByRole("button", { name: /を開く$/ }).click();
-    await until(() => visible(page, /皆勤賞のバッジ/), "ほかの人のカードが出ない", 15_000);
-  }
-  else await until(() => visible(page, other.name), "ほかの人のプロフィールが開かない", 15_000);
-  await sleep(1500);
-  if (await visible(page, /にもらいました/)) throw new Error("公式でない人の偽の贈りもので皆勤賞の印を出した");
-
-  // 公式アカウント：皆勤賞の人の一覧と Zap
-  const official = await open(TAISO_OFFICIAL);
-  await goInApp(official, `/user/${TAISO_OFFICIAL.pk}`);
-  await official.getByTestId("radio-taiso").getByRole("button", { name: /を開く$/ }).click();
-  await until(() => visible(official, "皆勤賞の人（おめでとう Zap）"), "公式アカウントのカードに皆勤賞の人への入り口がない", 15_000);
-  await goInApp(official, "/taiso-awards");
-  await until(async () => (await official.getByLabel("おめでとうの Zap を送る").count()) === 1, "皆勤賞の人が 1 人並ばない", 15_000);
   return page;
 });
 
@@ -16984,78 +16891,28 @@ test("おすすめ（英語・小さな iPhone の幅）：タブは For you、�
   return page;
 });
 
-test("今ひま・オンライン：DM の上の列に、フォローの人の今ひま（ひとこと）とオンライン（緑の点）が並び、押すと DM が開く。自分の今ひまを出す・下ろす。オンラインは設定でオンにしたときだけ出す（期限切れ・期限なし・フォロー外・ミュートは出さない）", async () => {
+test("今ひま・オンライン：DM の上に今ひまの列は出さない。オンラインは設定でオンにしたときだけ、10 分で消える合図を出す", async () => {
   const me = user("e2e-presence-me");
   const chatty = user("e2e-presence-chatty");
-  const online = user("e2e-presence-online");
-  const stale = user("e2e-presence-stale");
-  const forever = user("e2e-presence-forever");
-  const stranger = user("e2e-presence-stranger");
-  const muted = user("e2e-presence-muted");
-  for (const u of [me, chatty, online, stale, forever, stranger, muted]) await profile(u);
-  await contacts(me, [chatty, online, stale, forever, muted]);
-  await publish(me, { kind: 10000, content: "", tags: [["p", muted.pk]] });
-  const chatTags = (exp) => [["d", "noroshi-chat"], ["expiration", String(exp)]];
-  await publish(chatty, { kind: 30315, content: "だれか雑談しよ", tags: chatTags(now() + 1800) });
-  await publish(online, { kind: 30315, content: "online", tags: [["d", "noroshi-online"], ["expiration", String(now() + 500)]] });
-  await publish(stale, { kind: 30315, content: "きのうのひま", created_at: now() - 7200, tags: chatTags(now() - 3600) });
-  // 期限のない今ひま（ずっと「いる」に見せかける）は読まない
-  await publish(forever, { kind: 30315, content: "ずっとひま", tags: [["d", "noroshi-chat"]] });
-  await publish(stranger, { kind: 30315, content: "知らない人のひま", tags: chatTags(now() + 1800) });
-  await publish(muted, { kind: 30315, content: "ミュートした人のひま", tags: chatTags(now() + 1800) });
-
+  for (const u of [me, chatty]) await profile(u);
+  await contacts(me, [chatty]);
+  await publish(chatty, { kind: 30315, content: "だれか雑談しよ", tags: [["d", "noroshi-chat"], ["expiration", String(now() + 1800)]] });
   const page = await openFresh();
   await loginWithNsec(page, me);
   await goInApp(page, "/dm");
-  const bar = page.getByTestId("presence-bar").filter({ visible: true }).first();
-  await until(async () => (await bar.count()) > 0, "DM の上に今ひま・オンラインの列が出ない", 15_000);
-  const chatFace = page.getByLabel(/^e2e-presence-chatty は今ひま：だれか雑談しよ/).first();
-  await until(async () => (await chatFace.count()) > 0, "今ひまの人が列に出ない", 15_000);
-  await until(async () => (await page.getByLabel(/^e2e-presence-online はオンライン/).count()) > 0, "オンラインの人が列に出ない", 15_000);
-  // 今ひまの人が先、オンラインだけの人があと
-  const order = await page.getByTestId(/^presence-(chat|online)$/).evaluateAll((els) => els.filter((e) => e.offsetParent).map((e) => e.getAttribute("data-testid")));
-  if (order[0] !== "presence-chat") throw new Error(`今ひまの人が先頭にいない（${order.join(",")}）`);
-  await sleep(1500);
-  for (const text of ["きのうのひま", "ずっとひま", "知らない人のひま", "ミュートした人のひま"]) {
-    if (await visible(page, text)) throw new Error(`出してはいけない今ひまが出ている：${text}`);
-  }
-  // 押すと DM が開く
-  await chatFace.click();
-  await until(() => page.url().includes(`/dm/${chatty.pk}`), "今ひまの人を押しても DM が開かない", 15_000);
-
-  // 自分の今ひまを出す（長さは 30 分）
-  await goInApp(page, "/dm");
-  await page.getByTestId("presence-me").filter({ visible: true }).first().click();
-  await page.getByRole("radio", { name: "今ひまの長さ：30 分" }).click();
-  await page.getByLabel("今ひまのひとこと").fill("通話できます");
-  await page.getByRole("button", { name: "この内容で今ひまを出す", exact: true }).click();
-  let ev;
-  await until(async () => (ev = (await query({ kinds: [30315], authors: [me.pk], "#d": ["noroshi-chat"] }))[0])?.content === "通話できます", "今ひまがリレーに届かない", 15_000);
-  const exp = Number(ev.tags.find((x) => x[0] === "expiration")?.[1]);
-  if (!(exp > now() + 1700 && exp <= now() + 1805)) throw new Error(`今ひまの期限が 30 分でない（あと ${exp - now()} 秒）`);
-  // ふつうの合図（general）は書き換えない
-  if ((await query({ kinds: [30315], authors: [me.pk], "#d": ["general"] })).length > 0) throw new Error("今ひまを出したら、ふつうの合図まで書いた");
-  await until(async () => (await page.getByLabel(/^今ひまを出しています：通話できます/).count()) > 0, "自分の顔が今ひまの形にならない", 15_000);
-  // 下ろす
-  await page.getByTestId("presence-me").filter({ visible: true }).first().click();
-  await page.getByText("今ひまを下ろす", { exact: true }).click();
-  await until(async () => (await query({ kinds: [30315], authors: [me.pk], "#d": ["noroshi-chat"] }))[0]?.content === "", "今ひまを下ろせない", 15_000);
-
+  await sleep(2500);
+  if ((await page.getByTestId("presence-bar").count()) > 0) throw new Error("DM の上に今ひまの列が出ている（2026-11-26 に外した）");
+  if (await visible(page, "だれか雑談しよ")) throw new Error("DM の上に今ひまのひとことが出ている");
   // オンラインは、はじめは出さない
-  await sleep(1500);
   if ((await query({ kinds: [30315], authors: [me.pk], "#d": ["noroshi-online"] })).length > 0) throw new Error("設定がオフなのにオンラインを出している");
-  // 設定でオンにすると、10 分で消えるオンラインを出す
-  await page.getByTestId("presence-me").filter({ visible: true }).first().click();
-  await page.getByText("オンラインを出す", { exact: true }).click();
+  await goInApp(page, "/settings?section=dm");
+  await page.getByRole("switch", { name: "オンラインを出す" }).click();
   let on;
   await until(async () => (on = (await query({ kinds: [30315], authors: [me.pk], "#d": ["noroshi-online"] }))[0])?.content === "online", "オンラインにしてもリレーに届かない", 15_000);
   const onExp = Number(on.tags.find((x) => x[0] === "expiration")?.[1]);
   if (!(onExp > now() + 500 && onExp <= now() + 605)) throw new Error(`オンラインの期限が 10 分でない（あと ${onExp - now()} 秒）`);
-  // オフにすると下ろす
-  await page.getByTestId("presence-me").filter({ visible: true }).first().click();
-  await page.getByText("オンラインを出すのをやめる", { exact: true }).click();
+  await page.getByRole("switch", { name: "オンラインを出す" }).click();
   await until(async () => (await query({ kinds: [30315], authors: [me.pk], "#d": ["noroshi-online"] }))[0]?.content === "", "オンラインを下ろせない", 15_000);
-  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "presence-dm.png") });
   return page;
 });
 
@@ -17643,6 +17500,81 @@ test("Kemuri のハイライト：記録の Kemuri（写真・文字）を名前
   await other.goto(`${BASE}/user/${me.pk}`);
   await until(async () => (await other.getByLabel(/^ハイライト：夏の思い出（2 件）/).filter({ visible: true }).count()) > 0, "ほかの人のプロフィールにハイライトが並ばない", 20_000);
   if ((await other.getByLabel("新しいハイライトを作る").count()) > 0) throw new Error("人のプロフィールに「＋ 新しく」が出た");
+  await other.context().close();
+  return page;
+});
+
+test("Kemuri のハイライト：色と絵文字を選ぶと noroshi-color・noroshi-emoji が付き、表紙が色の地に絵文字・件数の札になる。長押しで先頭に移す。人のまとまりは開くまで NEW", async () => {
+  const me = user("e2e-hl-color-me");
+  await profile(me);
+  const words = await publish(me, {
+    kind: 20,
+    content: "色つきのハイライト",
+    created_at: now() - 60,
+    tags: [["t", "noroshi-story"], ["expiration", String(now() + 3600)], ["noroshi-bg", "aurora"]],
+  });
+  // もう 1 つ、前からあるまとまり（並び順なし）。新しく作ったものより先に書き換えたことにする
+  const oldItem = await publish(me, { kind: 20, content: "前からのハイライト", tags: [["noroshi-highlight", "b".repeat(64)], ["noroshi-bg", "aurora"]] });
+  await publish(me, { kind: 30006, content: "", created_at: now() - 30, tags: [["d", "noroshi-highlight-oldone123456"], ["title", "前から"], ["e", oldItem.id]] });
+  const page = await open(me);
+  await page.evaluate(
+    ([pk, list]) => localStorage.setItem(`noroshi.stories.archive.${pk}`, JSON.stringify(list)),
+    [me.pk, [{ id: words.id, pubkey: me.pk, createdAt: words.created_at, expires: words.created_at + 3600, text: words.content, bg: "aurora" }]],
+  );
+  await page.goto(`${BASE}/highlight-edit?new=1`);
+  const name = page.getByLabel("ハイライトの名前").filter({ visible: true }).first();
+  await until(() => name.isVisible(), "新しいハイライトの画面が開かない", 15_000);
+  await name.fill("ごはん");
+  await page.getByRole("radio", { name: "ハイライトの色：ミント" }).first().click();
+  await page.getByRole("radio", { name: "表紙の絵文字：🔥" }).first().click();
+  await until(async () => (await page.getByRole("radio", { name: "表紙の絵文字：🔥" }).first().getAttribute("aria-checked")) === "true", "絵文字を選べない");
+  await until(async () => (await page.getByLabel(/の Kemuri：色つきのハイライト/).count()) > 0, "記録の Kemuri が並ばない", 15_000);
+  await page.getByLabel(/の Kemuri：色つきのハイライト/).first().click();
+  await shotIf(page, "highlight-color-edit");
+  await page.getByTestId("highlight-save").filter({ visible: true }).first().click();
+  let set;
+  await until(async () => {
+    set = (await query({ kinds: [30006], authors: [me.pk] })).find((e) => e.tags.some((t) => t[0] === "title" && t[1] === "ごはん"));
+    return !!set;
+  }, "まとまりが上がらない", 15_000);
+  if (set.tags.find((t) => t[0] === "noroshi-color")?.[1] !== "mint") throw new Error(`色のタグが違う（${JSON.stringify(set.tags)}）`);
+  if (set.tags.find((t) => t[0] === "noroshi-emoji")?.[1] !== "🔥") throw new Error(`絵文字のタグが違う（${JSON.stringify(set.tags)}）`);
+  // プロフィール：新しく作ったものが先、表紙は絵文字と件数の札
+  await page.goto(`${BASE}/profile`);
+  const mine = page.getByLabel(/^ハイライト：ごはん（1 件）/).filter({ visible: true }).first();
+  await until(async () => (await mine.count()) > 0, "プロフィールに色つきのハイライトが並ばない", 20_000);
+  await until(async () => ((await mine.textContent()) ?? "").includes("🔥"), "写真のない表紙に絵文字が出ない", 10_000);
+  if ((await mine.getByTestId("highlight-count").count()) === 0) throw new Error("表紙に件数の札がない");
+  const labels = async () => page.getByTestId("story-highlight").filter({ visible: true }).evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? ""));
+  await until(async () => (await labels()).length === 2, "まとまりが 2 つ並ばない", 15_000);
+  if (!(await labels())[0].startsWith("ハイライト：ごはん")) throw new Error(`新しいまとまりが先頭にない（${(await labels()).join(" / ")}）`);
+  await shotIf(page, "highlight-color-profile");
+  // 長押し →「先頭に移す」：並び順（noroshi-pos）を付けて、いちばん前へ
+  await page.getByLabel(/^ハイライト：前から/).filter({ visible: true }).first().click({ delay: 800 });
+  await page.getByText("先頭に移す", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => {
+    const [s] = await query({ kinds: [30006], authors: [me.pk], "#d": ["noroshi-highlight-oldone123456"] });
+    return !!s && s.tags.some((t) => t[0] === "noroshi-pos" && t[1] === "1");
+  }, "先頭に移しても noroshi-pos が付かない", 15_000);
+  await until(async () => (await labels())[0]?.startsWith("ハイライト：前から"), "先頭に移したまとまりが前に来ない", 15_000);
+  // ほかの人：開くまで NEW、開くと消える。見る画面に位置（1/1）と「リンクをコピー」
+  const friend = user("e2e-hl-color-friend");
+  await profile(friend);
+  const other = await open(friend);
+  await other.goto(`${BASE}/user/${me.pk}`);
+  const theirs = other.getByLabel(/^ハイライト：ごはん（1 件）/).filter({ visible: true }).first();
+  await until(async () => (await theirs.count()) > 0, "人のプロフィールに並ばない", 20_000);
+  await until(async () => (await theirs.getByTestId("highlight-new").count()) > 0, "3 日以内に書き換えたまとまりに NEW が出ない", 10_000);
+  await theirs.click();
+  await until(async () => ((await other.getByTestId("highlight-position").filter({ visible: true }).first().textContent().catch(() => "")) ?? "") === "1/1", "見る画面に位置（1/1）が出ない", 15_000);
+  await other.getByRole("button", { name: "そのほかの操作" }).first().click();
+  if ((await other.getByText("リンクをコピー", { exact: true }).filter({ visible: true }).count()) === 0) throw new Error("人のハイライトの「⋯」に「リンクをコピー」がない");
+  if ((await other.getByText("ハイライトを編集", { exact: true }).filter({ visible: true }).count()) > 0) throw new Error("人のハイライトに「編集」が出た");
+  await other.keyboard.press("Escape");
+  await other.goto(`${BASE}/user/${me.pk}`);
+  await until(async () => (await other.getByLabel(/^ハイライト：ごはん（1 件）/).filter({ visible: true }).count()) > 0, "戻ったプロフィールに並ばない", 20_000);
+  await other.waitForTimeout(800);
+  if ((await other.getByLabel(/^ハイライト：ごはん（1 件）/).filter({ visible: true }).first().getByTestId("highlight-new").count()) > 0) throw new Error("開いたあとも NEW が残る");
   await other.context().close();
   return page;
 });

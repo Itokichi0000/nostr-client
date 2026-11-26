@@ -14,7 +14,7 @@ import { EmptyState, SkeletonRows } from "@/components/Placeholders";
 import { Icon } from "@/components/icons/Icon";
 import { MarmotEntry } from "@/components/marmot/MarmotEntry";
 import { SelfMemoEntry } from "@/components/dm/SelfMemoEntry";
-import { OnlineDot, PresenceBar } from "@/components/dm/PresenceBar";
+import { OnlineDot } from "@/components/dm/OnlineDot";
 import { useChat, useOnline } from "@/nostr/status";
 import { Tag } from "@/components/Tag";
 import { TextField } from "@/components/TextField";
@@ -480,8 +480,6 @@ export default function DmListScreen() {
           ) : undefined
         }
       >
-        {/* 今ひま・オンラインの人の顔の列（Kemuri の列と同じ形。押すと DM が開く） */}
-        {canSign && owner && !composing ? <PresenceBar me={owner} /> : null}
         {/* 上の 1 行はいつも置く（読み込みが終わって消えると、一覧がすっと上へずれ、長押しの途中の指が外れてただのタップになった） */}
         <View className="flex-row items-center gap-[6px] px-[16px] pb-[8px] pt-[10px]">
           <Icon name="lock" size={13} tone="sub" />
