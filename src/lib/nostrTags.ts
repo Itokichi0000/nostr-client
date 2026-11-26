@@ -1,6 +1,23 @@
 // イベントに付けるタグの組み立て（画面の部品もライブラリも持たない。Node のテストからも読む）。
 // 画像の imeta（NIP-92）・カスタム絵文字（NIP-30）・DM のファイルメッセージ（NIP-17 の kind 15）
 
+import { parseUrl } from "./urlParts";
+
+/**
+ * Blossom の認可（kind 24242）の server タグ（BUD-11）。認可を、置くつもりのサーバーだけで使えるようにする
+ * （受け取ったサーバーが、同じ認可をほかのサーバーで使い回せないように）。値はドメイン名だけ（小文字・ポートなし）
+ */
+export function blossomServerTags(servers: readonly string[]): string[][] {
+  const hosts = new Set<string>();
+  for (const s of servers) {
+    const u = parseUrl(s);
+    if (!u || (u.protocol !== "https:" && u.protocol !== "http:")) continue;
+    const host = u.hostname.replace(/\.$/, "");
+    if (host && !host.startsWith("[")) hosts.add(host);
+  }
+  return [...hosts].map((h) => ["server", h]);
+}
+
 /** 置き終わった画像・動画（lib/upload.ts の UploadedMedia と同じ形） */
 export type TagMedia = { url: string; sha256: string; mime: string; size: number; width?: number; height?: number; alt?: string };
 
