@@ -56,3 +56,6 @@ yarn-error.*
 site/.nsite/*
 !site/.nsite/config.json
 .claude/worktrees/
+
+# Zapstore に出す APK（zapstore.yaml の release_source）。リポジトリに入れない
+/zapstore-build/

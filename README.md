@@ -639,6 +639,40 @@ EAS に送るファイルは `.easignore` で絞っています（Mac 版の `de
 
 `android-apk` は普段使いの版（アプリの中にプログラムがまるごと入る）です。開発中に `npx expo start` とつないで使うときは `--profile development` で作ります。
 
+### Zapstore に出す（2026-11-26 から）
+
+Android 版は Nostr のアプリストア [Zapstore](https://zapstore.dev) で配ります。道具は **zsp**（[zapstore/zsp](https://github.com/zapstore/zsp)）、設定は `zapstore.yaml`。出す人は本人の Nostr のアカウントで、Zapstore はアプリをパッケージ名（`com.matthew.noroshi`）で見分けます。
+
+- **パッケージ名と署名の鍵（EAS が預かっている `android-apk` の鍵）は、もう変えない**。変えると別のアプリになり、入れた人に更新が届かない
+- Zapstore に出すのは EAS の鍵で署名した APK だけ。`scripts/android.sh`（この Mac の鍵）で入れた端末には上書きできないので、自分の端末も Zapstore 版に入れ替える
+- 秘密のもの（キーストア・そのパスワード・`SIGN_WITH`）は、リポジトリにも、Claude などの道具にも渡さない。自分のターミナルで打つ
+
+**最初の 1 回だけ**
+
+1. zsp を入れる（Apple シリコンの Mac）
+   ```sh
+   gh release download v2.0.1 -R zapstore/zsp -p 'zsp-2.0.1-darwin-arm64' -D /tmp/zsp
+   shasum -a 256 /tmp/zsp/zsp-2.0.1-darwin-arm64   # 99018fb9744e5ace2b44557550dc333496239912c0e9b1137266d4922c803346 と同じか
+   install -m 755 /tmp/zsp/zsp-2.0.1-darwin-arm64 ~/.local/bin/zsp && zsp -v
+   ```
+2. EAS から署名の鍵（キーストア）を落とす：`npx eas-cli@latest credentials -p android` → `android-apk` → Keystore → Download。パスワードも表示される。**リポジトリの外**（`~/.noroshi/zapstore/` など）に置く
+3. 「このアプリは自分のもの」という証明（NIP-C1）を作る：このフォルダーで `zsp` を（何も付けずに）実行し、案内にしたがって 2 のキーストアを渡す。キーストアを使うのはこのときだけ（`zsp publish` は読まない）。証明は 2 年ほど有効で、切れる 30 日前から `zsp` が作り直す
+
+**出す（新しい版のたびに）**
+
+4. APK を作る：`npx eas-cli@latest build --platform android --profile android-apk`（versionCode は EAS が自動で増やす。前に出したものより大きくないと Zapstore が断る）
+5. できた APK を `zapstore-build/noroshi.apk` に置く（このフォルダーは Git に入れない）
+6. 署名の方法を、自分のターミナルでだけ入れる。おすすめは署名アプリの bunker://（Amber・nsec.app など）
+   ```sh
+   export SIGN_WITH='bunker://…'
+   zsp check      # Zapstore の目録リレーを読むだけ。うまくいかないときに先に見る
+   zsp publish
+   ```
+   `.env` に書くときは、自分だけが読める形（`chmod 600`）にする。zsp はほかの人も読める `.env` を断る。16 進数の鍵・ブラウザ拡張の署名は使えない
+7. Zapstore アプリで「Noroshi」をさがして、出ているかを確かめる
+
+1 つの APK に arm64-v8a が入っていればよい（EAS の APK は入っている）。新しい公開鍵は Zapstore の信頼の確かめで断られやすいので、投稿の履歴がある本人のアカウントで出す。
+
 ### Mac につないだ Android に入れる（`scripts/android.sh`）
 
 iPhone の `scripts/iphone.sh` と同じく、Mac に USB でつないだ Android に 1 回で入れます。Expo のサーバーは使いません。

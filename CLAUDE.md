@@ -3477,6 +3477,25 @@ DM：
 - 見送ったもの：CSP の `script-src blob:`（音声ルームの AudioWorklet に要る。いまのところ HTML を差し込める場所はない）・共同投稿の偽の写しが先に届くと、その投稿の承認をその回は数えない（とても小さい）・ハイライトの置き場の上限
 - ライセンス（イシュー #3）は未定。決まったら `LICENSE` を置く
 
+### 10-116. Android 版を Zapstore に出す（2026-11-26、ブランチ `claude/zapstore`）
+
+本人の依頼「zapstore でだそう」。決めたこと（本人の答え）：Android のパッケージ名は `com.matthew.noroshi`（仮の `com.example.satsosnostr` から。アプリの名前と本人の名前を組み合わせた）／出す人は本人の個人アカウント（信頼の確かめに通りやすいため）。手順は README の 3-4 章「Zapstore に出す」。ライブラリは足していない。
+
+- 道具は zsp（v2、`zapstore/zsp`）。設定は `zapstore.yaml`（コードのリポジトリが非公開なので、`release_source` は手元の `zapstore-build/noroshi.apk`。zsp が Blossom に上げる。`metadata_sources: []`）
+- APK は EAS の `android-apk`（EAS が預かる鍵で署名。パッケージ名を変えたので新しい鍵ができた）
+
+同じ不具合を作らないための決まり：
+
+- `app.json` の `android.package` と EAS の `android-apk` の署名の鍵は変えない（Zapstore で別のアプリになり、更新が届かない）。`scripts/android.sh` の鍵（Mac だけの鍵）の APK を Zapstore に出さない
+- キーストア・そのパスワード・`SIGN_WITH`（bunker:// か nsec）を、作業者（Claude・Codex）に渡さない・リポジトリに入れない。証明（NIP-C1）を作る `zsp` の案内と `zsp publish` は本人のターミナルで
+
+【要確認】：
+
+- zsp の案内で証明が作れ、`zsp publish` が通るか。Zapstore アプリで Noroshi が出て、入れて開けるか（作業環境では zsp を入れるところで止めた。macOS の隔離の印を外す操作を自動の確かめが止めたため）
+- 前に `com.example.satsosnostr` の APK（10/25）を入れた端末は、別のアプリとして並ぶので、古いほうを消す
+- Zapstore の説明文・タグ・対応 NIP（`zapstore.yaml`）でよいか。スクリーンショット（`images`）はまだない
+- Web 版の公開 URL（`website`）はまだ書いていない
+
 ---
 
 ## 付録A 画面の見本（HTML）
