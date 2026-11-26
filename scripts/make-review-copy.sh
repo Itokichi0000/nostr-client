@@ -45,7 +45,8 @@ rm -rf "$SNAP/CLAUDE.md" "$SNAP/HISTORY.md" "$SNAP/AI-FACTORY-SETUP.md" "$SNAP/A
   "$SNAP/docs" "$SNAP/.github" "$SNAP/.claude" "$SNAP/.eas" \
   "$SNAP/scripts/ai_factory.py" "$SNAP/scripts/make-review-copy.sh" "$SNAP/scripts/testflight.sh" \
   "$SNAP/scripts/iphone.sh" "$SNAP/scripts/iphone-devices.mjs" "$SNAP/scripts/android.sh" \
-  "$SNAP/scripts/deploy-site.sh" "$SNAP/desktop/update.sh"
+  "$SNAP/scripts/deploy-site.sh" "$SNAP/scripts/testflight-check.mjs" "$SNAP/scripts/eas-update.mjs" \
+  "$SNAP/desktop/update.sh"
 cp docs/review/README.md "$SNAP/README.md"
 cp docs/review/SECURITY.md "$SNAP/SECURITY.md"
 cp docs/review/ARCHITECTURE.md "$SNAP/ARCHITECTURE.md"
@@ -55,12 +56,16 @@ node -e '
 const fs = require("fs");
 const p = process.argv[1];
 const pkg = JSON.parse(fs.readFileSync(p, "utf8"));
-for (const k of ["iphone", "android:device", "testflight:all", "testflight:rebuild", "site:deploy"]) delete pkg.scripts[k];
+for (const k of ["iphone", "android:device", "testflight", "testflight:check", "testflight:all", "testflight:rebuild", "update", "site:deploy"]) delete pkg.scripts[k];
 fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + "\n");
 ' "$SNAP/package.json"
 
+# コメントの中の開発メモへの道しるべ（「CLAUDE.md 10-63 章」など）は、写しでは指す先がないので消す
+find "$SNAP" -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.kt' \) -not -path '*/node_modules/*' -print0 |
+  xargs -0 perl -CSD -i -pe 's/[（(]CLAUDE\.md [0-9]+-[0-9]+(?:[・、][0-9]+-[0-9]+)*(?: ?章| の手順)?[）)]//g; s/。CLAUDE\.md [0-9]+-[0-9]+(?:[・、][0-9]+-[0-9]+)*(?: ?章)?）/）/g'
+
 # 消したものを指すところが残っていないか（残っていたら止める）
-REFS='CLAUDE\.md|HISTORY\.md|AGENTS\.md|ai_factory|make-review-copy|testflight\.sh|iphone\.sh|iphone-devices|android\.sh|deploy-site|desktop/update\.sh|\.eas/workflows|Itokichi0000'
+REFS='CLAUDE\.md|HISTORY\.md|AGENTS\.md|ai_factory|make-review-copy|testflight\.sh|testflight-check|eas-update\.mjs|iphone\.sh|iphone-devices|android\.sh|deploy-site|desktop/update\.sh|\.eas/workflows|Itokichi0000|自分専用'
 if grep -rInE --exclude-dir=node_modules "$REFS" "$SNAP" >"$WORK/refs" 2>/dev/null; then
   echo "消したファイル・個人的なものを指すところが残っています。写すのをやめました：" >&2
   sed "s#^$SNAP/##" "$WORK/refs" >&2

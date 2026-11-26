@@ -113,7 +113,7 @@ function BootLog() {
   const config = Constants.expoConfig;
   const rows: [string, string][] = [
     [t("アプリ"), `${config?.name ?? "?"} ${config?.version ?? "?"}`],
-    // 作ったときのコード（Mac アプリは desktop/build-web.mjs、iPhone は scripts/iphone.sh、EAS Build は app.config.js が入れる）。更新できたかをここで見分ける
+    // 作ったときのコード（Mac アプリは desktop/build-web.mjs、EAS Build は app.config.js が入れる。手元のビルドは EXPO_PUBLIC_BUILD_ID）。更新できたかをここで見分ける
     [t("ビルド"), process.env.EXPO_PUBLIC_BUILD_ID ?? (config?.extra as { buildId?: string } | undefined)?.buildId ?? "—"],
     // ビルドし直さずに届いた更新（EAS Update）。npm run update で送ったものが入っているかを見分ける
     [t("更新"), appUpdateLabel()],

@@ -1,4 +1,4 @@
-// Web 版・Mac アプリには EAS Update がない（Web は Vercel、Mac は desktop/update.sh で新しくなる）。appUpdates.ts と同じ形の空のもの
+// Web 版・Mac アプリには EAS Update がない（Web は Vercel、Mac はアプリの作り直しで新しくなる）。appUpdates.ts と同じ形の空のもの
 export async function checkForAppUpdate(): Promise<"none" | "fetched" | "unavailable"> {
   return "unavailable";
 }

@@ -2,7 +2,7 @@
 // 届けるのは npm run update（scripts/eas-update.mjs）。ネイティブの部品が変わったときは届かない（runtimeVersion の fingerprint が違う）。
 // 開いたときに expo-updates が裏で取りに行き（app.json の updates.checkAutomatically）、次に開いたときに切り替わる。
 // 取り終えたら知らせを出し、「いま切り替える」で読み込み直せる。30 分以上裏にいて戻ったときにも確かめる。
-// Web 版・Mac アプリは appUpdates.web.ts（何もしない。Web は Vercel、Mac は desktop/update.sh で新しくなる）
+// Web 版・Mac アプリは appUpdates.web.ts（何もしない。Web は Vercel、Mac はアプリの作り直しで新しくなる）
 import * as Updates from "expo-updates";
 import { useEffect } from "react";
 import { AppState } from "react-native";
@@ -13,7 +13,7 @@ import { getLang, t } from "@/i18n";
 /** 裏から戻ったときに確かめるのは、前に確かめてからこれだけたったとき */
 const RECHECK_MS = 30 * 60_000;
 
-/** 使えるのは EAS のビルド（channel があるもの）だけ。開発ビルド・scripts/iphone.sh で入れたものは使わない */
+/** 使えるのは EAS のビルド（channel があるもの）だけ。開発ビルド・手元で作ったものは使わない */
 const usable = () => Updates.isEnabled && !__DEV__ && !!Updates.channel;
 
 /** 新しい版があれば取ってくる（切り替えは知らせのボタンか、次に開いたとき） */
