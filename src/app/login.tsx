@@ -40,6 +40,23 @@ import { withSignerTimeout } from "@/nostr/signers";
 import { withAlpha } from "@/theme/themes";
 import { t } from "@/i18n";
 
+/**
+ * 署名アプリが「ブラウザで承認して」（auth_url）と言ってきたとき。勝手には開かず、どこのページかを見せて、押してから開く
+ * （接続先の署名アプリが偽物なら、承認のふりをしたページに連れていかれるので。https だけなのは nip46.ts の track が確かめる）
+ */
+function askAuthUrl(url: string) {
+  let host = url;
+  try {
+    host = new URL(url).host;
+  } catch {
+    // 読めなければ URL のまま見せる
+  }
+  toast(t("署名アプリが、{host} での承認を求めています", { host }), "ok", {
+    action: { label: t("承認のページを開く"), onPress: () => void openUrl(url) },
+    ms: 30_000,
+  });
+}
+
 /** リモート署名で求める権限（NIP-46 perms） */
 const PERMS = [
   "sign_event:0",
@@ -301,11 +318,11 @@ export default function LoginScreen() {
       const info = parseBunkerUri(text);
       let signer: NDKNip46Signer;
       if (info) {
-        signer = await connectBunker(ndk, info, PERMS, (url) => openUrl(url));
+        signer = await connectBunker(ndk, info, PERMS, askAuthUrl);
       } else if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) {
         // name@example.com（NIP-05 で署名アプリを探す）：書かれたリレーを確かめてから、bunker:// と同じ道でつなぐ
         // （承認のページは https のものだけ開く。nip46.ts の track が確かめる）
-        signer = await connectNip05(ndk, text, PERMS, (url) => openUrl(url));
+        signer = await connectNip05(ndk, text, PERMS, askAuthUrl);
       } else if (/^bunker:\/\//i.test(text)) {
         throw new Error(t("bunker:// の接続文字列を読み取れませんでした。署名アプリの公開鍵（64 文字）と relay=wss://… が入っているか確かめてください"));
       } else {
