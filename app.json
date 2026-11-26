@@ -60,7 +60,7 @@
       }
     },
     "android": {
-      "package": "com.example.satsosnostr",
+      "package": "com.matthew.noroshi",
       "adaptiveIcon": {
         "foregroundImage": "./assets/android/icon-foreground.png",
         "backgroundImage": "./assets/android/icon-background.png",

@@ -493,7 +493,7 @@ main に入る → 点検（型・Lint・iPhone だけの動き）
    - 署名したあとは、更新は自分の Mac から `npx eas-cli@latest update --channel production --private-key-path ~/noroshi-keys/private-key.pem` で送る。`.eas/workflows/testflight.yml` の自動の更新（`update_ios`）は鍵を持たないので、ビルドだけにする（更新の job を消すか、手で動かすときだけにする）
 4. **`npm run update` は main だけ**：origin/main と同じコードのときだけ送ります（ためしのブランチを全員に届けないため。どうしても送るときは `--force`）
 5. **連絡先**：`src/legal/legal.json` の `contact`（上の「仲間に配る」の 1）。利用規約に「24 時間以内に確かめて対応します」と書いているので、通報を受けたときの対応（開発者のミュート一覧を初期値で借りる、など）も決めておく【要確認】
-6. **Android のパッケージ名**：`app.json` の `android.package` がまだ `com.example.satsosnostr`。外の人に APK を配る前に自分のもの（例：`com.itokichi.noroshi`）にする（変えると、前のものとは別のアプリとして入ります）【要確認】
+6. **Android のパッケージ名**：`app.json` の `android.package` は `com.matthew.noroshi`（2026-11-26 に仮の `com.example.satsosnostr` から変えた）。Zapstore はこの名前でアプリを見分けるので、もう変えない（変えると別のアプリになり、更新が届かない）
 7. **暗号の輸出の申告**：`app.json` の `ios.config.usesNonExemptEncryption` は `false`。DM の暗号化（NIP-44・AES-GCM）は、ふつうのメッセージアプリと同じ「申告が要らない暗号」に当たる考えで `false` にしています。フランスなど一部の国に配るときは、App Store Connect の「輸出コンプライアンス」の案内を確かめる【要確認】
 8. **App のプライバシー**：開発者は集めていませんが、アプリの更新（expo-updates）は起動のたびに Expo に IP アドレスと端末ごとの番号を送ります（プライバシーポリシーの 3 に書いた）。Expo の案内（「App Store のプライバシーの質問」）を見て、「データを収集していない」でよいかを確かめる【要確認】
 9. **点検用の写し（`noroshi-review`）**：いまは**公開**になっています。点検の人だけに見せるなら、GitHub の Settings → General → Danger Zone →「Change visibility」で Private にしてから招待する（公開のままだと、見つかった弱いところを issue に書くと誰でも読めます）
@@ -624,7 +624,7 @@ USB でつないだ Android に、main の最新を作って入れます（下�
 ### EAS Build で APK を作る（Android Studio なし・いちばん簡単）
 
 1. 3 章の「準備」の 2 と同じく、Expo にログインする（このプロジェクトはもう EAS につながっています）
-2. 【初回だけ】`app.json` の `android.package`（いまは仮の `com.example.satsosnostr`）を自分のものに変える（EAS のサーバーには `.env` が送られないので、`app.json` を直します）
+2. `app.json` の `android.package` は `com.matthew.noroshi`。変えない（Zapstore で別のアプリになる）
 3. ビルドする（Expo のサーバーで作るので、パソコンに Android の道具は要りません。15 分ほど）
 
    ```sh
