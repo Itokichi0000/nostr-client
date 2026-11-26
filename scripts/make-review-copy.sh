@@ -5,7 +5,7 @@
 #   bash scripts/make-review-copy.sh --out <フォルダ> … 写しをフォルダに作るだけ（送らない。中身を見るとき）
 #   REVIEW_REMOTE=<URL> bash scripts/make-review-copy.sh … 送り先を変える
 #
-# 写しには履歴を入れない（git archive）。CLAUDE.md・HISTORY.md・docs/・.github/ を除き、
+# 写しには履歴を入れない（git archive）。CLAUDE.md・HISTORY.md・AI-FACTORY-SETUP.md・docs/・.github/ を除き、
 # 点検する人向けの docs/review/SECURITY.md・ARCHITECTURE.md を根元に置く。
 # 写しで直さない。見つかったことはこのリポジトリで直して、また写し直す。
 # macOS の bash 3.2 で動く書き方にする（CLAUDE.md 10-46）
@@ -39,7 +39,7 @@ echo "→ いまのコード（${SHA}）を写します"
 git archive HEAD | tar -x -C "$SNAP"
 
 # 開発の経緯・作業の指示・CI の設定は写さない
-rm -rf "$SNAP/CLAUDE.md" "$SNAP/HISTORY.md" "$SNAP/docs" "$SNAP/.github"
+rm -rf "$SNAP/CLAUDE.md" "$SNAP/HISTORY.md" "$SNAP/AI-FACTORY-SETUP.md" "$SNAP/docs" "$SNAP/.github"
 cp docs/review/SECURITY.md "$SNAP/SECURITY.md"
 cp docs/review/ARCHITECTURE.md "$SNAP/ARCHITECTURE.md"
 
