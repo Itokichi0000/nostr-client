@@ -13,7 +13,6 @@ import { View } from "react-native";
 import { t } from "@/i18n";
 import { displayName, formatNumber } from "@/lib/format";
 import { usePlay } from "@/lib/play/flags";
-import { usePrefs } from "@/lib/prefs";
 import { genuineGate } from "@/nostr/genuineCopies";
 import { useMutedPubkeys } from "@/nostr/mute";
 import { subscribeRole } from "@/nostr/relayUse";
@@ -60,7 +59,8 @@ function ZapBubbleList({ event }: { event: NDKEvent }) {
       if (!comment) return;
       seen.add(zap.requestId);
       // 受領を書いたのが、投稿した人の Zap のサーバーか（偽の受領で、大きな額・ほかの人の名前を出させない）
-      if (usePrefs.getState().relayMode !== "dev" && !(await isOwnZapProvider(author, receipt.pubkey))) return;
+      // 開発リレーでも確かめる（前は開発リレーでは確かめず、設定 1 つで偽の受領を通していた）
+      if (!(await isOwnZapProvider(author, receipt.pubkey))) return;
       if (stopped) return;
       found.push({
         requestId: zap.requestId,

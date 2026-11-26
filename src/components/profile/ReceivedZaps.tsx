@@ -18,7 +18,8 @@ import { useReceivedZaps, type ReceivedZap } from "@/nostr/receivedZaps";
 import { useListScrollTop } from "@/hooks/useListScrollTop";
 import { t } from "@/i18n";
 
-function ZapRow({ zap }: { zap: ReceivedZap }) {
+/** checked：受け取りのサーバーが書いた受領と確かめたか。確かめていないものの額は、だれでも書けるので出さない */
+function ZapRow({ zap, checked }: { zap: ReceivedZap; checked: boolean }) {
   const profile = useProfileValue(zap.anon ? undefined : zap.sender);
   const name = zap.anon ? t("名前を出さない Zap") : displayName(profile, zap.sender);
   const open = () => {
@@ -28,7 +29,7 @@ function ZapRow({ zap }: { zap: ReceivedZap }) {
   return (
     <RowPress
       accessibilityRole="button"
-      accessibilityLabel={t("{name} から {sats} sats", { name, sats: formatNumber(zap.sats) }) + (zap.comment ? t("。{comment}", { comment: zap.comment }) : "")}
+      accessibilityLabel={(checked ? t("{name} から {sats} sats", { name, sats: formatNumber(zap.sats) }) : t("{name} から（額は確かめていません）", { name })) + (zap.comment ? t("。{comment}", { comment: zap.comment }) : "")}
       onPress={open}
       className="flex-row gap-[10px] border-b border-line px-[14px] py-[11px]"
     >
@@ -60,9 +61,9 @@ function ZapRow({ zap }: { zap: ReceivedZap }) {
         ) : null}
       </View>
       <View className="flex-row items-center gap-[3px] self-start rounded-full bg-soft px-[9px] py-[4px]">
-        <Icon name="zap-filled" size={13} tone="accent" />
-        <Txt round tone="accent" className="text-[13.5px]">
-          {formatNumber(zap.sats)}
+        <Icon name="zap-filled" size={13} tone={checked ? "accent" : "sub"} />
+        <Txt round tone={checked ? "accent" : "sub"} className="text-[13.5px]">
+          {checked ? formatNumber(zap.sats) : "?"}
         </Txt>
       </View>
     </RowPress>
@@ -85,6 +86,7 @@ export function ReceivedZaps({ pubkey, header }: { pubkey: string; header: React
           ref={listRef}
           maxItemsInRecyclePool={RECYCLE_POOL}
           data={shown}
+          extraData={checked}
           keyExtractor={(z) => z.id}
           ListHeaderComponent={
             <>
@@ -93,18 +95,20 @@ export function ReceivedZaps({ pubkey, header }: { pubkey: string; header: React
                 <View className="gap-[2px] border-b border-line px-[14px] py-[9px]">
                   <View className="flex-row items-center gap-[6px]">
                     <Icon name="zap-filled" size={15} tone="accent" />
-                    <Txt className="shrink text-[13px] font-bold">{t("もらった Zap {n} 件 · {sats} sats", { n: formatNumber(shown.length), sats: formatNumber(total) })}</Txt>
-                  </View>
-                  {checked ? (
-                    <Txt tone="sub" className="text-[11px]">
-                      {t("受け取りのサーバーが知らせた Zap だけを出しています")}
+                    <Txt className="shrink text-[13px] font-bold">
+                      {checked ? t("もらった Zap {n} 件 · {sats} sats", { n: formatNumber(shown.length), sats: formatNumber(total) }) : t("もらった Zap {n} 件", { n: formatNumber(shown.length) })}
                     </Txt>
-                  ) : null}
+                  </View>
+                  <Txt tone="sub" className="text-[11px]">
+                    {checked
+                      ? t("受け取りのサーバーが知らせた Zap だけを出しています")
+                      : t("受け取りのサーバーに確かめられないので、額は出していません（だれでも書ける知らせのため）")}
+                  </Txt>
                 </View>
               ) : null}
             </>
           }
-          renderItem={({ item }) => <ZapRow zap={item} />}
+          renderItem={({ item }) => <ZapRow zap={item} checked={checked} />}
           ListEmptyComponent={
             <View className="p-[14px]">
               {eose ? (

@@ -527,6 +527,9 @@ const profile: Dict = {
   "バナー画像を拡大": "Enlarge banner",
   // もらった Zap・座布団（components/profile）
   "受け取りのサーバーが知らせた Zap だけを出しています": "Only zaps reported by the receiving server are shown",
+  "受け取りのサーバーに確かめられないので、額は出していません（だれでも書ける知らせのため）": "Amounts are hidden because they couldn't be checked with the receiving server (anyone can write these receipts)",
+  "{name} から（額は確かめていません）": "From {name} (amount not verified)",
+  "もらった Zap {n} 件": (v) => `${plural(v.n, "zap", "zaps")} received`,
   "もらった Zap はまだありません": "No zaps received yet",
   "名前を出さない Zap": "Anonymous zap",
   "{name} から {sats} sats": "{sats} sats from {name}",

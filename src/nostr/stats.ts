@@ -372,6 +372,16 @@ export function wantReactionDetail(id: string, faces: boolean) {
   pump(id);
 }
 
+/**
+ * Zap の受領を信じてよいか（受領の署名・書いたのが受け取った人の Zap のサーバーか。zapProvider.ts）。
+ * zapProvider.ts → wallet.ts → このファイルと読み込みの輪になるので、使うときに読む
+ */
+function zapReceiptTrusted(event: NDKEvent): Promise<boolean> {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { isGenuineZapReceipt } = require("./zapProvider") as typeof import("./zapProvider");
+  return isGenuineZapReceipt(event, false).catch(() => false);
+}
+
 function countZap(id: string, zap: ZapInfo, seen: Set<string>, me: string | null) {
   // 同じ Zap リクエストを包み直した受領（id だけ違う）は 1 回だけ数える
   const requestKey = `zapreq:${zap.requestId}`;
@@ -434,15 +444,21 @@ function apply(event: NDKEvent, me: string | null) {
         }
         case NDKKind.Zap: {
           // 中の Zap リクエストを確かめる（偽の受領で額を水増しされない）。署名は署名の確かめの列で確かめてから数える
-          // （人気の投稿には受領が何百とあり、その場で確かめると iPhone で JS が止まっていた。2026-11-26）
+          // （人気の投稿には受領が何百とあり、その場で確かめると iPhone で JS が止まっていた。2026-11-26）。
+          // 中のリクエストが本物でも、受領そのものはだれでも作れる（自分で署名したリクエストと、払っていない請求書で
+          // 「100 万 sats」）。受領の署名と、書いたのが受け取った人の Zap のサーバーかも確かめてから足す（2026-11-27）。
+          // どちらも後回しの列・覚えた答えで確かめるので、数は少し遅れて出る
           const pre = previewZapReceipt(event);
           if (!pre) break;
           const gen = generation;
-          void checkZapRequest(pre.request).then((ok) => {
-            if (!ok || gen !== generation || !watched.has(id)) return;
-            countZap(id, pre.info, seen, me);
-            scheduleFlush();
-          });
+          const live = () => gen === generation && watched.has(id);
+          void checkZapRequest(pre.request)
+            .then((ok) => ok && live() && zapReceiptTrusted(event))
+            .then((ok) => {
+              if (!ok || !live()) return;
+              countZap(id, pre.info, seen, me);
+              scheduleFlush();
+            });
           break;
         }
       }

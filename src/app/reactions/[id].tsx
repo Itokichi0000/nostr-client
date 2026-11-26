@@ -21,6 +21,7 @@ import { isMediaUrl } from "@/lib/mediaUrl";
 import { RECYCLE_POOL } from "@/lib/recyclePool";
 import { ListGuard } from "@/components/ListGuard";
 import { readZapReceipt } from "@/nostr/zapReceipt";
+import { isOwnZapProvider } from "@/nostr/zapProvider";
 import { useTheme } from "@/theme/ThemeProvider";
 import { openAddEmojiSheet } from "@/components/emoji/addEmojiSheet";
 import { t } from "@/i18n";
@@ -43,10 +44,20 @@ export default function ReactionsScreen() {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     // 人の名前で並べるので、署名を確かめてから（NDK は確かめる前に渡してくる。偽の写しが先に届いても、本物の写しを通す）
-    const gate = genuineGate((e) => {
+    const take = (e: NDKEvent) => {
       if (stopped || map.has(e.id)) return;
       map.set(e.id, e);
       if (!timer) timer = setTimeout(() => ((timer = null), setEvents([...map.values()])), 100);
+    };
+    const gate = genuineGate((e) => {
+      if (e.kind !== NDKKind.Zap) return take(e);
+      // Zap の受領は、書いたのが受け取った人（p タグ）の Zap のサーバーのものだけ（だれでも書ける偽の受領で、
+      // 大きな額で一覧の上に出させない。確かめられないものも出さない）
+      const recipient = e.tagValue("p");
+      if (!recipient) return;
+      void isOwnZapProvider(recipient, e.pubkey).then((ok) => {
+        if (ok) take(e);
+      });
     });
     // 書き手のない問い合わせなので、ふだん読むリレーにだけ聞く（反応の数と同じ。NDK に任せると DM 用リレー・部屋・検索のリレーにも送っていた）。
     // 反応のとても多い投稿でも受け取りすぎないよう、1 つのリレーから 1000 件まで
