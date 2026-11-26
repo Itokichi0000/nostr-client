@@ -3,6 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { normalizeRelayUrl } from "@nostr-dev-kit/ndk";
+
 import { Store } from "../src/store.js";
 import { cleanName, DM_DIGEST_MS, LIMIT, Watcher } from "../src/watcher.js";
 
@@ -238,4 +240,30 @@ test("グループチャット（Marmot）：登録したグループのメッ�
   clock.t += 3 * 60 * 1000 + 1;
   await watcher.handle(msg());
   assert.equal(sent.length, 2);
+});
+
+test("名前・引用・フォロー一覧・Zap の出どころは、サーバーの決めたリレーと .env の人のリレーだけに聞く（登録で足されたリレーには聞かない）", async () => {
+  const relay = (url) => ({ url: normalizeRelayUrl(url) });
+  const def = relay("wss://nos.lol");
+  const own = relay("wss://own.example");
+  const added = relay("wss://attacker.example");
+  // NDKRelaySet が使う debug だけ持つ、NDK のまね
+  const debug = Object.assign(() => {}, { extend: () => debug });
+  const ndk = { debug, pool: { relays: new Map([def, own, added].map((r) => [r.url, r])) } };
+  const asked = [];
+  const fetchLatest = async (n, filter, opts) => {
+    asked.push({ filter, relays: [...(opts?.relaySet?.relays ?? [])] });
+    return null;
+  };
+  const fixed = [{ name: "ntfy", pubkey: ME, relays: ["wss://own.example"], types: ["reply"], deliver: async () => {} }];
+  const { watcher } = setup({ ndk, defaultRelays: ["wss://nos.lol"], fixed, fetchLatest, zapProvider: undefined });
+  await watcher.name("b".repeat(64));
+  await watcher.note(NOTE);
+  await watcher.followsOf(ME);
+  assert.equal(await watcher.zapProvider(ME), null);
+  assert.equal(asked.length, 4);
+  for (const a of asked) assert.deepEqual(a.relays, [def, own], JSON.stringify(a.filter));
+  // 読めるリレーがなければ、ほかのリレーに聞かずに読まない
+  const none = setup({ ndk: { debug, pool: { relays: new Map([[added.url, added]]) } }, defaultRelays: ["wss://nos.lol"], fetchLatest: async () => assert.fail("登録で足されたリレーだけのときは聞かない") });
+  assert.equal(await none.watcher.followsOf(ME), null);
 });

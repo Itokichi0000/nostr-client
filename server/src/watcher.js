@@ -124,7 +124,42 @@ export class Watcher {
     this.onRelayConnect = null;
     this.startedAt = Math.floor(now() / 1000);
     const verifier = createZapVerifier({ fetchImpl, now, log, fetchLatest });
-    this.zapProvider = zapProvider ?? ((owner) => verifier.providerPubkey(this.ndk, owner));
+    this.zapProvider =
+      zapProvider ??
+      ((owner) => {
+        const opts = this.lookupOpts();
+        return opts ? verifier.providerPubkey(this.ndk, owner, opts) : Promise.resolve(null);
+      });
+  }
+
+  /**
+   * 名前・引用・フォロー一覧・Zap の出どころを読むリレー：サーバーの決めたリレー（DEFAULT_RELAYS）と、.env で見張る人
+   * （ntfy）の自分のリレーだけ。登録で足されたリレーには聞かない（足した人のリレーに、ほかの登録者や送り主の公開鍵を
+   * 知らせない・EOSE を返さずに読み込みを止めさせない）。読めるリレーがなければ null（読まない）
+   * @returns {{ relaySet?: NDKRelaySet } | null}
+   */
+  lookupOpts() {
+    const relays = this.ndk?.pool?.relays;
+    // テストの NDK のまね（リレーの一覧がない）は、そのまま渡す
+    if (!(relays instanceof Map)) return {};
+    const picked = new Set();
+    for (const url of [...this.defaultRelays, ...this.fixed.flatMap((f) => f.relays ?? [])]) {
+      let key;
+      try {
+        key = normalizeRelayUrl(url);
+      } catch {
+        continue;
+      }
+      const relay = relays.get(key);
+      if (relay) picked.add(relay);
+    }
+    return picked.size > 0 ? { relaySet: new NDKRelaySet(picked, this.ndk) } : null;
+  }
+
+  /** lookupOpts のリレーだけで、確かめた いちばん新しいもの を読む（読めるリレーがなければ null） */
+  async lookup(filter) {
+    const opts = this.lookupOpts();
+    return opts ? this.fetchLatest(this.ndk, filter, opts) : null;
   }
 
   /** 登録が変わったら、リレーを足し引きして購読し直す（NDK は 1 つを使い続ける） */
@@ -326,7 +361,7 @@ export class Watcher {
     }
     let name = short(pubkey);
     try {
-      const ev = await this.fetchLatest(this.ndk, { kinds: [0], authors: [pubkey] });
+      const ev = await this.lookup({ kinds: [0], authors: [pubkey] });
       const p = JSON.parse(ev?.pubkey === pubkey && typeof ev.content === "string" ? ev.content : "{}");
       name = cleanName(p?.display_name) ?? cleanName(p?.displayName) ?? cleanName(p?.name) ?? name;
     } catch {
@@ -340,7 +375,7 @@ export class Watcher {
   async note(id) {
     if (!HEX64.test(id)) return undefined;
     if (this.notes.has(id)) return this.notes.get(id);
-    const ev = await this.fetchLatest(this.ndk, { ids: [id] }).catch(() => null);
+    const ev = await this.lookup({ ids: [id] }).catch(() => null);
     const text = ev?.id === id && typeof ev.content === "string" ? ev.content.slice(0, NOTE_KEEP) : undefined;
     this.notes.set(id, text);
     if (this.notes.size > NOTE_MAX) this.notes.delete(this.notes.keys().next().value);
@@ -353,7 +388,7 @@ export class Watcher {
     if (hit && hit.at > this.now() - (hit.set ? FOLLOWS_TTL : FOLLOWS_RETRY)) return hit.set;
     let set = hit?.set ?? null;
     try {
-      const ev = await this.fetchLatest(this.ndk, { kinds: [3], authors: [owner] });
+      const ev = await this.lookup({ kinds: [3], authors: [owner] });
       if (ev?.pubkey === owner) set = new Set(ev.tags.filter((t) => t[0] === "p" && HEX64.test(t[1] ?? "")).map((t) => t[1]));
     } catch {
       // 前のものを使う
