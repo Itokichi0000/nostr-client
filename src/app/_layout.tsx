@@ -27,7 +27,7 @@ import { desktop } from "@/lib/desktop";
 import { say } from "@/lib/tone";
 import { applyLangPref, t, useLang } from "@/i18n";
 import { usePrefs } from "@/lib/prefs";
-import { useAccount } from "@/nostr/account";
+import { accountReady, useAccount } from "@/nostr/account";
 import { ndk } from "@/nostr/ndk";
 import { CONNECT_TIMEOUT_MS, startRelayWatchdog } from "@/nostr/relayHealth";
 import { Services } from "@/nostr/Services";
@@ -204,7 +204,19 @@ export default function RootLayout() {
     return () => clearTimeout(timer);
   }, []);
 
-  const ready = (fontsLoaded || !!fontError || fontTimedOut) && ndkReady;
+  // Web 版：暗号化して置いたログインの記録を開き終えるまで待つ（NDK がセッションを読み込む前に）
+  const [sessionsReady, setSessionsReady] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void accountReady.then(() => {
+      if (alive) setSessionsReady(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const ready = (fontsLoaded || !!fontError || fontTimedOut) && ndkReady && sessionsReady;
 
   useEffect(() => {
     if (ready) SplashScreen.hideAsync().catch(() => {});

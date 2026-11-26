@@ -49,3 +49,6 @@ export const sessionStorage: NDKSessionStorageAdapter = {
     void SecureStore.deleteItemAsync(key).catch(() => {});
   },
 };
+
+/** Web 版は、暗号化した記録を開き終えるまで待つ（sessionStorage.web.ts）。iPhone・Android はすぐ読めるので待たない */
+export const sessionStorageReady: Promise<void> = Promise.resolve();

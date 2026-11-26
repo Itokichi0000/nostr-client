@@ -15,7 +15,7 @@ import "./biometricSigner";
 import "./signCheck";
 import { isPrompting, whenNotPrompting } from "./keyUnlock";
 import { track } from "./nip46";
-import { sessionStorage } from "./sessionStorage";
+import { sessionStorage, sessionStorageReady } from "./sessionStorage";
 import { signerAppName } from "@/lib/deviceWords";
 // Amethyst・細かい動き（書く）：秘密鍵（nsec1…）を書いたまま、人が書く種類のイベントに署名しない
 import { assertNoSecret } from "@/lib/secretGuard";
@@ -97,7 +97,8 @@ function upgradeNip07Records() {
     // 読めなくても起動は続ける
   }
 }
-upgradeNip07Records();
+// Web 版は記録を暗号化して置くので、開き終えてから（NDK がセッションを読み込む前に解ける）
+void sessionStorageReady.then(upgradeNip07Records);
 
 /** 署名アプリが返事をしないとき（アプリが閉じている・通信が切れたなど）に、待ち続けないための上限 */
 export const SIGNER_TIMEOUT_MS = 45_000;

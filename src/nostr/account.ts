@@ -15,7 +15,7 @@ import { create } from "zustand";
 import { isDesktop } from "@/lib/desktop";
 import { bioName } from "@/lib/deviceWords";
 import { NDKBiometricKeySigner } from "./biometricSigner";
-import { sessionStorage } from "./sessionStorage";
+import { sessionStorage, sessionStorageReady } from "./sessionStorage";
 import { resetStats } from "./stats";
 import { t } from "@/i18n";
 
@@ -39,6 +39,14 @@ export const useAccount = create<Account>()((set) => ({
   pubkey: bootPubkey(),
   setPubkey: (pubkey) => set({ pubkey }),
 }));
+
+/**
+ * ログインの記録を読み終えたら解ける。Web 版は記録を暗号化して置くので、開き終えてから使うアカウントを決め直す
+ * （app/_layout.tsx は、これを待ってから画面を出す）
+ */
+export const accountReady: Promise<void> = sessionStorageReady.then(() => {
+  if (useAccount.getState().pubkey === null) useAccount.setState({ pubkey: bootPubkey() });
+});
 
 /**
  * 使うアカウントを切り替える（null ならログイン画面へ）。NDK のセッション（フォロー・ミュートなど）を切り替え、

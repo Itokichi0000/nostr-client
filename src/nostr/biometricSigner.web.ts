@@ -19,6 +19,11 @@ import { askPassword, trackPrompt, UnlockDeclinedError } from "./keyUnlock";
 import { t } from "@/i18n";
 
 const TYPE = "noroshi-ncryptsec";
+/**
+ * ncryptsec の scrypt の重さ（2^18 回。NDK・nostr-tools の既定は 2^16）。暗号化した鍵が読まれても、
+ * パスワードを手元で試すのに時間がかかるように。開くときも同じだけかかる（パソコンで数秒）
+ */
+export const NCRYPTSEC_LOGN = 18;
 /** Mac 版：キーチェーンで守って保存した鍵（中身は公開鍵だけ。鍵そのものは Mac 版の保存先にある） */
 const DESKTOP_TYPE = "noroshi-desktop-key";
 /** Mac 版：これより長くアプリを隠していたら、鍵を手放して次に使うときにまた Touch ID で確かめる */
@@ -94,7 +99,7 @@ export class NDKBiometricKeySigner implements NDKSigner {
       await d.keys.save(inner.pubkey, inner.nsec);
       return new NDKBiometricKeySigner(inner.pubkey, null, desktopOps(d, inner.pubkey), ndk, true);
     }
-    const ncryptsec = opts.password ? inner.encryptToNcryptsec(opts.password) : null;
+    const ncryptsec = opts.password ? inner.encryptToNcryptsec(opts.password, NCRYPTSEC_LOGN) : null;
     return new NDKBiometricKeySigner(inner.pubkey, ncryptsec, inner, ndk);
   }
   /** ログアウト：手元の鍵を手放し、Mac 版ではキーチェーンに保存した鍵も消す */

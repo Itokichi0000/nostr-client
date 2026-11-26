@@ -47,7 +47,7 @@ import { receivePrivateStory, receiveStoryView, STORY_KIND, STORY_VIDEO_KIND, ST
 import { receiveStoryResponse } from "../storyComments";
 import { AccountChangedError, SignerTimeoutError, withSignerTimeout } from "../signers";
 import { UnlockDeclinedError } from "../keyUnlock";
-import { clearOwner, clearProcessed, loadMessages, loadProcessed, markProcessed, saveMessage } from "./db";
+import { clearOwner, clearProcessed, dbReady, loadMessages, loadProcessed, markProcessed, prepareDb, saveMessage } from "./db";
 import { forgetConvPrefs, isConvMuted, loadConvPrefs, setMarkedUnread, useConvPrefs } from "./convPrefs";
 import type { DmFile, DmLocalMedia, DmMessage } from "./types";
 import { groupKey, isGroupKey, wrapForLater } from "./wrap";
@@ -901,6 +901,15 @@ function subscribeInbox(urls: string[], filter: NDKFilter, opts: NDKSubscription
 /** DM の受信を始める（署名者があるときだけ） */
 export function startDmSync(owner: string) {
   if (useDmStore.getState().owner === owner && subs.length > 0) return;
+  // Web 版：暗号化して置いた DM を開き終えてから始める（そのあいだに止められたら始めない）
+  if (!dbReady(owner)) {
+    stopDmSync();
+    dmWaitingFor = owner;
+    void prepareDb(owner).then(() => {
+      if (dmWaitingFor === owner) startDmSync(owner);
+    });
+    return;
+  }
   stopDmSync();
   loadConvPrefs(owner);
   loadReceipts(owner);
@@ -1137,7 +1146,11 @@ export function retryDms() {
   startDmSync(owner);
 }
 
+/** startDmSync が、DM の記録を開き終えるのを待っているアカウント */
+let dmWaitingFor: string | null = null;
+
 export function stopDmSync() {
+  dmWaitingFor = null;
   stopSubs();
   queue = [];
   queued.clear();
