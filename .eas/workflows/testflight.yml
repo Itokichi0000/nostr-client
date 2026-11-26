@@ -6,7 +6,7 @@
 #        ある → ビルドし直さずに EAS Update で届ける（数分。npm run update と同じもの）
 #        ない → ネイティブの部品・設定が変わったので、ビルドして TestFlight に送る（30〜60 分。npm run testflight と同じもの）
 #
-# 手で動かす：npx eas-cli@latest workflow:run .eas/workflows/testflight.yml
+# 手で動かす：npx eas-cli@27.11.0 workflow:run .eas/workflows/testflight.yml
 # 型が同じでもビルドし直す（TestFlight のビルドは 90 日で切れる）：npm run testflight:rebuild
 # 動かしたくないコミットは、メッセージに [eas skip] を入れる。
 # はじめの準備（GitHub とのつなぎ・App Store Connect の API キー・eas.json の ascAppId）は README の 3 章。
