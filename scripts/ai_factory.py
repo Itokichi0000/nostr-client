@@ -14,7 +14,9 @@ PROTECTED = (".github/*", "CLAUDE.md", "AGENTS.md",
              "package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", ".npmrc",
              "eslint.config.js", "app.config.js", "babel.config.js", "metro.config.js",
              "tailwind.config.js", "fingerprint.config.js",
-             "scripts/*", ".eas/*", "desktop/*", "server/package*.json")
+             "scripts/*", ".eas/*", "desktop/*", "server/package*.json",
+             ".claude/*", ".git*", ".mcp.json", "app.json", "eas.json", "tsconfig.json", "vercel.json",
+             ".easignore", "index.ts", "*.py", "*.sh")
 
 def is_protected(p):
     while p.startswith("./"): p = p[2:]

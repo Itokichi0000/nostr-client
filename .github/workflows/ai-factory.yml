@@ -147,32 +147,47 @@ jobs:
             echo "::error::patch base $base does not match checkout"; exit 1
           fi
           git switch -c "$AI_BRANCH"
-          git -c core.hooksPath=/dev/null apply --index --whitespace=nowarn "$patch"
+          # 作業ツリーには書かず、index にだけ当てる（確かめる前に patch の中身がファイルとして置かれない）
+          git -c core.hooksPath=/dev/null apply --cached --whitespace=nowarn "$patch"
           # 守る場所（scripts/ai_factory.py の PROTECTED と同じ）。build の確かめは信用せず、ここで確かめ直す
-          git diff --cached --name-only --no-renames -z > "$RUNNER_TEMP/changed"
-          python3 - "$RUNNER_TEMP/changed" <<'PY'
+          git diff --cached --raw --no-renames -z > "$RUNNER_TEMP/changed"
+          # python はリポジトリの外から -I（隔離モード）で動かす。patch が置いた fnmatch.py などを読み込ませない
+          (cd "$RUNNER_TEMP" && python3 -I - "$RUNNER_TEMP/changed") <<'PY'
           import fnmatch, sys
           PROTECTED = (".github/*", "CLAUDE.md", "AGENTS.md",
                        "package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", ".npmrc",
                        "eslint.config.js", "app.config.js", "babel.config.js", "metro.config.js",
                        "tailwind.config.js", "fingerprint.config.js",
-                       "scripts/*", ".eas/*", "desktop/*", "server/package*.json")
-          files = [f for f in open(sys.argv[1], "rb").read().decode("utf-8", "surrogateescape").split("\0") if f]
+                       "scripts/*", ".eas/*", "desktop/*", "server/package*.json",
+                       ".claude/*", ".git*", ".mcp.json", "app.json", "eas.json", "tsconfig.json", "vercel.json",
+                       ".easignore", "index.ts", "*.py", "*.sh")
+          # --raw -z の形: ":<old mode> <new mode> <old sha> <new sha> <status>\0<path>\0"
+          parts = open(sys.argv[1], "rb").read().decode("utf-8", "surrogateescape").split("\0")
+          files, odd = [], []
+          for meta, path in zip(parts[0::2], parts[1::2]):
+              if not meta.startswith(":"):
+                  continue
+              new_mode = meta[1:].split(" ")[1]
+              files.append(path)
+              # ふつうのファイル（100644）と、消したもの（000000）だけ。symlink・submodule・実行できるファイルは断る
+              if new_mode not in ("100644", "000000"):
+                  odd.append(f"{path} ({new_mode})")
           if not files:
               sys.exit("empty patch")
+          if odd:
+              sys.exit("AI patch has non-regular file modes: " + ", ".join(odd[:20]))
           bad = [f for f in files if any(fnmatch.fnmatchcase(f, p) for p in PROTECTED)]
           if bad:
               sys.exit("AI modified protected files: " + ", ".join(bad[:20]))
           print("changed files:", len(files))
           PY
-          draft="$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1])).get("draft");print("false" if d is False else "true")' "$report")"
           safe_git() { git -c core.hooksPath=/dev/null -c core.fsmonitor= -c core.sshCommand= "$@"; }
           safe_git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit --no-verify -m "AI implementation for issue #$ISSUE_NUMBER"
           gh auth setup-git
           safe_git push --no-verify -u origin "$AI_BRANCH"
-          pr_args=()
-          if [[ "$draft" == "true" ]]; then pr_args+=(--draft); fi
-          pr_url="$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE_BRANCH" --head "$AI_BRANCH" --title "AI: issue #$ISSUE_NUMBER" --body-file "$summary" "${pr_args[@]}")"
+          # PR はいつも下書き（build の出したものでは決めない）。本文は長さを切る
+          head -c 60000 "$summary" > "$RUNNER_TEMP/body.md"
+          pr_url="$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE_BRANCH" --head "$AI_BRANCH" --title "AI: issue #$ISSUE_NUMBER" --body-file "$RUNNER_TEMP/body.md" --draft)"
           gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body "AI開発のPRができました: $pr_url"
           echo "AI Factory PR: $pr_url" >> "$GITHUB_STEP_SUMMARY"
