@@ -9,10 +9,12 @@ import { desktop } from "@/lib/desktop";
 import { fetchNoRedirect, timeoutSignal } from "@/lib/safeFetch";
 import { stripTrailingSlashes } from "@/lib/urlParts";
 import { decryptFile, encryptFile } from "@/lib/fileCrypto";
+import { MetadataStripError, stripMetadata } from "@/lib/stripMeta";
 import { ndk } from "@/nostr/ndk";
 import { withSignerTimeout } from "@/nostr/signers";
 import { myBlossomServers } from "@/nostr/blossomList";
 import { t } from "@/i18n";
+import { blossomServerTags } from "./nostrTags";
 
 export type PickedMedia = {
   uri: string;
@@ -227,12 +229,32 @@ function dropTemp(uri: string) {
   }
 }
 
-/** 送る準備ができた写真（縮めて、ハッシュを取ったもの） */
+/**
+ * 送る中身から、撮った場所（GPS）などの情報を取り除く（lib/stripMeta.ts）。描き直せなかった写真・動画も、ここを必ず通す。
+ * 取り除けない形（ブラウザで開けない HEIC など）・壊れたファイルは送らない（撮った場所を公開のサーバーに出さない）
+ */
+function scrub(bytes: Uint8Array, mime: string): Uint8Array {
+  try {
+    return stripMetadata(bytes, mime);
+  } catch (e) {
+    if (!(e instanceof MetadataStripError)) throw e;
+    throw new Error(
+      e.kind === "unsupported"
+        ? t("この形式（{mime}）は、撮った場所などの情報を取り除けないので送れません。JPEG か PNG にしてから選んでください", { mime: mime || "?" })
+        : t("ファイルが壊れているため、撮った場所などの情報を取り除けず、送れませんでした"),
+    );
+  }
+}
+
+/** 送る準備ができた写真（縮めて、情報を取り除き、ハッシュを取ったもの） */
 type Prepared = { bytes: Uint8Array; mime: string; dims: { width?: number; height?: number }; hash: string };
 
 /** 送る前の準備：Web 版は切り取り・縮める、iPhone・Android は縮める。そのあと中身を読んでハッシュを取る */
 async function prepareMedia(media: PickedMedia, crop?: { aspect: number; maxWidth: number }): Promise<Prepared> {
-  const done = (bytes: Uint8Array, mime: string, dims: { width?: number; height?: number }): Prepared => ({ bytes, mime, dims, hash: bytesToHex(sha256(bytes)) });
+  const done = (raw: Uint8Array, mime: string, dims: { width?: number; height?: number }): Prepared => {
+    const bytes = scrub(raw, mime);
+    return { bytes, mime, dims, hash: bytesToHex(sha256(bytes)) };
+  };
   const cut = crop ? await cropOnWeb(media, crop.aspect, crop.maxWidth).catch(() => null) : null;
   if (cut) return done(cut.bytes, cut.mime, cut);
   const small = await shrinkOnWeb(media).catch(() => null);
@@ -251,8 +273,8 @@ async function prepareMedia(media: PickedMedia, crop?: { aspect: number; maxWidt
 
 /**
  * Web 版（ブラウザ・Mac アプリ）の写真を、送る前に描き直す。大きすぎる写真を縮め、撮った場所（GPS）などの
- * 写真の中の情報（EXIF）を落とす（iPhone 版は写真を選ぶ部品が書き出し直すので要らない）。
- * GIF（動く）と、小さな PNG（透明な絵）はそのまま
+ * 写真の中の情報（EXIF）を落とす。GIF（動く）と、小さな PNG（透明な絵）は描き直さない
+ * （描き直さなかった・描き直せなかったものも、送る前に scrub で情報を取り除く）
  */
 async function shrinkOnWeb(media: PickedMedia): Promise<{ bytes: Uint8Array; mime: string; width: number; height: number } | null> {
   if (Platform.OS !== "web" || typeof document === "undefined" || typeof createImageBitmap === "undefined") return null;
@@ -334,7 +356,7 @@ export function uploadMediaMany(list: PickedMedia[], server: string, signer?: ND
   const auth = Promise.allSettled([...prepared.values()]).then((rs) => {
     const hashes = [...new Set(rs.flatMap((r) => (r.status === "fulfilled" ? [r.value.hash] : [])))];
     if (hashes.length === 0) throw new Error(t("写真を読み込めませんでした"));
-    return signUploadAuth(hashes, signer);
+    return signUploadAuth(hashes, [server], signer);
   });
   // 署名を断られたときも、写真ごとの約束がそれぞれ受け取る（受け取られない失敗を残さない）
   auth.catch(() => {});
@@ -348,7 +370,7 @@ export function uploadMediaMany(list: PickedMedia[], server: string, signer?: ND
         return await uploadBytes(p.bytes, p.mime, server, p.dims, signed);
       } catch (e) {
         if (!(e instanceof UploadServerError) || (e.status !== 401 && e.status !== 403)) throw e;
-        return uploadBytes(p.bytes, p.mime, server, p.dims, { auth: await signUploadAuth([p.hash], signer), hash: p.hash });
+        return uploadBytes(p.bytes, p.mime, server, p.dims, { auth: await signUploadAuth([p.hash], [server], signer), hash: p.hash });
       }
     })();
   });
@@ -384,8 +406,9 @@ async function uploadBytesAnywhere(
   const listed = myBlossomServers().filter((s) => s !== first);
   const servers = [first, ...listed, ...KNOWN_BLOSSOM_SERVERS.filter((s) => s !== first && !listed.includes(s))];
   const hash = bytesToHex(sha256(bytes));
-  // 認可（kind 24242）の署名は 1 回だけにして、どのサーバーにも使い回す（Touch ID・署名アプリの確認が何度も出ないように）
-  const auth = await signUploadAuth(hash);
+  // 認可（kind 24242）の署名は 1 回だけにして、試すサーバーで使い回す（Touch ID・署名アプリの確認が何度も出ないように）。
+  // 使えるサーバーは、試すサーバーだけに限る（server タグ。BUD-11）
+  const auth = await signUploadAuth(hash, servers);
   const reasons: string[] = [];
   for (const s of servers) {
     try {
@@ -429,6 +452,8 @@ export async function uploadEncrypted(media: PickedMedia, server: string, onStag
   } finally {
     if (device) dropTemp(device.uri);
   }
+  // 相手にだけ渡る DM でも、撮った場所は取り除く
+  plain = scrub(plain, media.mime);
   if (plain.length > MAX_DM_FILE_BYTES) throw new Error(t("大きすぎて送れません（{size}。{max} まで）", { size: sizeText(plain.length), max: sizeText(MAX_DM_FILE_BYTES) }));
   const enc = await encryptFile(plain);
   onStage?.("upload");
@@ -450,14 +475,17 @@ const BLOB_AUTH_REUSE_MS = 8 * 60_000;
 
 /**
  * 暗号化済みのファイルを、決められた 1 つのサーバーへ置き、URL を返す（Marmot のグループの写真。暗号化は marmot-ts が行う）。
- * retryMime：415（その種類は受け付けない）と言われたときに、同じサーバーへもう 1 回送るときの種類
+ * retryMime：415（その種類は受け付けない）と言われたときに、同じサーバーへもう 1 回送るときの種類。
+ * servers：順に試すサーバー（認可をこれらのサーバーだけで使えるようにして、1 回の署名で使い回す）
  */
-export async function putEncryptedBlob(server: string, bytes: Uint8Array, retryMime?: string): Promise<string> {
+export async function putEncryptedBlob(server: string, bytes: Uint8Array, retryMime?: string, servers: readonly string[] = []): Promise<string> {
   const hash = bytesToHex(sha256(bytes));
-  let saved = blobAuths.get(hash);
+  const scope = servers.includes(server) ? [...servers] : [server, ...servers];
+  const key = [hash, ...scope].join(" ");
+  let saved = blobAuths.get(key);
   if (!saved || Date.now() - saved.at > BLOB_AUTH_REUSE_MS) {
-    saved = { auth: await signUploadAuth(hash), at: Date.now() };
-    blobAuths.set(hash, saved);
+    saved = { auth: await signUploadAuth(hash, scope), at: Date.now() };
+    blobAuths.set(key, saved);
     if (blobAuths.size > 24) blobAuths.delete(blobAuths.keys().next().value!);
   }
   const signed = { auth: saved.auth, hash };
@@ -545,9 +573,10 @@ const UPLOAD_TIMEOUT_MS = 120_000;
 
 /**
  * Blossom のアップロードの認可（kind 24242）。NDK で署名し、Authorization ヘッダーの形にして返す。signer の既定は使用中のアカウント。
- * hashes：置いてよいファイル（x タグ）。いくつか並べると、1 回の署名でまとめて置ける（BUD-11）
+ * hashes：置いてよいファイル（x タグ）。いくつか並べると、1 回の署名でまとめて置ける（BUD-11）。
+ * servers：この認可を使ってよいサーバー（server タグ。BUD-11）。受け取ったサーバーが、ほかのサーバーで使い回せないようにする
  */
-async function signUploadAuth(hashes: string | string[], signer: NDKSigner | undefined = ndk.signer): Promise<string> {
+async function signUploadAuth(hashes: string | string[], servers: readonly string[], signer: NDKSigner | undefined = ndk.signer): Promise<string> {
   if (!signer) throw new Error(t("署名方式でログインすると使えます"));
   const auth = new NDKEvent(ndk, {
     kind: 24242,
@@ -555,6 +584,7 @@ async function signUploadAuth(hashes: string | string[], signer: NDKSigner | und
     tags: [
       ["t", "upload"],
       ...(typeof hashes === "string" ? [hashes] : hashes).map((h) => ["x", h]),
+      ...blossomServerTags(servers),
       // いくつかのサーバーで試すあいだ使い回すので、少し長めに
       ["expiration", String(Math.floor(Date.now() / 1000) + 600)],
     ],
@@ -600,8 +630,8 @@ async function uploadBytes(
 ): Promise<UploadedMedia> {
   if (!signed && !(signer ?? ndk.signer)) throw new Error(t("署名方式でログインすると使えます"));
   const hash = signed?.hash ?? bytesToHex(sha256(bytes));
-  const auth = signed?.auth ?? (await signUploadAuth(hash, signer ?? ndk.signer));
   const base = stripTrailingSlashes(server);
+  const auth = signed?.auth ?? (await signUploadAuth(hash, [base], signer ?? ndk.signer));
   const host = base.replace(/^https?:\/\//, "");
   const res = await putBlob(base, auth, mime, hash, bytes);
   if (res.status === 0) {

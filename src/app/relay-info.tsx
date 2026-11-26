@@ -22,6 +22,7 @@ import { Alert } from "@/lib/alert";
 import { feedback } from "@/lib/feedback";
 import { goBack } from "@/lib/nav";
 import { openUrl } from "@/lib/openUrl";
+import { usePrefs } from "@/lib/prefs";
 import { useCanSign } from "@/nostr/account";
 import { setRelayBlocked, useBlockedRelays } from "@/nostr/blockedRelays";
 import { feeText, fetchRelayInfo, type RelayInfo, type RelayInfoResult } from "@/nostr/relayInfo";
@@ -199,15 +200,21 @@ export default function RelayInfoScreen() {
   const canSign = useCanSign();
   const blocked = useBlockedRelays((s) => s.urls.includes(url));
   const [busy, setBusy] = useState(false);
+  // 情報（NIP-11）を自分から聞きに行くのは、自分のリレー・いまつながっているリレーだけ。リンクで開いた知らないリレーは、
+  // 押してから聞く（リンクを開いただけで、知らないサーバーに自分の IP アドレスを知らせないように）。
+  // 家の中・wss:// でないリレーには、押しても聞かない（fetchRelayInfo）
+  const mine = usePrefs((s) => s.relayMode === "dev" || s.relays.some((r) => norm(r) === url));
+  const [askedFor, setAskedFor] = useState("");
+  const allowed = !!url && (mine || isConnected(url) || askedFor === url);
 
   useEffect(() => {
-    if (!url) return;
+    if (!url || !allowed) return;
     let alive = true;
     void fetchRelayInfo(url).then((r) => alive && setResult({ url, r }));
     return () => {
       alive = false;
     };
-  }, [url]);
+  }, [url, allowed]);
 
   const current = result && result.url === url ? result.r : null;
 
@@ -270,7 +277,14 @@ export default function RelayInfoScreen() {
                   />
                 </View>
               </Group>
-              {!current ? (
+              {!allowed ? (
+                <View className="gap-[8px] px-[16px]">
+                  <Note>{t("自分のリレーではないので、まだ情報を読んでいません。読むと、このリレーにこの端末の IP アドレスが伝わります。")}</Note>
+                  <View className="flex-row">
+                    <Button size="sm" icon="link" label={t("情報を読む")} onPress={() => setAskedFor(url)} />
+                  </View>
+                </View>
+              ) : !current ? (
                 <Loading />
               ) : "info" in current ? (
                 <InfoBody url={url} info={current.info} />

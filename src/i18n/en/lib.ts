@@ -21,6 +21,9 @@ const lib: Dict = {
   "このビルドには写真の選択が入っていません。新しいビルドに更新してください": "This build doesn't include the photo picker. Please update to a newer build.",
   "写真を読み込めませんでした（{reason}）": "Couldn't load the photo ({reason})",
   "写真を読み込めませんでした": "Couldn't load the photo",
+  "この形式（{mime}）は、撮った場所などの情報を取り除けないので送れません。JPEG か PNG にしてから選んでください":
+    "Can't send this format ({mime}) because its location and other metadata can't be removed. Convert it to JPEG or PNG first.",
+  "ファイルが壊れているため、撮った場所などの情報を取り除けず、送れませんでした": "The file looks damaged, so its location and other metadata couldn't be removed and it wasn't sent.",
   "どのサーバーにも置けませんでした（設定 →「画像・動画のアップロード（Blossom）」で、ほかのサーバーを選べます）。{reasons}":
     "Couldn't upload to any server (you can choose another server in Settings → \"Photo & video uploads (Blossom)\"). {reasons}",
   "大きすぎて送れません（{size}。{max} まで）": "Too large to send ({size}; max {max})",

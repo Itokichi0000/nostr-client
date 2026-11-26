@@ -38,7 +38,8 @@ export function marmotBlobTransport(retryMime?: string): MediaBlobTransport {
     async upload({ baseUrl, data, maxBytes, signal }) {
       if (data.length > maxBytes) throw new Error(t("大きすぎて送れません"));
       if (signal.aborted) throw new Error(t("やめました"));
-      return putEncryptedBlob(stripTrailingSlashes(baseUrl), data, retryMime);
+      // 認可（kind 24242）は、順に試すサーバーだけで使えるようにする（BUD-11 の server タグ）
+      return putEncryptedBlob(stripTrailingSlashes(baseUrl), data, retryMime, marmotMediaEndpoints());
     },
     async fetch({ url, maxBytes, signal }) {
       if (!isMediaUrl(url)) throw new Error(t("ファイルの置き場所が正しくありません"));
