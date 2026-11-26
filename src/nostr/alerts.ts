@@ -238,7 +238,7 @@ function dropPending() {
  * 本物の写しは onEventDup にしか来ない（前はそこで捨てていた）。確かめているあいだに届いた署名の違う写しは取っておき、
  * 先の写しが偽物だったら、それを確かめる
  */
-const checking = new Map<string, { sig: string | undefined; others: NDKEvent[] }>();
+const checking = new Map<string, { sig: string | undefined; first?: NDKEvent; others: NDKEvent[] }>();
 /** 1 つの id について取っておく写しの数 */
 const MAX_OTHER_COPIES = 3;
 /** 先に届いた写しが偽物で、まだ本物を見ていない id（あとから届く署名の違う写しを確かめる） */
@@ -254,7 +254,7 @@ function add(event: NDKEvent, owner: string) {
   const item = event.kind === NDKKind.Zap ? zapAlert(zap?.info ?? null, owner, event.tags.filter((t) => t[0] === "p").at(-1)?.[1], event.created_at ?? 0) : classify(event, owner);
   if (!item) return;
   seenEvents.add(event.id);
-  const wait = { sig: event.sig, others: [] as NDKEvent[] };
+  const wait = { sig: event.sig, first: event, others: [] as NDKEvent[] };
   checking.set(event.id, wait);
   // 署名を確かめてから出す。NDK は確かめる前に渡してくるので、確かめないと、ほかの人の名前でのいいね・返信や、
   // 自分の Lightning アドレスのサーバーを名乗った偽の Zap（花火・音つき）を出してしまう。
@@ -348,7 +348,10 @@ function addCopy(raw: NDKEvent | NostrEvent, relay: NDKRelay | undefined, owner:
   if (!raw.id || !raw.sig) return;
   const wait = checking.get(raw.id);
   if (wait) {
-    if (raw.sig !== wait.sig && wait.others.length < MAX_OTHER_COPIES && !wait.others.some((o) => o.sig === raw.sig))
+    // 署名が違う写しと、署名は同じでも中身の違う写し（NDK に id を計算させていないので、中身だけ書き換えた写しが先に届くことがある）
+    const f = wait.first;
+    const differs = raw.sig !== wait.sig || (f !== undefined && (raw.content !== f.content || raw.created_at !== f.created_at || raw.pubkey !== f.pubkey || raw.kind !== f.kind || raw.tags.length !== f.tags.length));
+    if (differs && wait.others.length < MAX_OTHER_COPIES && !wait.others.some((o) => o.sig === raw.sig && o.content === raw.content))
       wait.others.push(copyOf(raw, relay));
     return;
   }
@@ -497,6 +500,10 @@ function openAlerts(owner: string, refresh: boolean) {
       // 署名は add() が確かめる（まだ読んでいないものはすぐ、読んだものは一覧を開いてから）。NDK にも全部を確かめさせると、
       // 読んだ通知（何百件）まで後回しの列に積まれる。確かめていないものは端末のキャッシュに入れない
       skipVerification: true,
+      // id を中身から計算し直すのも add() の確かめ（verified()）に任せる。NDK にも計算させると、開いたときに届く数百件で
+      // 0.25 秒ほど JS が止まっていた（2026-11-26）。中身を書き換えた写しが先に届いても、verified() は偽物の印を付けないので、
+      // あとから届く本物の写し（onEventDup → addCopy）を通す
+      skipValidation: true,
       dontSaveToCache: true,
       onEvent: (e) => add(e, owner),
       onEventDup: (e, relay) => addCopy(e, relay, owner),
