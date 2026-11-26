@@ -3455,6 +3455,7 @@ DM：
 - **NIP-55**（イシュー #10）：部品は `modules/nip55-signer`（Expo のローカルの部品。`./modules` は Expo が自動でつなぐ。Android だけ。`<queries>` の nostrsigner は部品の AndroidManifest.xml）。JavaScript は `src/nostr/nip55.ts`（`NDKNip55Signer`・`loginWithNip55`）と `nip55Math.ts`（ユニットテスト `tests/unit/nip55.test.ts`）。ログイン画面の「この端末の署名アプリ」（部品があるビルドだけ出す）。ログイン方式は「リモート署名」として扱う（`modeOf`）
 - node_modules には NDK Mobile が連れてきた `expo-nip55` もあり、自動でつながっている。使っていない（ContentResolver が断ったときに Intent へ切り替え、復号のログも出すため）
 - NIP-46：署名アプリが返したエラー（NDK は文字列のまま投げる）を `signCheck.ts` の `nip46Failure` で読める形にする（断ったら「署名アプリで拒否されました」＝ `SignerRejectedError`。DM の復号は `UnlockDeclinedError` の仲間として残りを後回しにする）
+- NIP-46 の `logout`：ログアウト（`forgetRemoteSigner`）で署名アプリに知らせる（返事は 2.5 秒まで待ち、なくても止める）。前に「NIP-46 に決まりがない」と見送ったのは誤り（2026-11-26 に直した）
 - 連絡先（イシュー #2）：`src/legal/legal.json` の `contact`。設定 → アプリの情報 の「開発者に連絡する（Nostr）」
 - 入れ方（イシュー #11・#12）：`INSTALL.md`（TestFlight の公開リンクは本人が貼る。Zapstore に Noroshi を出すのは本人）
 
@@ -3473,7 +3474,7 @@ DM：
 
 - Android で、Amber を入れた端末の「この端末の署名アプリ」→ ログイン → 投稿・いいね・DM・削除 → 開き直してもログインが残るか（作業環境では Android を動かせず、型・自動でつながること・JavaScript の形だけを確かめた。Kotlin をコンパイルしていない）
 - Amber で断ったとき「署名アプリで拒否されました」と出て落ちないか。「いつも許可」にすると Amber の画面が出なくなるか
-- 見送ったもの：NIP-46 の `logout`（NIP-46 に決まった頼みがない）・CSP の `script-src blob:`（音声ルームの AudioWorklet に要る。いまのところ HTML を差し込める場所はない）・共同投稿の偽の写しが先に届くと、その投稿の承認をその回は数えない（とても小さい）・ハイライトの置き場の上限
+- 見送ったもの：CSP の `script-src blob:`（音声ルームの AudioWorklet に要る。いまのところ HTML を差し込める場所はない）・共同投稿の偽の写しが先に届くと、その投稿の承認をその回は数えない（とても小さい）・ハイライトの置き場の上限
 - ライセンス（イシュー #3）は未定。決まったら `LICENSE` を置く
 
 ---

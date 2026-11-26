@@ -434,6 +434,7 @@ function fakeBunker(u, { signWith } = {}) {
       result = "ack";
     } else if (method === "get_public_key") result = u.pk;
     else if (method === "switch_relays") result = "null";
+    else if (method === "logout") result = "ack";
     // signWith：別の鍵で署名する（別のアカウントにつながった署名アプリのまね）
     else if (method === "sign_event") result = JSON.stringify(finalizeEvent(JSON.parse(params[0]), signWith ?? u.sk));
     else if (method === "nip44_encrypt") result = nip44.encrypt(params[1], ck(params[0]));
@@ -1263,6 +1264,8 @@ test("リモート署名：ログアウトしたあと、返事を待ってい�
   // 返事のない頼みを送り直す見張りは 12 秒。それを過ぎても、署名アプリに頼み直さない
   await sleep(16_000);
   if (asked() !== 1) throw new Error(`ログアウトしたあとに、署名の頼みを署名アプリへ送り直した（${asked()} 回届いた）`);
+  // ログアウトしたことを署名アプリに知らせる（NIP-46 の logout）
+  if (!bunker.asks.some((x) => x.method === "logout")) throw new Error("ログアウトしたのに、署名アプリに logout を送っていない");
   bunker.close();
   return page;
 });
