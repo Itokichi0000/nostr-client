@@ -14,9 +14,17 @@ contextBridge.exposeInMainWorld("noroshiDesktop", {
   keys: {
     /** 秘密鍵をキーチェーンで守って保存する */
     save: (pubkey, nsec) => call("keys:save", pubkey, nsec),
-    /** 取り出す（Touch ID で確かめる）。export は画面に出すため（Touch ID の文を変える） */
-    load: (pubkey, purpose) => call("keys:load", pubkey, purpose === "export" ? "export" : undefined),
+    /** 控えるために nsec を取り出す（毎回、Touch ID か Mac の確認の画面で確かめる）。署名には使わない */
+    load: (pubkey) => call("keys:load", pubkey),
     remove: (pubkey) => call("keys:remove", pubkey),
+    /** 鍵を開く（アプリを開いたあと 1 回、Touch ID で確かめる）。鍵はアプリ本体に置いたまま、画面には来ない */
+    unlock: (pubkey) => call("keys:unlock", pubkey),
+    /** 開いた鍵を手放す */
+    lock: (pubkey) => call("keys:lock", pubkey),
+    /** 署名・暗号化・復号はアプリ本体で行い、結果だけを受け取る */
+    sign: (pubkey, event) => call("keys:sign", pubkey, event),
+    encrypt: (pubkey, peer, text, scheme) => call("keys:encrypt", pubkey, peer, text, scheme),
+    decrypt: (pubkey, peer, ciphertext, scheme) => call("keys:decrypt", pubkey, peer, ciphertext, scheme),
   },
   /** ログインの記録（NDK のセッション）を、キーチェーンで暗号化して置く。キーチェーンが使えなければ ok: false */
   session: {

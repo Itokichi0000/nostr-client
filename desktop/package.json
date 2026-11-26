@@ -12,6 +12,9 @@
     "mac": "node build-web.mjs && electron-builder --mac --universal",
     "update": "bash update.sh"
   },
+  "dependencies": {
+    "nostr-tools": "2.25.2"
+  },
   "devDependencies": {
     "electron": "45.0.0",
     "electron-builder": "26.15.3"
@@ -27,6 +30,8 @@
     "files": [
       "main.js",
       "preload.js",
+      "keyops.js",
+      "netguard.js",
       "app/**/*",
       "icons/icon.png"
     ],
