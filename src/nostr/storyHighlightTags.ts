@@ -5,7 +5,10 @@
 //   （メンションのステッカーの p タグは写さない：上げ直すたびに相手へ知らせが行かないように）
 // - まとまりは NIP-51 の set（kind 30006）。d は "noroshi-highlight-<乱数>"、["title", 名前]、["image", 表紙の URL]、e タグに上の投稿の id を新しいものから。
 //   前の版の 1 つだけの形（d "noroshi-highlights"）も読み、「ハイライト」という名前のまとまりとして扱う（はじめて書くときに新しい形へ移す）
+// - まとまりの見た目と並び：["noroshi-color", <色の id>]（src/theme/highlightLook.ts。知らない id は読み飛ばし、d から決めた色）、
+//   ["noroshi-emoji", <絵文字>]（写真のない表紙に大きく出す）、["noroshi-pos", <整数>]（大きいものが先。なければ 0）
 
+import { HIGHLIGHT_COLOR_IDS } from "../theme/highlightLook";
 import { CUSTOM_D, CUSTOM_TAGS } from "./customEvents";
 import { addYoursTag, inkTag, stickerTags, textTags, type StoryAddYours, type StorySticker, type StoryText } from "./storyStickers";
 
@@ -21,6 +24,13 @@ export const MAX_HIGHLIGHTS = 30;
 export const MAX_HIGHLIGHT_SETS = 20;
 /** まとまりの名前の長さ（Instagram と同じく短く） */
 export const MAX_HIGHLIGHT_TITLE = 30;
+export const HIGHLIGHT_COLOR_TAG = CUSTOM_TAGS.highlightColor;
+export const HIGHLIGHT_EMOJI_TAG = CUSTOM_TAGS.highlightEmoji;
+export const HIGHLIGHT_POS_TAG = CUSTOM_TAGS.highlightPos;
+/** 表紙の絵文字の長さ（コードポイント。肌の色・ZWJ でつないだ絵文字が入る長さ） */
+export const MAX_HIGHLIGHT_EMOJI = 8;
+/** 「NEW」の印を出す長さ（書き換えてから） */
+export const HIGHLIGHT_NEW_SEC = 3 * 86_400;
 
 const HEX = /^[0-9a-f]{64}$/;
 const D_TAIL = /^[0-9a-z]{6,32}$/;
@@ -45,6 +55,47 @@ export function cleanHighlightTitle(s: string | undefined): string | null {
   return v ? v : null;
 }
 
+/** 色の id（知らないものは null） */
+export function cleanHighlightColor(s: string | undefined | null): string | null {
+  return s && HIGHLIGHT_COLOR_IDS.includes(s) ? s : null;
+}
+
+/** 色が決まっていないまとまりの色：d から決める（だれが見ても同じ） */
+export function fallbackHighlightColor(d: string): string {
+  let h = 0;
+  for (let i = 0; i < d.length; i++) h = (h * 31 + d.charCodeAt(i)) >>> 0;
+  return HIGHLIGHT_COLOR_IDS[h % HIGHLIGHT_COLOR_IDS.length];
+}
+
+/** 表紙の絵文字を整える：空白・改行・制御文字・英数字を含むもの、長すぎるものは null */
+export function cleanHighlightEmoji(s: string | undefined | null): string | null {
+  const v = (s ?? "").trim();
+  if (!v || /[\s\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(v) || /[0-9A-Za-z]/.test(v)) return null;
+  return [...v].length <= MAX_HIGHLIGHT_EMOJI ? v : null;
+}
+
+/** 並び順を読む（整数の文字列だけ。範囲の外・形の違うものは null） */
+export function readHighlightPos(s: string | undefined | null): number | null {
+  if (!s || !/^-?[0-9]{1,9}$/.test(s)) return null;
+  return Number(s);
+}
+
+/** プロフィールに並べる順：並び順（大きいものが先、なければ 0）→ 新しく書き換えたものが先 */
+export function sortHighlightSets<T extends { pos?: number; createdAt: number }>(sets: readonly T[]): T[] {
+  return [...sets].sort((a, b) => (b.pos ?? 0) - (a.pos ?? 0) || b.createdAt - a.createdAt);
+}
+
+/** 「先頭に移す」ときの並び順（いまのいちばん大きい値の次） */
+export function frontHighlightPos(sets: readonly { pos?: number }[]): number {
+  return Math.max(0, ...sets.map((s) => s.pos ?? 0)) + 1;
+}
+
+/** 「NEW」の印を出すか：3 日以内に書き換えられ、この端末でそのあと開いていない */
+export function isHighlightNew(createdAt: number, seenAt: number | undefined, nowSec: number): boolean {
+  if (!createdAt || nowSec - createdAt > HIGHLIGHT_NEW_SEC || createdAt > nowSec + 600) return false;
+  return !seenAt || seenAt < createdAt;
+}
+
 const httpsUrl = (u: string | undefined): string | undefined => (u && u.length <= 2000 && u.startsWith("https://") && !/\s/.test(u) ? u : undefined);
 
 export type HighlightSet = {
@@ -54,6 +105,12 @@ export type HighlightSet = {
   /** 表紙（https だけ）。ないときは 1 つ目の写真・動画の表紙を使う */
   image?: string;
   ids: string[];
+  /** 色の id（知らないもの・ないときは undefined。描くときは fallbackHighlightColor） */
+  color?: string;
+  /** 表紙の絵文字 */
+  emoji?: string;
+  /** 並び順（大きいものが先） */
+  pos?: number;
   /** 前の版の 1 つだけの形 */
   legacy: boolean;
   createdAt: number;
@@ -67,7 +124,20 @@ export function readHighlightSet(e: { tags: readonly string[][]; created_at?: nu
   // 前の版は題に「Kemuri のハイライト」と入れていた。名前として出さず、画面の「ハイライト」にする
   const title = legacy ? null : cleanHighlightTitle(e.tags.find((t) => t[0] === "title")?.[1]);
   const image = httpsUrl(e.tags.find((t) => t[0] === "image")?.[1]);
-  return { d, title, ...(image ? { image } : {}), ids: highlightIds(e.tags), legacy, createdAt: e.created_at ?? 0 };
+  const color = cleanHighlightColor(e.tags.find((t) => t[0] === HIGHLIGHT_COLOR_TAG)?.[1]);
+  const emoji = cleanHighlightEmoji(e.tags.find((t) => t[0] === HIGHLIGHT_EMOJI_TAG)?.[1]);
+  const pos = readHighlightPos(e.tags.find((t) => t[0] === HIGHLIGHT_POS_TAG)?.[1]);
+  return {
+    d,
+    title,
+    ...(image ? { image } : {}),
+    ...(color ? { color } : {}),
+    ...(emoji ? { emoji } : {}),
+    ...(pos !== null ? { pos } : {}),
+    ids: highlightIds(e.tags),
+    legacy,
+    createdAt: e.created_at ?? 0,
+  };
 }
 
 /** まとまりの中の投稿の id（並びのまま・重なりなし・上限まで） */
@@ -83,14 +153,20 @@ export function highlightIds(tags: readonly string[][]): string[] {
 
 /**
  * まとまりのタグを組み立てる。base のほかのタグ（知らないもの）は残す。
- * title が null なら base の題を残す、image が null なら表紙を外す、undefined なら base のまま
+ * title が null なら base の題を残す、image が null なら表紙を外す、undefined なら base のまま。
+ * color・emoji・pos も、null なら外す・undefined なら base のまま（形の違う値は書かない）
  */
 export function highlightSetTags(
   base: readonly string[][] | undefined,
-  next: { d: string; title?: string | null; image?: string | null; ids: readonly string[] },
+  next: { d: string; title?: string | null; image?: string | null; color?: string | null; emoji?: string | null; pos?: number | null; ids: readonly string[] },
 ): string[][] {
   const prev = base ?? [];
-  const others = prev.filter((t) => !["d", "e", "title", "image"].includes(t[0]));
+  const own = ["d", "e", "title", "image", HIGHLIGHT_COLOR_TAG, HIGHLIGHT_EMOJI_TAG, HIGHLIGHT_POS_TAG];
+  const others = prev.filter((t) => !own.includes(t[0]));
+  const old = (name: string) => prev.find((t) => t[0] === name)?.[1];
+  const color = next.color === undefined ? cleanHighlightColor(old(HIGHLIGHT_COLOR_TAG)) : cleanHighlightColor(next.color);
+  const emoji = next.emoji === undefined ? cleanHighlightEmoji(old(HIGHLIGHT_EMOJI_TAG)) : cleanHighlightEmoji(next.emoji);
+  const pos = next.pos === undefined ? readHighlightPos(old(HIGHLIGHT_POS_TAG)) : next.pos === null || !Number.isInteger(next.pos) || Math.abs(next.pos) > 999_999_999 ? null : next.pos;
   const title = next.title === undefined || next.title === null ? cleanHighlightTitle(prev.find((t) => t[0] === "title")?.[1]) : cleanHighlightTitle(next.title);
   const image = next.image === undefined ? httpsUrl(prev.find((t) => t[0] === "image")?.[1]) : next.image === null ? undefined : httpsUrl(next.image);
   const ids: string[] = [];
@@ -98,6 +174,9 @@ export function highlightSetTags(
   const head: string[][] = [["d", next.d]];
   if (title) head.push(["title", title]);
   if (image) head.push(["image", image]);
+  if (color) head.push([HIGHLIGHT_COLOR_TAG, color]);
+  if (emoji) head.push([HIGHLIGHT_EMOJI_TAG, emoji]);
+  if (pos !== null) head.push([HIGHLIGHT_POS_TAG, String(pos)]);
   return [...head, ...others, ...ids.map((x) => ["e", x])];
 }
 

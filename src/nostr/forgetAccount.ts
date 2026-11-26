@@ -34,7 +34,7 @@ import { forgetPrivateTags } from "./privateTags";
 import { forgetReminders } from "./reminders";
 import { forgetScheduled } from "./schedule";
 import { forgetStories } from "./stories";
-import { forgetHighlightItems } from "./storyHighlights";
+import { forgetHighlightItems, forgetHighlightSeen } from "./storyHighlights";
 import { disconnectWallet, forgetLegacyWallet } from "./wallet";
 // 細かい動き：開いた投稿・フィードごとの読んでいた位置（このあいだだけ覚えているもの）
 import { forgetFeedPositions } from "@/lib/feedPositions";
@@ -67,6 +67,8 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   forgetScheduled(pubkey);
   forgetStories(pubkey);
   forgetHighlightItems(pubkey);
+  // ハイライトの「NEW」の印（この端末で開いた版）
+  forgetHighlightSeen(pubkey);
   forgetBadges(pubkey);
   forgetFootprints(pubkey);
   forgetReceipts(pubkey);

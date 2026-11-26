@@ -94,6 +94,7 @@ Noroshi は、できるだけ既存の NIP に従う。この文書は、NIP に
 | --- | --- | --- |
 | kind 20・22 | `["noroshi-highlight", 元の Kemuri の id]` | Kemuri を上げ直したもの。`t noroshi-story`・`expiration` は付けない。写真・動画は元の `imeta` を写し、`m`・`x`・`alt` も付ける。置いた文字・ステッカー・手描き・地（`noroshi-text`・`noroshi-sticker`・`noroshi-ink`・`noroshi-bg`・`noroshi-size`）も写す（メンションの `p` は写さない） |
 | kind 30006（NIP-51） | d `noroshi-highlight-<乱数>`・`["title", 名前]`・`["image", 表紙の URL]`・`["e", 上の投稿の id]` | 名前つきのまとまり（新しいものが先、30 まで。まとまりは 20 まで）。名前は 30 字まで、表紙は https だけ |
+| kind 30006（上のまとまり） | `["noroshi-color", 色の id]`・`["noroshi-emoji", 絵文字]`・`["noroshi-pos", 整数]` | どれもなくてよい。色は `src/theme/highlightLook.ts` の id（sunset・sakura・lemon・fire・mint・forest・sky・ocean・grape・candy・aurora・night）。知らない id は読み飛ばし、d から決めた色で描く。絵文字は写真のない表紙に大きく出す（8 コードポイントまで。空白・英数字・向きを変える記号を含むものは捨てる）。並び順は大きいものが先（なければ 0、同じなら新しく書き換えたものが先）。「先頭に移す」はいまのいちばん大きい値＋1 |
 | kind 30006（前の版） | d `noroshi-highlights` | 前の版の 1 つだけの並び。読むときは「ハイライト」という名前のまとまりとして出す。本人の端末で書くとき（聞かずに署名できるときは開いたとき）に新しい形へ移し、前の版は e タグを空にして上げ直す |
 
 - 上げ直せるのは、みんなに上げた Kemuri（写真・動画・文字）だけ（親しい友達・選んだ人だけのもの・暗号化したもの・投稿から作ったものは出さない）。読み書きは `src/nostr/storyHighlightTags.ts`

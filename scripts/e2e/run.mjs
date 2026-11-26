@@ -17647,6 +17647,81 @@ test("Kemuri のハイライト：記録の Kemuri（写真・文字）を名前
   return page;
 });
 
+test("Kemuri のハイライト：色と絵文字を選ぶと noroshi-color・noroshi-emoji が付き、表紙が色の地に絵文字・件数の札になる。長押しで先頭に移す。人のまとまりは開くまで NEW", async () => {
+  const me = user("e2e-hl-color-me");
+  await profile(me);
+  const words = await publish(me, {
+    kind: 20,
+    content: "色つきのハイライト",
+    created_at: now() - 60,
+    tags: [["t", "noroshi-story"], ["expiration", String(now() + 3600)], ["noroshi-bg", "aurora"]],
+  });
+  // もう 1 つ、前からあるまとまり（並び順なし）。新しく作ったものより先に書き換えたことにする
+  const oldItem = await publish(me, { kind: 20, content: "前からのハイライト", tags: [["noroshi-highlight", "b".repeat(64)], ["noroshi-bg", "aurora"]] });
+  await publish(me, { kind: 30006, content: "", created_at: now() - 30, tags: [["d", "noroshi-highlight-oldone123456"], ["title", "前から"], ["e", oldItem.id]] });
+  const page = await open(me);
+  await page.evaluate(
+    ([pk, list]) => localStorage.setItem(`noroshi.stories.archive.${pk}`, JSON.stringify(list)),
+    [me.pk, [{ id: words.id, pubkey: me.pk, createdAt: words.created_at, expires: words.created_at + 3600, text: words.content, bg: "aurora" }]],
+  );
+  await page.goto(`${BASE}/highlight-edit?new=1`);
+  const name = page.getByLabel("ハイライトの名前").filter({ visible: true }).first();
+  await until(() => name.isVisible(), "新しいハイライトの画面が開かない", 15_000);
+  await name.fill("ごはん");
+  await page.getByRole("radio", { name: "ハイライトの色：ミント" }).first().click();
+  await page.getByRole("radio", { name: "表紙の絵文字：🔥" }).first().click();
+  await until(async () => (await page.getByRole("radio", { name: "表紙の絵文字：🔥" }).first().getAttribute("aria-checked")) === "true", "絵文字を選べない");
+  await until(async () => (await page.getByLabel(/の Kemuri：色つきのハイライト/).count()) > 0, "記録の Kemuri が並ばない", 15_000);
+  await page.getByLabel(/の Kemuri：色つきのハイライト/).first().click();
+  await shotIf(page, "highlight-color-edit");
+  await page.getByTestId("highlight-save").filter({ visible: true }).first().click();
+  let set;
+  await until(async () => {
+    set = (await query({ kinds: [30006], authors: [me.pk] })).find((e) => e.tags.some((t) => t[0] === "title" && t[1] === "ごはん"));
+    return !!set;
+  }, "まとまりが上がらない", 15_000);
+  if (set.tags.find((t) => t[0] === "noroshi-color")?.[1] !== "mint") throw new Error(`色のタグが違う（${JSON.stringify(set.tags)}）`);
+  if (set.tags.find((t) => t[0] === "noroshi-emoji")?.[1] !== "🔥") throw new Error(`絵文字のタグが違う（${JSON.stringify(set.tags)}）`);
+  // プロフィール：新しく作ったものが先、表紙は絵文字と件数の札
+  await page.goto(`${BASE}/profile`);
+  const mine = page.getByLabel(/^ハイライト：ごはん（1 件）/).filter({ visible: true }).first();
+  await until(async () => (await mine.count()) > 0, "プロフィールに色つきのハイライトが並ばない", 20_000);
+  await until(async () => ((await mine.textContent()) ?? "").includes("🔥"), "写真のない表紙に絵文字が出ない", 10_000);
+  if ((await mine.getByTestId("highlight-count").count()) === 0) throw new Error("表紙に件数の札がない");
+  const labels = async () => page.getByTestId("story-highlight").filter({ visible: true }).evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? ""));
+  await until(async () => (await labels()).length === 2, "まとまりが 2 つ並ばない", 15_000);
+  if (!(await labels())[0].startsWith("ハイライト：ごはん")) throw new Error(`新しいまとまりが先頭にない（${(await labels()).join(" / ")}）`);
+  await shotIf(page, "highlight-color-profile");
+  // 長押し →「先頭に移す」：並び順（noroshi-pos）を付けて、いちばん前へ
+  await page.getByLabel(/^ハイライト：前から/).filter({ visible: true }).first().click({ delay: 800 });
+  await page.getByText("先頭に移す", { exact: true }).filter({ visible: true }).first().click();
+  await until(async () => {
+    const [s] = await query({ kinds: [30006], authors: [me.pk], "#d": ["noroshi-highlight-oldone123456"] });
+    return !!s && s.tags.some((t) => t[0] === "noroshi-pos" && t[1] === "1");
+  }, "先頭に移しても noroshi-pos が付かない", 15_000);
+  await until(async () => (await labels())[0]?.startsWith("ハイライト：前から"), "先頭に移したまとまりが前に来ない", 15_000);
+  // ほかの人：開くまで NEW、開くと消える。見る画面に位置（1/1）と「リンクをコピー」
+  const friend = user("e2e-hl-color-friend");
+  await profile(friend);
+  const other = await open(friend);
+  await other.goto(`${BASE}/user/${me.pk}`);
+  const theirs = other.getByLabel(/^ハイライト：ごはん（1 件）/).filter({ visible: true }).first();
+  await until(async () => (await theirs.count()) > 0, "人のプロフィールに並ばない", 20_000);
+  await until(async () => (await theirs.getByTestId("highlight-new").count()) > 0, "3 日以内に書き換えたまとまりに NEW が出ない", 10_000);
+  await theirs.click();
+  await until(async () => ((await other.getByTestId("highlight-position").filter({ visible: true }).first().textContent().catch(() => "")) ?? "") === "1/1", "見る画面に位置（1/1）が出ない", 15_000);
+  await other.getByRole("button", { name: "そのほかの操作" }).first().click();
+  if ((await other.getByText("リンクをコピー", { exact: true }).filter({ visible: true }).count()) === 0) throw new Error("人のハイライトの「⋯」に「リンクをコピー」がない");
+  if ((await other.getByText("ハイライトを編集", { exact: true }).filter({ visible: true }).count()) > 0) throw new Error("人のハイライトに「編集」が出た");
+  await other.keyboard.press("Escape");
+  await other.goto(`${BASE}/user/${me.pk}`);
+  await until(async () => (await other.getByLabel(/^ハイライト：ごはん（1 件）/).filter({ visible: true }).count()) > 0, "戻ったプロフィールに並ばない", 20_000);
+  await other.waitForTimeout(800);
+  if ((await other.getByLabel(/^ハイライト：ごはん（1 件）/).filter({ visible: true }).first().getByTestId("highlight-new").count()) > 0) throw new Error("開いたあとも NEW が残る");
+  await other.context().close();
+  return page;
+});
+
 test("Kemuri のハイライト：前の版の 1 つだけの並びは「ハイライト」として出し、編集すると名前つきのまとまりへ移す。長押しで消せる", async () => {
   const me = user("e2e-hl-legacy-me");
   await profile(me);
