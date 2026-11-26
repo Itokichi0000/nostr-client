@@ -3,6 +3,8 @@
 // - お金が動くので、送る前に必ず「だれにいくら」を確かめる（Alert）。払えた分だけを数え、払えなかった人を知らせる
 // - つないだウォレット（NWC）があるときだけ。名前を出さない Zap はしない（Zap の画面で選んだときは、ここへの入り口を出さない）
 // - もとの相手（投稿への Zap なら投稿に、人への Zap ならその人に）はいつも 1 人目。足せるのはフォローしている人から 4 人まで
+// - 額・ひとことが URL（アプリの外のリンク satsosnostr://zap-split?sats=…）から入ったときは、そのことを画面と確かめのダイアログに出す
+//   （アプリの中の Zap の画面からは、URL ではなく splitZapHandoff.ts で渡す）
 import { useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -24,6 +26,7 @@ import { feedback } from "@/lib/feedback";
 import { displayName, formatNumber } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { usePlay } from "@/lib/play/flags";
+import { splitZapHandoff } from "@/lib/play/splitZapHandoff";
 import { MAX_SPLIT_PEOPLE, MAX_SPLIT_WEIGHT, splitSats } from "@/lib/play/reactMath";
 import { stopIfSecret } from "@/lib/secretGuard";
 import { useAccount } from "@/nostr/account";
@@ -64,8 +67,15 @@ function SplitZap() {
   useEffect(() => {
     void loadWallet();
   }, []);
-  const [total, setTotal] = useState(() => (params.sats && /^[0-9]{1,9}$/.test(params.sats) ? params.sats : "210"));
-  const [comment, setComment] = useState(() => (typeof params.comment === "string" ? params.comment.slice(0, 280) : ""));
+  // アプリの中の Zap の画面から渡されたもの。なければ、URL の額・ひとことは外のリンクから入ったもの
+  const [handoff] = useState(() => splitZapHandoff(params.event, params.pubkey));
+  const [linked] = useState(() => ({
+    sats: typeof params.sats === "string" && /^[0-9]{1,9}$/.test(params.sats) ? params.sats : undefined,
+    comment: typeof params.comment === "string" && params.comment.trim() ? params.comment.slice(0, 280) : undefined,
+  }));
+  const fromLink = !handoff && (linked.sats !== undefined || linked.comment !== undefined);
+  const [total, setTotal] = useState(() => (handoff ? String(handoff.sats) : (linked.sats ?? "210")));
+  const [comment, setComment] = useState(() => (handoff ? handoff.comment.slice(0, 280) : (linked.comment ?? "")));
   const [extra, setExtra] = useState<Person[]>([]);
   const [firstWeight, setFirstWeight] = useState(1);
   const [picking, setPicking] = useState(false);
@@ -99,7 +109,8 @@ function SplitZap() {
     // ひとことは Zap のリクエストに入り、受領で公開される
     if (stopIfSecret(comment)) return;
     const lines = people.map((p, i) => t("・{name}：{sats} sats", { name: profileNameNow(p.pubkey), sats: formatNumber(shares[i]) })).join("\n");
-    Alert.alert(t("割り勘で {sats} sats を送りますか？", { sats: formatNumber(sum) }), t("次の {n} 人に、1 人ずつ順に送ります。\n{lines}", { n: people.length, lines }), [
+    const body = t("次の {n} 人に、1 人ずつ順に送ります。\n{lines}", { n: people.length, lines });
+    Alert.alert(t("割り勘で {sats} sats を送りますか？", { sats: formatNumber(sum) }), fromLink ? `${t("額とひとことは、リンクから入ったものです。")}\n${body}` : body, [
       { text: t("やめる"), style: "cancel" },
       { text: t("送る"), onPress: () => void send(shares) },
     ]);
@@ -146,6 +157,14 @@ function SplitZap() {
       <Txt tone="sub" className="text-[12.5px] leading-[18px]">
         {t("合計の額を、割合で分けて 1 人ずつ Zap します。だれも 1 sats より少なくはなりません")}
       </Txt>
+      {fromLink ? (
+        <View className="flex-row items-center gap-[8px] rounded-[14px] bg-chip px-[12px] py-[8px]">
+          <Icon name="link" size={14} tone="sub" />
+          <Txt tone="hot" className="flex-1 text-[12px] leading-[17px]">
+            {t("額とひとことはリンクから入ったものです。送る前に、額と相手を確かめてください")}
+          </Txt>
+        </View>
+      ) : null}
       <TextField value={total} onChangeText={(v) => setTotal(v.replace(/[^0-9]/g, "").replace(/^0+(?=\d)/, ""))} placeholder="210" accessibilityLabel={t("合計の額（sats）")} keyboardType="number-pad" maxLength={9} />
       <TextField value={comment} onChangeText={setComment} placeholder={t("ひとこと（なくても大丈夫）")} accessibilityLabel={t("割り勘のひとこと")} />
       <View className="gap-[10px] rounded-[18px] bg-chip px-[12px] py-[12px]">

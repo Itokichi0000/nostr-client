@@ -94,6 +94,8 @@ const playReact4: Dict = {
   "分ける人を足してください": "Add someone to split with",
   "{n} 人で分けるには、{n} sats 以上が要ります": "Splitting among {n} people needs at least {n} sats",
   "割り勘で {sats} sats を送りますか？": "Send {sats} sats as a split Zap?",
+  "額とひとことは、リンクから入ったものです。": "The amount and message came from a link.",
+  "額とひとことはリンクから入ったものです。送る前に、額と相手を確かめてください": "The amount and message came from a link. Check the amount and recipients before sending.",
   "次の {n} 人に、1 人ずつ順に送ります。\n{lines}": "This sends to these {n} people one by one:\n{lines}",
   "・{name}：{sats} sats": "• {name}: {sats} sats",
   "{name}（{error}）": "{name} ({error})",
