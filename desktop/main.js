@@ -5,6 +5,8 @@
 // - 公開中の Web 版と同じ CSP を付ける（vercel.json から読む）。アプリの中にほかのサイトは開かない
 // - 秘密鍵は safeStorage（暗号化の鍵は Mac のキーチェーンが持つ）で暗号化して保存し、取り出すときに Touch ID で確かめる。
 //   暗号化できない環境では保存しない（平文では置かない）
+// - 取り出した秘密鍵は、この本体の中だけに置く。署名・暗号化・復号はここ（keyops.js）で行い、画面には結果だけを返す。
+//   画面に nsec を渡すのは、控えるために表示するとき（keys:load）だけで、そのときは必ず本人に確かめる
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -22,7 +24,11 @@ const {
   systemPreferences,
   ipcMain,
   net,
+  dialog,
 } = require("electron");
+
+const keyops = require("./keyops");
+const { isPublicHost } = require("./netguard");
 
 const SCHEME = "app";
 const HOST = "noroshi";
@@ -150,6 +156,18 @@ async function readCapped(stream, max) {
   return Buffer.concat(chunks).subarray(0, max);
 }
 
+/** URL（または origin）が、ちょうどこのアプリの画面（app://noroshi）か。app://noroshi.evil などは違う */
+function sameOrigin(raw) {
+  if (typeof raw !== "string") return false;
+  // app: は Node の URL では「特別でない」形なので origin が "null" になる。形（app:）と場所（noroshi、番号なし）を比べる
+  try {
+    const url = new URL(raw);
+    return url.protocol === `${SCHEME}:` && url.host === HOST && `${url.protocol}//${url.host}` === ORIGIN;
+  } catch {
+    return false;
+  }
+}
+
 /** 画面からの頼みが、このアプリの画面（app://noroshi のいちばん上の枠）から来たものか */
 function fromApp(event) {
   const frame = event.senderFrame;
@@ -216,6 +234,7 @@ function createWindow() {
   });
   win.on("closed", () => {
     win = null;
+    forgetAllKeys();
   });
 
   // アプリの中にほかのサイトを開かない。リンクは Mac の既定のブラウザで開く
@@ -228,6 +247,9 @@ function createWindow() {
     event.preventDefault();
     openOutside(url);
   });
+  // 読み込み直した（画面が新しくなった）ら、開いた鍵を手放す（前と同じく、また Touch ID で確かめる）
+  win.webContents.on("did-navigate", forgetAllKeys);
+  win.webContents.on("render-process-gone", forgetAllKeys);
 
   win.loadURL(`${ORIGIN}/`);
 }
@@ -345,17 +367,25 @@ async function confirmUser(reason) {
   await systemPreferences.promptTouchID(reason);
 }
 
-ipcMain.handle("keys:save", guarded(async (_e, pubkey, nsec) => {
-  if (typeof nsec !== "string" || !/^nsec1[02-9ac-hj-np-z]{58}$/.test(nsec)) throw new Error("nsec の形が正しくありません");
-  requireEncryption();
-  const file = keyFile(pubkey);
-  await fs.promises.mkdir(KEYS_DIR(), { recursive: true, mode: 0o700 });
-  await fs.promises.writeFile(file, safeStorage.encryptString(nsec), { mode: 0o600 });
-  // Touch ID が使えるなら印を置く（touchIdAvailable の中で書く）
-  touchIdAvailable();
-}));
+/** 開いた鍵（公開鍵 → 秘密鍵の 32 バイト）。この本体の中だけに置き、画面には渡さない */
+const unlockedKeys = new Map();
+/** 開いている途中（同じ鍵の Touch ID を 2 回出さない） */
+const unlockingKeys = new Map();
+/** 開いていない鍵で署名・暗号化を頼まれたとき（画面はこれを見て開き直す） */
+const KEY_LOCKED = "KEY_LOCKED";
 
-ipcMain.handle("keys:load", guarded(async (_e, pubkey, purpose) => {
+function forgetKey(pubkey) {
+  const sk = unlockedKeys.get(pubkey);
+  if (sk) sk.fill(0);
+  unlockedKeys.delete(pubkey);
+}
+
+function forgetAllKeys() {
+  for (const pubkey of [...unlockedKeys.keys()]) forgetKey(pubkey);
+}
+
+/** 保存した鍵を読んで、safeStorage で戻す（公開鍵が合わなければ使わない） */
+async function readSavedKey(pubkey) {
   const file = keyFile(pubkey);
   requireEncryption();
   let data;
@@ -364,11 +394,103 @@ ipcMain.handle("keys:load", guarded(async (_e, pubkey, purpose) => {
   } catch {
     throw new Error("この Mac に保存した鍵が見つかりません。もう一度ログインしてください");
   }
-  await confirmUser(purpose === "export" ? "秘密鍵を表示する" : "Noroshi で署名する");
-  return safeStorage.decryptString(data);
+  const nsec = safeStorage.decryptString(data);
+  const sk = keyops.parseNsec(nsec);
+  if (keyops.pubkeyOf(sk) !== pubkey) throw new Error("保存した鍵が、このアカウントのものではありません");
+  return { nsec, sk };
+}
+
+/** 開いた鍵（開いていなければ KEY_LOCKED を投げる） */
+function unlockedKey(pubkey) {
+  keyFile(pubkey); // 形を確かめる
+  const sk = unlockedKeys.get(pubkey);
+  if (!sk) throw new Error(KEY_LOCKED);
+  return sk;
+}
+
+ipcMain.handle("keys:save", guarded(async (_e, pubkey, nsec) => {
+  const sk = keyops.parseNsec(nsec);
+  if (keyops.pubkeyOf(sk) !== pubkey) throw new Error("nsec が、このアカウントの公開鍵と合いません");
+  requireEncryption();
+  const file = keyFile(pubkey);
+  await fs.promises.mkdir(KEYS_DIR(), { recursive: true, mode: 0o700 });
+  await fs.promises.writeFile(file, safeStorage.encryptString(nsec), { mode: 0o600 });
+  // いま本人が入れた鍵なので、そのまま開いたことにする（すぐ署名できる）
+  forgetKey(pubkey);
+  unlockedKeys.set(pubkey, sk);
+  // Touch ID が使えるなら印を置く（touchIdAvailable の中で書く）
+  touchIdAvailable();
+}));
+
+/** 鍵を開く（アプリを開いたあと 1 回だけ Touch ID で確かめる。鍵は画面に渡さない） */
+ipcMain.handle("keys:unlock", guarded(async (_e, pubkey) => {
+  keyFile(pubkey);
+  if (unlockedKeys.has(pubkey)) return;
+  let pending = unlockingKeys.get(pubkey);
+  if (!pending) {
+    pending = (async () => {
+      const { sk } = await readSavedKey(pubkey);
+      try {
+        await confirmUser("Noroshi で署名する");
+      } catch (e) {
+        sk.fill(0);
+        throw e;
+      }
+      forgetKey(pubkey);
+      unlockedKeys.set(pubkey, sk);
+    })().finally(() => unlockingKeys.delete(pubkey));
+    unlockingKeys.set(pubkey, pending);
+  }
+  await pending;
+}));
+
+/** 鍵を手放す（長くアプリを隠していたとき）。次に使うときにまた keys:unlock で開く */
+ipcMain.handle("keys:lock", guarded(async (_e, pubkey) => {
+  keyFile(pubkey);
+  forgetKey(pubkey);
+}));
+
+ipcMain.handle("keys:sign", guarded(async (_e, pubkey, event) => keyops.signEvent(unlockedKey(pubkey), event)));
+
+ipcMain.handle("keys:encrypt", guarded(async (_e, pubkey, peer, text, scheme) =>
+  keyops.encryptFor(unlockedKey(pubkey), peer, text, scheme),
+));
+
+ipcMain.handle("keys:decrypt", guarded(async (_e, pubkey, peer, ciphertext, scheme) =>
+  keyops.decryptFrom(unlockedKey(pubkey), peer, ciphertext, scheme),
+));
+
+/**
+ * 控えるために nsec を画面に出す（設定の「秘密鍵を表示」だけ）。署名とは別に、毎回かならず本人に確かめる：
+ * Touch ID を出せれば Touch ID、Touch ID のない Mac では Mac の確認の画面（画面の中の確認は、画面の中のスクリプトに押されうる）
+ */
+ipcMain.handle("keys:load", guarded(async (_e, pubkey) => {
+  const { nsec, sk } = await readSavedKey(pubkey);
+  sk.fill(0);
+  if (touchIdAvailable()) {
+    await systemPreferences.promptTouchID("秘密鍵を表示する");
+    return nsec;
+  }
+  // 印があるのに Touch ID を出せない（ロック・ふたを閉じている）ときは、confirmUser と同じく断る
+  if (fs.existsSync(TOUCH_ID_MARK())) await confirmUser("秘密鍵を表示する");
+  const options = {
+    type: "warning",
+    buttons: ["やめる", "表示する"],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+    message: "秘密鍵（nsec）を画面に表示しますか？",
+    detail:
+      "この Mac では Touch ID を使えないので、本人かどうかを確かめられません。周りに人がいないか、画面を共有していないか確かめてください。秘密鍵を知った人は、あなたとして投稿・送金の頼みに署名できます。",
+  };
+  const { response } = win && !win.isDestroyed() ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
+  // 断ったときは英語の文（画面は「あとで」として扱い、知らせを出さない）
+  if (response !== 1) throw new Error("export cancelled");
+  return nsec;
 }));
 
 ipcMain.handle("keys:remove", guarded(async (_e, pubkey) => {
+  forgetKey(pubkey);
   await fs.promises.rm(keyFile(pubkey), { force: true });
 }));
 
@@ -436,10 +558,11 @@ ipcMain.on("session:op", (event, op, key, value) => {
 
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 const UPLOAD_TIMEOUT_MS = 120_000;
-/** 家の中・このパソコンを指す名前（そこへは送らない） */
-const PRIVATE_HOST = /^(localhost|.*\.local|.*\.internal|.*\.lan|127\.|10\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[)/i;
-
-function blossomBase(base) {
+/**
+ * アップロード先の URL を確かめる。https の公開の場所だけ（家の中・このパソコンを指す名前・番地は断る）。
+ * 名前は引いて、出てきた番地を全部見る（公開の名前が家の中の番地を指していても送らない。netguard.js）
+ */
+async function blossomBase(base) {
   if (typeof base !== "string" || base.length > 512) return null;
   let url;
   try {
@@ -449,14 +572,14 @@ function blossomBase(base) {
   }
   // 自動の確認だけは、同じパソコンの http を許す（作ったアプリでは読まない）
   const local = testEnv("NOROSHI_ALLOW_LOCAL_BLOSSOM") === "1" && url.protocol === "http:" && /^(localhost|127\.0\.0\.1)$/.test(url.hostname);
-  if (!local && (url.protocol !== "https:" || PRIVATE_HOST.test(url.hostname))) return null;
   if (url.username || url.password || url.search || url.hash) return null;
+  if (!local && (url.protocol !== "https:" || !(await isPublicHost(url.hostname)))) return null;
   return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
 }
 
 ipcMain.handle("blossom:upload", guarded(async (_e, req) => {
   const { base, auth, mime, hash, bytes } = req ?? {};
-  const root = blossomBase(base);
+  const root = await blossomBase(base);
   if (!root) throw new Error("アップロード先の URL が正しくありません（https の公開のサーバーだけ）");
   if (typeof auth !== "string" || auth.length > 16384 || !/^[A-Za-z0-9+/=]+$/.test(auth)) throw new Error("認可の形が正しくありません");
   if (typeof mime !== "string" || mime.length > 100 || !/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(mime)) throw new Error("ファイルの種類が正しくありません");
@@ -599,7 +722,7 @@ if (!app.requestSingleInstanceLock()) {
     // （カメラ・画面の録画・位置などは使わない）。このアプリの画面（app://noroshi）からの求めだけ
     const audioOnly = (types) => Array.isArray(types) && types.length > 0 && types.every((m) => m === "audio");
     const allowed = (permission, origin, mediaTypes) => {
-      if (typeof origin !== "string" || !origin.startsWith(ORIGIN)) return false;
+      if (!sameOrigin(origin)) return false;
       if (permission === "notifications" || permission === "clipboard-sanitized-write") return true;
       return permission === "media" && audioOnly(mediaTypes);
     };
