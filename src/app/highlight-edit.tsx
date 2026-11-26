@@ -1,4 +1,4 @@
-// ハイライトを作る・編集する画面：名前・表紙・中身（記録から選ぶ Kemuri）を決める。
+// ハイライトを作る・編集する画面：名前・表紙（写真・色・絵文字）・中身（記録から選ぶ Kemuri）を決める。上の表紙は選んだとおりに見せる。
 // /highlight-edit?new=1（新しく。add=<Kemuri の id> でその Kemuri を選んだ形で始める）・/highlight-edit?d=<まとまりの d>（編集）。
 // 入れられるのは、記録にある・みんなに上げた Kemuri（写真・動画・文字）。上げ直し・書き込みは nostr/storyHighlights.ts
 import { useLocalSearchParams } from "expo-router";
@@ -9,7 +9,7 @@ import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
 import { toast } from "@/components/overlay/Toast";
 import { EmptyState } from "@/components/Placeholders";
-import { highlightTitle } from "@/components/profile/ProfileHighlights";
+import { highlightColorOf, highlightTitle } from "@/components/profile/ProfileHighlights";
 import { ScreenFrame } from "@/components/ScreenFrame";
 import { HighlightCover } from "@/components/story/HighlightCover";
 import { StoryBody } from "@/components/story/StoryBody";
@@ -27,6 +27,7 @@ import { useNote } from "@/nostr/eventCache";
 import { useStories, type Story } from "@/nostr/stories";
 import { canHighlight, coverOf, createHighlight, deleteHighlight, highlightItemOf, highlightStory, saveHighlight, useHighlightSet } from "@/nostr/storyHighlights";
 import { isHighlightD, MAX_HIGHLIGHT_TITLE } from "@/nostr/storyHighlightTags";
+import { HIGHLIGHT_COLORS } from "@/theme/highlightLook";
 import { useTheme } from "@/theme/ThemeProvider";
 
 /** 記録から選べるもの（新しいものから） */
@@ -35,6 +36,65 @@ const PICK_MAX = 60;
 function dateLabel(at: number): string {
   const d = new Date(at * 1000);
   return `${d.getMonth() + 1}/${d.getDate()}`;
+}
+
+/** 表紙に選べる絵文字 */
+// i18n-ignore（絵文字）
+const EMOJIS = ["✨", "🔥", "🌸", "🌊", "🍜", "☕", "🎵", "📷", "✈️", "🏔️", "🐱", "🐶", "🎮", "📚", "💜", "⚡"];
+
+/** 色の札（丸いグラデーション） */
+function Swatch({ id, on, onPress }: { id: string; on: boolean; onPress: () => void }) {
+  const { colors } = useTheme();
+  const look = HIGHLIGHT_COLORS.find((c) => c.id === id) ?? HIGHLIGHT_COLORS[0];
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ checked: on }}
+      aria-checked={on}
+      accessibilityLabel={t("ハイライトの色：{name}", { name: t(look.label) })}
+      hitSlop={4}
+      onPress={() => {
+        feedback.tap();
+        onPress();
+      }}
+      style={{ width: 40, height: 40, borderRadius: 20, borderWidth: 2.5, borderColor: on ? colors.fg : "transparent", alignItems: "center", justifyContent: "center" }}
+    >
+      <View style={{ width: 30, height: 30, borderRadius: 15, overflow: "hidden", backgroundColor: look.colors[0], alignItems: "center", justifyContent: "center" }}>
+        {/* 2 色目から右上へ重ねる（svg を使わない軽い見本） */}
+        <View style={{ position: "absolute", right: -8, top: -8, width: 30, height: 30, borderRadius: 15, backgroundColor: look.colors[look.colors.length - 1] }} />
+        {look.colors.length > 2 ? <View style={{ position: "absolute", left: 9, top: 9, width: 12, height: 12, borderRadius: 6, backgroundColor: look.colors[1] }} /> : null}
+        {on ? <Icon name="check" size={14} color="#fff" weight={3} /> : null}
+      </View>
+    </Pressable>
+  );
+}
+
+/** 絵文字の札（none は「なし」） */
+function EmojiChip({ emoji, on, onPress }: { emoji: string | null; on: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ checked: on }}
+      aria-checked={on}
+      accessibilityLabel={emoji ? t("表紙の絵文字：{emoji}", { emoji }) : t("表紙の絵文字：なし（名前の頭文字）")}
+      hitSlop={3}
+      onPress={() => {
+        feedback.tap();
+        onPress();
+      }}
+      className={`h-[40px] min-w-[40px] items-center justify-center rounded-full px-[8px] ${on ? "border-2 border-accent bg-soft" : "border border-line bg-chip"}`}
+    >
+      {emoji ? (
+        <Txt maxFontSizeMultiplier={1} style={{ fontSize: 20, lineHeight: 26 }}>
+          {emoji}
+        </Txt>
+      ) : (
+        <Txt tone="sub" className="text-[12px] font-bold">
+          {t("なし")}
+        </Txt>
+      )}
+    </Pressable>
+  );
 }
 
 /** 1 つのマス：Kemuri の小さな見本・選んだ印・「表紙」の札 */
@@ -123,6 +183,10 @@ export default function HighlightEditScreen() {
   const [cover, setCover] = useState<string | null | undefined>(undefined);
   const [removed, setRemoved] = useState<Record<string, true>>({});
   const [picked, setPicked] = useState<string[]>(() => (typeof params.add === "string" ? [params.add] : []));
+  // 色：新しく作るときは、はじめからどれかの色を選んでおく（undefined は「いまのまま」）
+  const [color, setColor] = useState<string | undefined>(() => (editing ? undefined : HIGHLIGHT_COLORS[Math.floor(Math.random() * HIGHLIGHT_COLORS.length)].id));
+  // 絵文字：undefined は「いまのまま」、null は「なし」
+  const [emoji, setEmoji] = useState<string | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const mediaServer = usePrefs((s) => s.mediaServer);
@@ -138,6 +202,8 @@ export default function HighlightEditScreen() {
   const autoCover = pickedStories.map(coverOf).find(Boolean);
   const shownCover = cover === undefined ? (set?.image ?? autoCover) : (cover ?? undefined);
   const total = keep.length + pickedStories.length;
+  const shownColor = color ?? (set ? highlightColorOf(set) : HIGHLIGHT_COLORS[0].id);
+  const shownEmoji = emoji === undefined ? set?.emoji : (emoji ?? undefined);
 
   if (!me || !canSign)
     return (
@@ -169,12 +235,12 @@ export default function HighlightEditScreen() {
     setBusy(true);
     try {
       if (editing) {
-        await saveHighlight(editing, { title, cover: cover === undefined && !set?.image && autoCover ? autoCover : cover, keep, add: pickedStories });
+        await saveHighlight(editing, { title, cover: cover === undefined && !set?.image && autoCover ? autoCover : cover, color, emoji, keep, add: pickedStories });
         feedback.sent();
         toast(t("ハイライトを保存しました"));
         goBack();
       } else {
-        await createHighlight(shownTitle || t("ハイライト"), pickedStories, shownCover);
+        await createHighlight(shownTitle || t("ハイライト"), pickedStories, shownCover, { color: shownColor, emoji: shownEmoji ?? null });
         feedback.sent();
         toast(t("ハイライトを作りました。プロフィールに並びます"));
         goBack();
@@ -227,7 +293,7 @@ export default function HighlightEditScreen() {
         <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingBottom: 28, width: "100%", maxWidth: 600, alignSelf: "center" }}>
           <View className="items-center gap-[10px] px-[14px] pt-[16px]">
             <Pressable accessibilityRole="button" accessibilityLabel={t("表紙の写真を選ぶ")} disabled={uploading} onPress={() => void pickCover()} style={({ pressed }) => ({ opacity: pressed || uploading ? 0.6 : 1 })}>
-              <HighlightCover owner={me} image={shownCover} firstId={keep[0]} title={shownTitle || t("ハイライト")} size={96} />
+              <HighlightCover owner={me} image={shownCover} firstId={keep[0]} title={shownTitle || t("ハイライト")} size={96} color={shownColor} emoji={shownEmoji} />
               <View pointerEvents="none" className="absolute bottom-0 right-0 h-[30px] w-[30px] items-center justify-center rounded-full border-2 border-page bg-accent">
                 <Icon name="image-plus" size={15} tone="panel" />
               </View>
@@ -250,6 +316,27 @@ export default function HighlightEditScreen() {
                   {t("表紙をはずす（1 つ目を表紙にする）")}
                 </Txt>
               </Pressable>
+            ) : null}
+          </View>
+
+          <View className="gap-[8px] pt-[16px]">
+            <Txt className="px-[14px] text-[13px] font-bold">{t("色")}</Txt>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} scrollsToTop={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 4, paddingHorizontal: 12 }} accessibilityRole="radiogroup" accessibilityLabel={t("ハイライトの色")}>
+              {HIGHLIGHT_COLORS.map((c) => (
+                <Swatch key={c.id} id={c.id} on={shownColor === c.id} onPress={() => setColor(c.id)} />
+              ))}
+            </ScrollView>
+            <Txt className="px-[14px] pt-[6px] text-[13px] font-bold">{t("表紙の絵文字")}</Txt>
+            <View className="flex-row flex-wrap gap-[6px] px-[14px]" accessibilityRole="radiogroup" accessibilityLabel={t("表紙の絵文字")}>
+              <EmojiChip emoji={null} on={!shownEmoji} onPress={() => setEmoji(null)} />
+              {EMOJIS.map((e) => (
+                <EmojiChip key={e} emoji={e} on={shownEmoji === e} onPress={() => setEmoji(e)} />
+              ))}
+            </View>
+            {shownCover ? (
+              <Txt tone="sub" className="px-[14px] text-[11.5px] leading-[17px]">
+                {t("表紙に写真があるときは、絵文字は出ません（輪の色は出ます）")}
+              </Txt>
             ) : null}
           </View>
 

@@ -64,6 +64,12 @@ export const CUSTOM_TAGS = {
   storyAnswer: "noroshi-answer",
   /** ハイライト：Kemuri を期限のない投稿（写真・文字は kind 20、動画は kind 22）として上げ直したもの。値は元の Kemuri の id */
   storyHighlight: "noroshi-highlight",
+  /** ハイライトのまとまり（kind 30006）の色：src/theme/highlightLook.ts の id。知らない id は読み飛ばす */
+  highlightColor: "noroshi-color",
+  /** ハイライトのまとまりの表紙の絵文字（写真のない表紙に大きく出す。8 文字まで） */
+  highlightEmoji: "noroshi-emoji",
+  /** ハイライトのまとまりの並び順（整数の文字列。大きいものが先） */
+  highlightPos: "noroshi-pos",
   // ── 落書き：kind 1 から描き順のイベント（kind 2773）を指す（nostr/doodleSpec.ts・docs/doodle.md）
   doodleRef: DOODLE_REF_TAG,
   // ── 合言葉投稿（遊び機能 secretWord。kind 1 に付ける。lib/play/secretWord.ts）

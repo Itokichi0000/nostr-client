@@ -22,6 +22,7 @@ import { parseStory, type Story } from "./stories";
 import {
   canHighlightStory,
   cleanHighlightTitle,
+  frontHighlightPos,
   HIGHLIGHT_SET_KIND,
   highlightAsStoryTags,
   highlightItemKind,
@@ -30,6 +31,7 @@ import {
   MAX_HIGHLIGHT_SETS,
   newHighlightD,
   readHighlightSet,
+  sortHighlightSets,
   withHighlightId,
   type HighlightSet,
 } from "./storyHighlightTags";
@@ -115,10 +117,10 @@ function rememberOne(pubkey: string, event: NDKEvent) {
 const loading = new Set<string>();
 const migrating = new Set<string>();
 
-/** 並べる順：新しく書き換えたものが先。中身のないものは出さない */
+/** 並べる順：並び順（noroshi-pos）の大きいものが先、次に新しく書き換えたものが先。中身のないものは出さない */
 function shownSets(sets: LoadedSet[] | undefined): LoadedSet[] | null {
   if (!sets) return null;
-  return sets.filter((s) => s.ids.length > 0).sort((a, b) => b.createdAt - a.createdAt);
+  return sortHighlightSets(sets.filter((s) => s.ids.length > 0));
 }
 
 /** その人のハイライトのまとまり（読み込み中は null） */
@@ -168,7 +170,9 @@ function requireMe(): string {
   return me;
 }
 
-async function publishSet(me: string, base: LoadedSet | undefined, next: { d: string; title?: string | null; image?: string | null; ids: string[] }): Promise<NDKEvent> {
+type SetPatch = { d: string; title?: string | null; image?: string | null; color?: string | null; emoji?: string | null; pos?: number | null; ids: string[] };
+
+async function publishSet(me: string, base: LoadedSet | undefined, next: SetPatch): Promise<NDKEvent> {
   const ev = new NDKEvent(ndk, { kind: HIGHLIGHT_SET_KIND, content: "", tags: highlightSetTags(base?.event.tags, next), pubkey: me });
   await signAndPublishReplaceable(ev, (base?.event.created_at ?? 0) + 1);
   rememberOne(me, ev);
@@ -231,13 +235,64 @@ export function highlightItemOf(owner: string, storyId: string): string | null {
   return Object.hasOwn(items, storyId) ? items[storyId] : null;
 }
 
+// ─── 「NEW」の印（この端末で、どのまとまりのどの版まで開いたか。見る人のアカウントごと） ─────
+
+const seenKey = (viewer: string) => `noroshi.highlights.seen.${viewer}`;
+const MAX_SEEN = 300;
+const useSeenStore = create<{ viewer: string | null; seen: Record<string, number> }>()(() => ({ viewer: null, seen: {} }));
+
+function readSeen(viewer: string): Record<string, number> {
+  try {
+    const v = JSON.parse(kv.getItem(seenKey(viewer)) ?? "{}") as unknown;
+    if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+    const out: Record<string, number> = {};
+    for (const [k, n] of Object.entries(v as Record<string, unknown>)) if (typeof n === "number") out[k] = n;
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** 見る人（viewer）がこの端末で開いた版（owner:d → created_at）。読み込むまでは null（印を出さない）、開いていないものは undefined */
+export function useHighlightSeen(viewer: string | null | undefined): Record<string, number> | null {
+  const seen = useSeenStore((s) => (viewer && s.viewer === viewer ? s.seen : null));
+  useEffect(() => {
+    if (viewer && useSeenStore.getState().viewer !== viewer) useSeenStore.setState({ viewer, seen: readSeen(viewer) });
+  }, [viewer]);
+  return seen;
+}
+
+/** まとまりを開いたことを覚える（この版まで見た） */
+export function markHighlightSeen(viewer: string | null | undefined, owner: string, d: string, createdAt: number) {
+  if (!viewer || !createdAt) return;
+  const state = useSeenStore.getState();
+  const seen = { ...(state.viewer === viewer ? state.seen : readSeen(viewer)) };
+  const key = `${owner}:${d}`;
+  if ((seen[key] ?? 0) >= createdAt) {
+    if (state.viewer !== viewer) useSeenStore.setState({ viewer, seen });
+    return;
+  }
+  delete seen[key];
+  seen[key] = createdAt;
+  const keys = Object.keys(seen);
+  for (const k of keys.slice(0, Math.max(0, keys.length - MAX_SEEN))) delete seen[k];
+  kv.setItem(seenKey(viewer), JSON.stringify(seen));
+  useSeenStore.setState({ viewer, seen });
+}
+
+/** 端末に覚えた「開いた版」を消す（ログアウト・アカウントを消すとき） */
+export function forgetHighlightSeen(viewer: string) {
+  kv.removeItem(seenKey(viewer));
+  if (useSeenStore.getState().viewer === viewer) useSeenStore.setState({ viewer: null, seen: {} });
+}
+
 /** 表紙にする絵（写真・動画の表紙） */
 export const coverOf = (s: Pick<Story, "image" | "video">): string | undefined => (s.image && !s.image.key ? s.image.url : s.video?.poster);
 
 // ─── 書く ─────────────────────────────────────────────
 
 /** 新しいまとまりを作る（選んだ Kemuri を上げ直して入れる）。作ったまとまりの d を返す */
-export async function createHighlight(title: string, stories: Story[], cover?: string): Promise<string> {
+export async function createHighlight(title: string, stories: Story[], cover?: string, look?: { color?: string | null; emoji?: string | null }): Promise<string> {
   const me = requireMe();
   const name = cleanHighlightTitle(title) ?? t("ハイライト");
   if (stories.length === 0) throw new Error(t("Kemuri を 1 つ以上選んでください"));
@@ -247,7 +302,10 @@ export async function createHighlight(title: string, stories: Story[], cover?: s
   // 新しいものを先に並べる
   for (const s of [...stories].sort((a, b) => b.createdAt - a.createdAt)) ids.push(await ensureItem(me, s));
   const d = newHighlightD();
-  await publishSet(me, undefined, { d, title: name, image: cover ?? stories.map(coverOf).find(Boolean) ?? null, ids });
+  // 並び順を使っているときだけ、新しいものを先頭に置く（使っていなければ、新しいものが先に並ぶ）
+  const shown = sets.filter((s) => s.ids.length > 0);
+  const pos = shown.some((s) => (s.pos ?? 0) > 0) ? frontHighlightPos(shown) : null;
+  await publishSet(me, undefined, { d, title: name, image: cover ?? stories.map(coverOf).find(Boolean) ?? null, color: look?.color ?? null, emoji: look?.emoji ?? null, pos, ids });
   return d;
 }
 
@@ -268,7 +326,10 @@ export async function addToHighlight(d: string, story: Story): Promise<void> {
 }
 
 /** 名前・表紙・中身を書き換える（add は上げ直してから先頭に足す）。中身が空になったら消す */
-export async function saveHighlight(d: string, next: { title?: string; cover?: string | null; keep: string[]; add?: Story[] }): Promise<void> {
+export async function saveHighlight(
+  d: string,
+  next: { title?: string; cover?: string | null; color?: string | null; emoji?: string | null; keep: string[]; add?: Story[] },
+): Promise<void> {
   const me = requireMe();
   let sets = await latestOwn(me);
   let base = sets.find((s) => s.d === d);
@@ -282,7 +343,18 @@ export async function saveHighlight(d: string, next: { title?: string; cover?: s
   for (const s of [...(next.add ?? [])].sort((a, b) => a.createdAt - b.createdAt)) ids = withHighlightId(ids, await ensureItem(me, s));
   if (ids.length === 0) return deleteHighlight(base.d);
   const title = next.title === undefined ? undefined : (cleanHighlightTitle(next.title) ?? t("ハイライト"));
-  await publishSet(me, base, { d: base.d, title, image: next.cover, ids });
+  await publishSet(me, base, { d: base.d, title, image: next.cover, color: next.color, emoji: next.emoji, ids });
+}
+
+/** プロフィールの並びの先頭に移す（署名 1 回：並び順をいまのいちばん大きい値の次にする） */
+export async function moveHighlightToFront(d: string): Promise<void> {
+  const me = requireMe();
+  const sets = await latestOwn(me);
+  const shown = sortHighlightSets(sets.filter((s) => s.ids.length > 0));
+  const base = shown.find((s) => s.d === d);
+  if (!base) throw new Error(t("このハイライトは見つかりませんでした"));
+  if (shown[0]?.d === d) return;
+  await publishSet(me, base, { d: base.d, pos: frontHighlightPos(shown.filter((s) => s.d !== d)), ids: base.ids });
 }
 
 /** まとまりから 1 つ外す（上げ直した投稿は残る）。空になったらまとまりごと消す */

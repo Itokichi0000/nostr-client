@@ -45,6 +45,22 @@ const kemuriHighlights: Dict = {
   "ハイライトを読み込めませんでした。少しあとでもう一度": "Couldn't load your highlights. Please try again in a moment",
   "みんなに上げた Kemuri だけをハイライトにできます": "Only Kemuri shared with everyone can be highlighted",
   "ハイライトは {n} 個までです": "You can have up to {n} highlights",
+  // 色・絵文字・並び・「NEW」（2026-11-26）
+  レモン: "Lemon",
+  ほのお: "Flame",
+  ぶどう: "Grape",
+  夜空: "Night sky",
+  NEW: "NEW",
+  新しく更新されました: "Recently updated",
+  先頭に移す: "Move to front",
+  プロフィールの並びのいちばん前に置きます: "Show it first on your profile",
+  先頭に移しました: "Moved to front",
+  "ハイライトの色：{name}": "Highlight color: {name}",
+  ハイライトの色: "Highlight color",
+  表紙の絵文字: "Cover emoji",
+  "表紙の絵文字：{emoji}": "Cover emoji: {emoji}",
+  "表紙の絵文字：なし（名前の頭文字）": "Cover emoji: none (first letter of the name)",
+  "表紙に写真があるときは、絵文字は出ません（輪の色は出ます）": "The emoji isn't shown when the cover has a photo (the ring color still is)",
 };
 
 export default kemuriHighlights;

@@ -3438,6 +3438,8 @@ DM：
 - 「あなたも」は `/story-new?addyours=<id>&prompt=<お題>`。「あなたも」で上げた Kemuri には q タグを付けない（引用のカードになる）
 - 見る画面のダブルタップは、ほかの人の Kemuri で署名できるときだけ 260ms 待つ（それ以外は押してすぐ進む）
 - 封をした動画の Kemuri はまだ開けない（表紙か「動画」の文字だけ）。通知サーバーは、封をしたコメントを「新しい DM」として鳴らす
+- ハイライトの色・絵文字・並び順（2026-11-26）：タグは `noroshi-color`（`src/theme/highlightLook.ts` の id。知らない id は読み飛ばして `fallbackHighlightColor(d)`）・`noroshi-emoji`（`cleanHighlightEmoji` を通す）・`noroshi-pos`（大きいものが先）。読み書きは `storyHighlightTags.ts` だけ。ハイライトの色を直に書いてよいのは `highlightLook.ts` だけ。色の id を消す・変えない（上がっているまとまりの色が変わる。足すのはよい）。プロフィールの並びは `sortHighlightSets`、表紙は `HighlightCover` に `color={highlightColorOf(set)}` を渡す
+- 「NEW」の印は人のまとまりだけ・端末の中だけ（`noroshi.highlights.seen.<見る人>`、`markHighlightSeen` は見る画面を開いたとき）。ログアウトで `forgetHighlightSeen`（`forgetAccountData`）
 
 【要確認】（実機で確かめてほしいこと）：
 

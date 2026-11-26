@@ -1,20 +1,23 @@
 // ハイライトを見る画面：まとまりの中の Kemuri を、Kemuri を見る画面と同じ見た目で古いものから順に見る。
 // 上の棒は UI のスレッドで伸ばす（10-56 章。setInterval で描き直さない）。押しているあいだ止める、左を押すと前・右を押すと次、最後まで見たら閉じる。
 // 中身は上げ直した投稿（kind 20・22 ＋ noroshi-highlight）を useNote で読み（署名を確かめたものだけ）、highlightStory で Kemuri として描く（StoryBody）。
-// 読めないもの・書いた人が違うものは飛ばす。自分のまとまりは「⋯」から「編集」「この Kemuri を外す」
+// 読めないもの・書いた人が違うものは飛ばす。上にはまとまりの小さな表紙・名前・いま何番目か（3/8）。
+// 「⋯」はだれでも「リンクをコピー」（njump.me の naddr）、自分のまとまりは「編集」「この Kemuri を外す」も。開いたら「NEW」の印を消す（この端末で、この版まで見た）
 import { useProfileValue } from "@nostr-dev-kit/react";
-import { useIsFocused, useLocalSearchParams } from "expo-router";
+import * as Clipboard from "expo-clipboard";
+import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { nip19 } from "nostr-tools";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
 import Animated, { cancelAnimation, Easing, runOnJS, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
 
-import { Avatar } from "@/components/Avatar";
 import { Icon } from "@/components/icons/Icon";
 import { runAction } from "@/components/note/noteMenu";
 import { openSheet, useSheetOpen } from "@/components/overlay/ActionSheet";
-import { highlightTitle, openHighlightMenu } from "@/components/profile/ProfileHighlights";
+import { toast } from "@/components/overlay/Toast";
+import { highlightColorOf, highlightTitle } from "@/components/profile/ProfileHighlights";
+import { HighlightCover } from "@/components/story/HighlightCover";
 import { StoryBody } from "@/components/story/StoryBody";
 import { prefetchStories, storyDuration } from "@/components/story/storyTiming";
 import { Txt } from "@/components/Txt";
@@ -23,11 +26,12 @@ import { useScreenWebKeys } from "@/hooks/useWebKeys";
 import { Alert } from "@/lib/alert";
 import { displayName, relativeTime } from "@/lib/format";
 import { goBack } from "@/lib/nav";
+import { safeNaddr } from "@/lib/nip19Safe";
 import { quietLongPress } from "@/lib/pressableStyleFix";
 import { useAccount } from "@/nostr/account";
 import { useNote } from "@/nostr/eventCache";
 import type { Story } from "@/nostr/stories";
-import { highlightStory, removeFromHighlight, useHighlightSet, type LoadedSet } from "@/nostr/storyHighlights";
+import { highlightStory, markHighlightSeen, removeFromHighlight, useHighlightSet, type LoadedSet } from "@/nostr/storyHighlights";
 import { HIGHLIGHT_SET_KIND, isHighlightD } from "@/nostr/storyHighlightTags";
 import { t } from "@/i18n";
 
@@ -100,6 +104,10 @@ function Player({ set, owner, start }: { set: LoadedSet; owner: string; start?: 
   const me = useAccount((s) => s.pubkey);
   const mine = me === owner;
   const profile = useProfileValue(owner);
+  // 開いたら、この版まで見たことにする（人のプロフィールの「NEW」の印を消す）
+  useEffect(() => {
+    if (me && !mine) markHighlightSeen(me, owner, set.d, set.createdAt);
+  }, [me, mine, owner, set.d, set.createdAt]);
   // 古いものから順に（まとまりは新しいものが先に並んでいる）
   const order = useMemo(() => [...set.ids].reverse(), [set.ids]);
   const [i, setI] = useState(() => Math.max(0, start ? order.indexOf(start) : 0));
@@ -186,12 +194,22 @@ function Player({ set, owner, start }: { set: LoadedSet; owner: string; start?: 
   });
 
   const title = highlightTitle(set);
+  const naddr = safeNaddr(HIGHLIGHT_SET_KIND, owner, set.d);
   const more = () =>
     openSheet({
       title,
       items: [
-        { label: t("ハイライトを編集"), icon: "edit", onPress: () => openHighlightMenu(set) },
-        ...(id
+        ...(naddr
+          ? [
+              {
+                label: t("リンクをコピー"),
+                icon: "link" as const,
+                onPress: () => void Clipboard.setStringAsync(`https://njump.me/${naddr}`).then(() => toast(t("リンクをコピーしました"))),
+              },
+            ]
+          : []),
+        ...(mine ? [{ label: t("ハイライトを編集"), icon: "edit" as const, onPress: () => router.push({ pathname: "/highlight-edit", params: { d: set.d } }) }] : []),
+        ...(mine && id
           ? [
               {
                 label: t("この Kemuri をハイライトから外す"),
@@ -217,21 +235,24 @@ function Player({ set, owner, start }: { set: LoadedSet; owner: string; start?: 
         ))}
       </View>
       <View className="flex-row items-center gap-[10px] px-[12px] py-[10px]">
-        <Avatar pubkey={owner} size={34} />
+        <HighlightCover owner={owner} image={set.image} firstId={set.ids[0]} title={title} size={36} color={highlightColorOf(set)} emoji={set.emoji} />
         <View className="flex-1">
-          <Txt className="text-[14px] font-bold" style={{ color: "#fff" }} numberOfLines={1}>
-            {title}
-          </Txt>
+          <View className="flex-row items-center gap-[6px]">
+            <Txt className="shrink text-[14px] font-bold" style={{ color: "#fff" }} numberOfLines={1}>
+              {title}
+            </Txt>
+            <Txt testID="highlight-position" maxFontSizeMultiplier={1.2} className="text-[11.5px] font-bold" style={{ color: "rgba(255,255,255,0.75)" }}>
+              {`${index + 1}/${order.length}`}
+            </Txt>
+          </View>
           <Txt className="text-[11.5px]" style={{ color: "rgba(255,255,255,0.75)" }} numberOfLines={1}>
             {mine ? t("あなた") : displayName(profile, owner)}
             {story ? ` · ${relativeTime(story.createdAt)}` : ""}
           </Txt>
         </View>
-        {mine ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={t("そのほかの操作")} hitSlop={8} onPress={more} className="p-[6px]">
-            <Icon name="more" size={20} color="#fff" />
-          </Pressable>
-        ) : null}
+        <Pressable accessibilityRole="button" accessibilityLabel={t("そのほかの操作")} hitSlop={8} onPress={more} className="p-[6px]">
+          <Icon name="more" size={20} color="#fff" />
+        </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel={t("閉じる")} hitSlop={8} onPress={goBack} className="p-[6px]">
           <Icon name="close" size={22} color="#fff" />
         </Pressable>
