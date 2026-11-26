@@ -1,7 +1,8 @@
 // 通知サーバーの起動。npm start（.env を読む）
-import { createApi } from "./http.js";
+import { bindHost, createApi, parsePubkeys, startupProblem } from "./http.js";
 import { lookupInbox } from "./inbox.js";
 import { createNtfySender, ntfyTopic, toHexPubkey } from "./ntfy.js";
+import { installPinnedWebSocket } from "./pinned.js";
 import { createExpoSender } from "./push.js";
 import { Store, TYPES } from "./store.js";
 import { Watcher } from "./watcher.js";
@@ -13,6 +14,18 @@ const defaultRelays = (process.env.DEFAULT_RELAYS ?? "")
   .split(",")
   .map((s) => s.trim())
   .filter(Boolean);
+
+// リレーにつなぐときに名前を引き直して、家の中・このパソコンのアドレスならつながない（登録のときに確かめたあとで、
+// 名前の行き先を変えられても）。.env に書いたリレー（DEFAULT_RELAYS）と、開発用リレー（DEV_RELAY=1 の localhost）は持ち主が決めたものなので通す
+const ownHosts = new Set(process.env.DEV_RELAY === "1" ? ["localhost"] : []);
+for (const url of defaultRelays) {
+  try {
+    ownHosts.add(new URL(url).hostname.toLowerCase());
+  } catch {
+    // 読めない URL は見張らない（watcher.js）
+  }
+}
+installPinnedWebSocket({ allowHosts: ownHosts });
 
 // 想定外のエラー：Promise のものは記録して続ける。それ以外は記録して終了し、タスク スケジューラなどに起動し直してもらう
 process.on("unhandledRejection", (e) => {
@@ -94,6 +107,15 @@ function scheduleRefresh() {
 // ntfy だけで使うとき（EXPO_PUSH=1 でないとき）は、端末の登録を受け付けない（/register を開かない）。
 // 前の版の設定（ntfy と API_KEY の両方）では、API_KEY があれば登録も受ける
 const registration = process.env.EXPO_PUSH === "1" || fixed.length === 0 || !!process.env.API_KEY;
+// 端末の登録を受けないとき・PUBLIC_URL がないときは、このパソコンの中からしか開かない（HOST を書けばそこで待ち受ける。
+// 家の中の iPhone から PUBLIC_URL なしで登録するときは HOST=0.0.0.0 などを書く）
+const HOST = bindHost({ host: process.env.HOST, registration, publicUrl: process.env.PUBLIC_URL });
+// 外から届くアドレスで、だれでも登録できる設定では起動しない（使い捨ての鍵で登録の枠を埋めて、ほかの人を締め出せるので）
+const problem = startupProblem({ host: HOST, registration, allowedPubkeys: parsePubkeys(process.env.ALLOWED_PUBKEYS), openRegistration: process.env.OPEN_REGISTRATION === "1" });
+if (problem) {
+  console.error(`[notify] ${problem}`);
+  process.exit(1);
+}
 const api = createApi({ store, apiKey: process.env.API_KEY || undefined, onChange: scheduleRefresh, registration });
 if (registration && !process.env.ALLOWED_PUBKEYS) console.log("[notify] だれでも登録できます。自分と仲間だけにするなら ALLOWED_PUBKEYS に公開鍵（16 進数）をカンマ区切りで書いてください");
 // 60 日登録し直していない端末は外す（アプリを消した端末・作っただけの登録で、枠が埋まったままにならないように）
@@ -103,13 +125,11 @@ const pruneTimer = setInterval(() => {
 }, 6 * 3600_000);
 pruneTimer.unref?.();
 if (store.pruneStale(REGISTRATION_TTL_MS)) console.log(`[notify] しばらく登録し直していない端末を外しました（残り ${store.registrations.size} 台）`);
-// 端末の登録を受けないときは、このパソコンの中からしか開かない
-const HOST = process.env.HOST || (registration ? "0.0.0.0" : "127.0.0.1");
 api.listen(PORT, HOST, () => {
   console.log(`[notify] http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT} で待ち受け中（登録 ${store.registrations.size} 台）`);
   if (registration) console.log("[notify] 端末の登録は、その公開鍵で署名した要求（NIP-98）だけ受け付けます");
   if (registration && !process.env.PUBLIC_URL)
-    console.log("[notify] PUBLIC_URL がないので、このパソコン・家の中の IP（http://192.168.x.x など）あての登録だけ受け付けます。外から使うときは、.env の PUBLIC_URL に外から見える URL を書いてください");
+    console.log("[notify] PUBLIC_URL がないので、このパソコン・家の中から、家の中の IP（http://192.168.x.x など）あての登録だけ受け付けます（家の中の iPhone から使うときは HOST=0.0.0.0 も書く）。外から使うときは、.env の PUBLIC_URL に外から見える URL を書いてください");
   if (process.env.DEV_RELAY === "1") console.log("[notify] DEV_RELAY=1：ws://localhost のリレーも登録できます（公開するサーバーではオフにしてください）");
   scheduleRefresh();
   // 見張る人が反応・DM を受け取っているリレーも足す（見つかったら購読し直す）
