@@ -1,6 +1,7 @@
-// 音声ルームの声を MoQ で運ぶ部品（iPhone・Android）。2026-11-27、聞くだけ（話すのは次の段）。
+// 音声ルームの声を MoQ で運ぶ部品（iPhone・Android）。2026-11-27 に聞く、同じ日に話す（setMic）を足した。
 // iPhone・Android の React Native には WebTransport も WebCodecs もないので、ネイティブの部品（modules/moq-audio）が
 // moq-ffi で声のサーバーにつなぎ、声を鳴らし、声の大きさを 0.25 秒ごとに知らせる。
+// マイクを入れると、自分の公開鍵の名前で Opus の声を出す（許可はマイクを入れたときにネイティブの側が聞く）。
 // 「話している」の決め方・切れたことにするまでの長さは Web 版（moqTransport.web.ts）と同じ（moqRelay.ts）。
 // 部品が入っていない古いビルド（EAS Update で JavaScript だけ届いたもの）では null を返し、画面は「まだ聞けません」の案内を出す
 import { requireOptionalNativeModule } from "expo";
@@ -18,6 +19,8 @@ type ClosedEvent = { session: number; reason?: string };
 type NativeMoqAudio = {
   connect(url: string, identity: string, session: number): Promise<void>;
   disconnect(session: number): void;
+  /** 話す部品のない版（聞くだけのビルド）にはない */
+  setMic?(session: number, on: boolean): Promise<void>;
   addListener(event: "onLevels", cb: (e: LevelsEvent) => void): EventSubscription;
   addListener(event: "onStatus", cb: (e: StatusEvent) => void): EventSubscription;
   addListener(event: "onClosed", cb: (e: ClosedEvent) => void): EventSubscription;
@@ -57,7 +60,8 @@ async function connect(opts: AudioConnectOptions): Promise<AudioSession> {
       if (closed || e.session !== session) return;
       const now = Date.now();
       for (const [pk, level] of Object.entries(e.levels ?? {})) {
-        if (pk !== opts.identity && HEX64.test(pk) && typeof level === "number" && level > SPEAKING_LEVEL) lastLoud.set(pk, now);
+        // 自分の大きさは、マイクを入れているあいだだけ届く（自分にも「話している」の印を付ける。Web 版と同じ）
+        if (HEX64.test(pk) && typeof level === "number" && level > SPEAKING_LEVEL) lastLoud.set(pk, now);
       }
       notifySpeaking();
     }),
@@ -114,7 +118,24 @@ async function connect(opts: AudioConnectOptions): Promise<AudioSession> {
 
   return {
     async setMicOn(on: boolean) {
-      if (on) throw new Error(t("iPhone・Android の Noroshi では、まだ話せません（聞くだけ）"));
+      if (closed) return;
+      if (!mod.setMic) {
+        if (on) throw new Error(t("iPhone・Android の Noroshi では、まだ話せません（聞くだけ）"));
+        return;
+      }
+      if (on && !opts.publish) throw new Error(t("話す人の札がありません"));
+      try {
+        await mod.setMic(session, on);
+      } catch (e) {
+        if (!on) return;
+        const code = String((e as { code?: unknown })?.code ?? "");
+        if (code.includes("MIC_DENIED")) throw new Error(t("マイクの使用が許可されていません。設定アプリで Noroshi のマイクをオンにしてください"));
+        throw new Error(t("マイクを使えませんでした（ほかのアプリが使っていないか確かめてください）"));
+      }
+      if (!on) {
+        lastLoud.delete(opts.identity);
+        notifySpeaking();
+      }
     },
     onSpeaking(cb) {
       speakingCbs.add(cb);
@@ -128,4 +149,5 @@ async function connect(opts: AudioConnectOptions): Promise<AudioSession> {
   };
 }
 
-export const builtinAudioTransport: AudioTransport | null = native ? { name: "moq-native", canPublish: false, connect } : null;
+// 話す部品（setMic）のない版は聞くだけ。画面は話す人にも「この版では聞くだけです」を出す
+export const builtinAudioTransport: AudioTransport | null = native ? { name: "moq-native", canPublish: typeof native.setMic === "function", connect } : null;

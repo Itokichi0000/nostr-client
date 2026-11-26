@@ -87,7 +87,8 @@ const withSceneDelegate = (config) => {
 // 許可を求めることはないので、iPhone の画面にこの文が出ることはない。
 const UNUSED_PURPOSES = {
   NSCameraUsageDescription: "Noroshi はカメラを使いません（写真の選択に使う部品にカメラの機能が含まれているための記載です）",
-  NSMicrophoneUsageDescription: "Noroshi はマイクを使いません（効果音・動画の再生に使う部品に録音の機能が含まれているための記載です）",
+  // マイクは音声ルームで話すとき（マイクのボタンを押したとき）だけ使う（2026-11-27、modules/moq-audio）
+  NSMicrophoneUsageDescription: "音声ルームで話すとき（マイクのボタンを押したとき）だけ、マイクの声を部屋に届けるために使います",
 };
 const withUnusedPurposes = (config) =>
   withInfoPlist(config, (c) => {

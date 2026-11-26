@@ -3,7 +3,12 @@
 // JavaScript の側は自分の番号のものだけを読む（出てすぐ入り直したとき、前の部屋の知らせを混ぜない）。
 package expo.modules.moqaudio
 
+import android.Manifest
+import expo.modules.interfaces.permissions.PermissionsStatus
+import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
@@ -28,6 +33,21 @@ class MoqAudioModule : Module() {
       }
     }
 
+    // マイクを入れる・切る（話す人の札でつないだ部屋だけ。押すまでマイクは使わない）
+    AsyncFunction("setMic") Coroutine { session: Int, on: Boolean ->
+      val current = synchronized(lock) { room }
+      if (current == null || current.session != session) {
+        if (on) throw CodedException("ERR_MIC_UNAVAILABLE", "Microphone unavailable", null)
+        return@Coroutine
+      }
+      if (on && !askMicPermission()) throw CodedException("ERR_MIC_DENIED", "Microphone permission denied", null)
+      try {
+        current.setMic(on)
+      } catch (e: Throwable) {
+        throw CodedException("ERR_MIC_UNAVAILABLE", "Microphone unavailable", null)
+      }
+    }
+
     // 部屋を出る（つなぎかけでも止める）
     Function("disconnect") { session: Int ->
       val current = synchronized(lock) {
@@ -40,6 +60,18 @@ class MoqAudioModule : Module() {
 
     OnDestroy {
       swap(null)?.close()
+    }
+  }
+
+  /** マイクの許可を確かめ、まだなら聞く */
+  private suspend fun askMicPermission(): Boolean {
+    val pm = appContext.permissions ?: return false
+    if (pm.hasGrantedPermissions(Manifest.permission.RECORD_AUDIO)) return true
+    return suspendCancellableCoroutine { cont ->
+      pm.askForPermissions(
+        { result -> if (cont.isActive) cont.resume(result[Manifest.permission.RECORD_AUDIO]?.status == PermissionsStatus.GRANTED) },
+        Manifest.permission.RECORD_AUDIO,
+      )
     }
   }
 

@@ -26,6 +26,24 @@ public class MoqAudioModule: Module {
       }
     }
 
+    // マイクを入れる・切る（話す人の札でつないだ部屋だけ。押すまでマイクは使わない）
+    AsyncFunction("setMic") { (session: Int, on: Bool) async throws in
+      self.lock.lock()
+      let current = self.room
+      self.lock.unlock()
+      guard let r = current, r.session == session else {
+        if on { throw MicUnavailableException() }
+        return
+      }
+      do {
+        try await r.setMic(on)
+      } catch MoqMicError.denied {
+        throw MicDeniedException()
+      } catch {
+        throw MicUnavailableException()
+      }
+    }
+
     // 部屋を出る（つなぎかけでも止める）
     Function("disconnect") { (session: Int) in
       self.lock.lock()
@@ -56,4 +74,16 @@ public class MoqAudioModule: Module {
     room = nil
     return true
   }
+}
+
+/// マイクを使う許可がない（JavaScript には code「ERR_MIC_DENIED」で届く）
+final class MicDeniedException: Exception {
+  override var code: String { "ERR_MIC_DENIED" }
+  override var reason: String { "Microphone permission denied" }
+}
+
+/// マイクを使えなかった（JavaScript には code「ERR_MIC_UNAVAILABLE」で届く）
+final class MicUnavailableException: Exception {
+  override var code: String { "ERR_MIC_UNAVAILABLE" }
+  override var reason: String { "Microphone unavailable" }
 }

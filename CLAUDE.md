@@ -3496,7 +3496,7 @@ DM：
 - Zapstore の説明文・タグ・対応 NIP（`zapstore.yaml`）でよいか。スクリーンショット（`images`）はまだない
 - Web 版の公開 URL（`website`）はまだ書いていない
 
-### 10-117. iPhone・Android で音声ルームの声を聞く（2026-11-27、ブランチ `claude/moq-mobile`）
+### 10-117. iPhone・Android で音声ルームの声を聞く・話す（2026-11-27、ブランチ `claude/moq-mobile`）
 
 本人の依頼「スマホでも音声ルームで話す」。計画（moq-dev の moq-ffi をローカルの Expo の部品にする。試作 → 聞く → 話す → 割り込み）を本人が承認した。試作（2026-11-26）で、moq-ffi 0.4.28 が本物の Nests の声のサーバー（`moq.nostrnests.com:4443`、QUIC だけ）と、Web の部品（@moq/watch・@moq/publish）の両方と声をやりとりできることを確かめた。この章は「聞く」の段。話すのは次の段。
 
@@ -3516,11 +3516,30 @@ DM：
 - 知らせ（onLevels・onStatus・onClosed）には session の番号を付け、JavaScript は自分の番号のものだけを読む
 - ネイティブの部品なので、使うにはビルドし直しが要る（TestFlight・APK）。Zapstore の最初の版（10-116）は、この部品の入る前の APK
 
+話す（同じ日、2 段目）：
+
+- 窓口は `setMic(session, on)`（iPhone・Android）。JavaScript は `setMicOn` から呼び、`canPublish` は部品に `setMic` があるかで決める（聞くだけのビルドに JavaScript だけ届いても、話せるように見せない）。許可はマイクを入れたときにネイティブの側が聞き、断られたら code「ERR_MIC_DENIED」（画面は設定アプリへの案内）、使えなければ「ERR_MIC_UNAVAILABLE」
+- 声の出し方は Web 版（@moq/publish）と同じ：自分の公開鍵の名前で放送（`session.publish().createBroadcast(identity)`）、道の名前は Nests と同じ `audio/data`、`encodeAudio` に 48kHz・1ch の f32 を渡して 20ms・32kbps の Opus、`announce(MoqRoute())`。切るときは `finish`（聞く側には「話し終えた」として届く）
+- iPhone：マイクのあいだだけ `.playAndRecord`・`.voiceChat`（`defaultToSpeaker`・Bluetooth）と inputNode の voice processing（こだま消し）。切ったら `.playback` に戻す。音の扱いを変えるときはエンジンを止めるので、鳴らしていた人の音はいったん捨てて、次に届いた分から鳴らし直す（`restartEngine`）。マイクの声は AVAudioConverter で 48kHz・1ch に直す
+- Android：AudioRecord（`VOICE_COMMUNICATION`、f32、20ms ずつ）と AcousticEchoCanceler・NoiseSuppressor。マイクのあいだも鳴らす側（AudioTrack、USAGE_MEDIA）と音の扱いは変えない（MODE_IN_COMMUNICATION にすると受話口から鳴るため）
+- 自分の声の大きさも onLevels に入れる（マイクのあいだだけ）。JavaScript は自分にも「話している」の印を付ける（Web 版と同じ）
+- 権限：iPhone の `NSMicrophoneUsageDescription` を本当の説明にした（`app.config.js`）。Android は `app.json` の blockedPermissions から RECORD_AUDIO を外し、部品のマニフェストに RECORD_AUDIO・MODIFY_AUDIO_SETTINGS
+- 確かめたこと：本物の Nests の声のサーバーで、使い捨ての鍵（moq-auth は部屋のイベントを確かめずに、自分の公開鍵の名前で話す札を出す。Nostr には何も出していない）。iPhone のシミュレーター（Release）の Noroshi のマイク（Mac のスピーカーで鳴らした 440Hz）を、Chrome の @moq/watch（Web 版と同じ部品）が受けて鳴らせた（届いた大きさ 0.053、「話している」の 0.02 を超える）。マイクを入れる → 切る → 入れ直す → 出る で落ちない。Android のエミュレーター（Release の APK）のマイクも同じく Chrome に届いた（0.021）。一定の音は iPhone の雑音消しでかなり削られる（人の声なら残るはず）。`npm run typecheck`・`lint`・`check:i18n`、Android の `:moq-audio:compileReleaseKotlin`
+
+同じ不具合を作らないための決まり（話す）：
+
+- iPhone で AVAudioEngine を止めて動かし直すときは、AVAudioPlayerNode を stop して `playing` を戻す（止めたままだと音が出ない。数えている入れものの数もずれる）
+- マイクの tap・producer は lock の中で読み書きする（tap は音の処理のスレッドで呼ばれる）。close のときもマイクを先に止める
+- Android（moq-ffi 0.4.27）は、自分の放送を `session.publish()`（自動で作られる origin）に置くと声のサーバーに知らせず、だれにも届かなかった。つなぐ前に `setPublish`・`setConsume` で自分の `MoqOriginProducer` を渡し、放送はそこから `createBroadcast` する。iPhone（0.4.28）は `session.publish()` で届いた
+- 確かめ用の画面（`src/app/moq-selftest.tsx`）はコミットしない。iPhone のシミュレーターは `simctl openurl` で確認のダイアログが出て止まるので、札はアプリのフォルダ（Documents）にファイルで置いて読ませた
+
 【要確認】：
 
 - 実機の iPhone・Android で、本物の Nests の部屋（だれかが話している部屋）の声がスピーカーから聞こえるか。音の大きさ・遅れ（0.3 秒ほどまで）・途切れ
 - アプリの大きさ：moq-ffi で iPhone は 20MB ほど、Android は 1 つの CPU の分で 27MB ほど増える。Zapstore・APK は arm64 だけにするか
-- 聞いているあいだに電話・ほかのアプリの音が来たとき（割り込み）、画面を消したとき（裏で聞き続けるには UIBackgroundModes の audio が要る）は、次の段
+- 聞いているあいだに電話・ほかのアプリの音が来たとき（割り込み）、画面を消したとき（裏で聞き続ける・話し続けるには UIBackgroundModes の audio が要る）は、次の段
+- 実機で話したとき：相手に声が届くか、こだま（相手の声が自分のマイクに入って返る）が出ないか。特に Android は、鳴らす側を通話の扱いにしていないので、端末のこだま消しが効かないことがある（出るなら、マイクのあいだだけ USAGE_VOICE_COMMUNICATION で鳴らし直してスピーカーに向ける）
+- iPhone でマイクを入れた・切った瞬間に、聞いている声が一瞬（0.1 秒ほど）切れる（音の扱いを切り替えるため）。気になるか
 
 ---
 

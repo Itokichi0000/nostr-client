@@ -1,4 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <!-- 声のサーバーにつなぐ（アプリはもう INTERNET を持っている） -->
   <uses-permission android:name="android.permission.INTERNET" />
+  <!-- 音声ルームで話すとき（マイクのボタンを押したとき）だけ使う。許可はそのときに聞く -->
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 </manifest>

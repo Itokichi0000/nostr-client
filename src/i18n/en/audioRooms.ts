@@ -37,6 +37,8 @@ const audioRooms: Dict = {
     "This build of Noroshi doesn't include the voice component (install a newer build to listen). You can also listen on the web, the Mac app or Nests. You can still read the room chat and see who's here.",
   "この版では聞くだけです（話すのは Web 版・Mac アプリか Nests で）": "Listen-only in this version (to speak, use the web, the Mac app or Nests)",
   "iPhone・Android の Noroshi では、まだ話せません（聞くだけ）": "Noroshi on iPhone and Android can't speak yet (listen-only)",
+  "マイクの使用が許可されていません。設定アプリで Noroshi のマイクをオンにしてください": "Microphone access isn't allowed. Turn on the microphone for Noroshi in the Settings app",
+  "マイクを使えませんでした（ほかのアプリが使っていないか確かめてください）": "Couldn't use the microphone (check that another app isn't using it)",
   "マイクを切る": "Turn mic off",
   "手を挙げる": "Raise hand",
   "手を下ろす": "Lower hand",

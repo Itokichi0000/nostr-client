@@ -3,11 +3,18 @@
 //  - サーバーが知らせる名前（話す人の公開鍵）ごとに、目録を読んで Opus を音に戻し、鳴らす
 //  - 声の大きさ（RMS）を 0.25 秒ごとに JavaScript へ知らせる（「話している」の判断は JavaScript の側）
 // moq-ffi は端末のスピーカーを使わないので、鳴らすのは AudioTrack（話す人ごとに 1 つ）。
+// 話す（setMic(true)）：自分の公開鍵の名前で放送を作り、マイク（AudioRecord、VOICE_COMMUNICATION＝端末のこだま消し）の
+// 48kHz・1ch の声を moq-ffi の Opus のエンコーダに渡す（Web 版の @moq/publish と同じ 20ms の Opus）。
 package expo.modules.moqaudio
 
+import android.annotation.SuppressLint
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioRecord
 import android.media.AudioTrack
+import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.max
@@ -24,16 +31,32 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import uniffi.moq.MoqAnnounceConfig
 import uniffi.moq.MoqAnnounceConsumer
+import uniffi.moq.MoqAudioCodec
 import uniffi.moq.MoqAudioDecoderOutput
+import uniffi.moq.MoqAudioEncoderInput
+import uniffi.moq.MoqAudioEncoderOutput
+import uniffi.moq.MoqAudioFrame
+import uniffi.moq.MoqAudioProducer
+import uniffi.moq.MoqBroadcastProducer
+import uniffi.moq.MoqRoute
 import uniffi.moq.MoqAudioSampleFormat
 import uniffi.moq.MoqClient
 import uniffi.moq.MoqConnectionStatus
+import uniffi.moq.MoqOriginConfig
+import uniffi.moq.MoqOriginProducer
 import uniffi.moq.MoqSession
 
 /** 同時に聞く声の上限（Web 版の MAX_WATCHED と同じ） */
 private const val MAX_SPEAKERS = 30
 private const val SAMPLE_RATE = 48_000
 private val HEX64 = Regex("^[0-9a-f]{64}$")
+/** 自分の声の Opus の速さ（話し声には 32kbps で足りる） */
+private const val MIC_BITRATE = 32_000
+/** 1 回に読むマイクの声（20ms） */
+private const val MIC_CHUNK = 960
+
+/** マイクを使えなかった（ほかのアプリが使っている・端末にマイクがない など） */
+class MoqMicUnavailable : Exception("Microphone unavailable")
 
 class MoqRoom(
   private val identity: String,
@@ -44,14 +67,23 @@ class MoqRoom(
   private val lock = Any()
   @Volatile private var closed = false
   private var client: MoqClient? = null
+  /** 自分の声を出す先（つなぐ前に渡しておく。0.4.27 は、自動で作られる側に置いた放送を声のサーバーへ知らせなかった） */
+  private val publishOrigin = MoqOriginProducer(MoqOriginConfig())
+  private val consumeOrigin = MoqOriginProducer(MoqOriginConfig())
   private var moq: MoqSession? = null
   private var announce: MoqAnnounceConsumer? = null
   private val speakers = HashMap<String, Speaker>()
   private var lastLevelsEmpty = true
 
+  // 自分の声（マイクを入れているあいだだけ）
+  private var mic: Mic? = null
+  @Volatile private var micLevel = 0f
+
   suspend fun connect(url: String) {
     val c = MoqClient()
     runCatching { c.setWebsocketEnabled(false) }
+    c.setPublish(publishOrigin)
+    c.setConsume(consumeOrigin)
     synchronized(lock) {
       if (closed) {
         c.cancel()
@@ -90,6 +122,7 @@ class MoqRoom(
       s = moq
       c = client
     }
+    stopMic()
     scope.cancel()
     runCatching { ann?.cancel() }
     all.forEach { it.stop() }
@@ -189,6 +222,108 @@ class MoqRoom(
     }
   }
 
+
+  // ── 自分の声
+
+  /** マイクを入れる・切る（許可は窓口の側で確かめてから呼ぶ）。入れるときは、自分の公開鍵の名前で放送を作って声を送りはじめる */
+  fun setMic(on: Boolean) {
+    if (on) startMic() else stopMic()
+  }
+
+  @SuppressLint("MissingPermission")
+  private fun startMic() {
+    synchronized(lock) {
+      if (closed || mic != null) return
+      if (moq == null) throw MoqMicUnavailable()
+    }
+    // 放送：名前は自分の公開鍵（Web 版の Moq.Path.from(identity) と同じ）。目録に Opus の音の道を載せてから知らせる
+    val bc = publishOrigin.createBroadcast(identity)
+    val prod = try {
+      bc.encodeAudio(
+        "audio/data",
+        MoqAudioEncoderInput(MoqAudioSampleFormat.F32, SAMPLE_RATE.toUInt(), 1u),
+        MoqAudioEncoderOutput(MoqAudioCodec.opus(), SAMPLE_RATE.toUInt(), 1u, MIC_BITRATE.toUInt()),
+        null,
+      ).also { bc.announce(MoqRoute()) }
+    } catch (e: Throwable) {
+      runCatching { bc.finish() }
+      throw e
+    }
+
+    val min = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT)
+    val rec = try {
+      AudioRecord(
+        MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+        SAMPLE_RATE,
+        AudioFormat.CHANNEL_IN_MONO,
+        AudioFormat.ENCODING_PCM_FLOAT,
+        max(min, SAMPLE_RATE * 4 / 5),
+      )
+    } catch (e: Throwable) {
+      null
+    }
+    if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) {
+      rec?.release()
+      runCatching { prod.finish() }
+      runCatching { bc.finish() }
+      throw MoqMicUnavailable()
+    }
+    // VOICE_COMMUNICATION が多くの端末でこだま消し・雑音消しを入れる。入らない端末のために明示しておく
+    val aec = if (AcousticEchoCanceler.isAvailable()) runCatching { AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } }.getOrNull() else null
+    val ns = if (NoiseSuppressor.isAvailable()) runCatching { NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true } }.getOrNull() else null
+
+    val m = Mic(bc, prod, rec, aec, ns)
+    synchronized(lock) {
+      if (closed) {
+        m.release()
+        return
+      }
+      mic = m
+    }
+    try {
+      rec.startRecording()
+    } catch (e: Throwable) {
+      synchronized(lock) { if (mic === m) mic = null }
+      m.release()
+      throw MoqMicUnavailable()
+    }
+    m.job = scope.launch { capture(m) }
+  }
+
+  private fun stopMic() {
+    val m = synchronized(lock) { mic.also { mic = null } } ?: return
+    micLevel = 0f
+    m.release()
+  }
+
+  /** マイクの声を 20ms ずつ読んで送る */
+  private fun capture(m: Mic) {
+    val buf = FloatArray(MIC_CHUNK)
+    val bytes = ByteBuffer.allocate(MIC_CHUNK * 4).order(ByteOrder.LITTLE_ENDIAN)
+    var sent = 0L
+    while (!m.stopped) {
+      val n = try {
+        m.record.read(buf, 0, MIC_CHUNK, AudioRecord.READ_BLOCKING)
+      } catch (e: Throwable) {
+        return
+      }
+      if (n <= 0) {
+        if (m.stopped) return
+        continue
+      }
+      var sum = 0f
+      for (i in 0 until n) sum += buf[i] * buf[i]
+      micLevel = max(micLevel, sqrt(sum / n))
+      bytes.clear()
+      bytes.asFloatBuffer().put(buf, 0, n)
+      val data = ByteArray(n * 4)
+      bytes.get(data, 0, n * 4)
+      val ts = sent * 1_000_000L / SAMPLE_RATE
+      sent += n
+      runCatching { m.producer.write(MoqAudioFrame(ts.toULong(), data)) }
+    }
+  }
+
   // ── 声の大きさ
 
   private suspend fun tickLevels() {
@@ -196,6 +331,12 @@ class MoqRoom(
       delay(250)
       val list = synchronized(lock) { speakers.toMap() }
       val levels = HashMap<String, Double>()
+      // 自分の声の大きさも知らせる（「話している」の印を自分にも付ける。Web 版と同じ）
+      if (mic != null) {
+        val m = micLevel
+        micLevel = 0f
+        if (m > 0.001f) levels[identity] = m.toDouble()
+      }
       for ((pk, sp) in list) {
         val l = sp.takeLevel()
         if (l > 0.001f) levels[pk] = l.toDouble()
@@ -285,5 +426,31 @@ private class Speaker {
     cs.forEach { runCatching(it) }
     runCatching { track.stop() }
     track.release()
+  }
+}
+
+/** 自分の声を送っているあいだのもの */
+private class Mic(
+  val broadcast: MoqBroadcastProducer,
+  val producer: MoqAudioProducer,
+  val record: AudioRecord,
+  private val aec: AcousticEchoCanceler?,
+  private val ns: NoiseSuppressor?,
+) {
+  var job: Job? = null
+  @Volatile var stopped = false
+
+  fun release() {
+    if (stopped) return
+    stopped = true
+    // 先に録音を止めて、読んでいる処理（READ_BLOCKING）を抜けさせる
+    runCatching { record.stop() }
+    job?.cancel()
+    // finish で、聞いている人の側には「話し終えた」として届く（落としただけだと失敗に見える）
+    runCatching { producer.finish() }
+    runCatching { broadcast.finish() }
+    runCatching { aec?.release() }
+    runCatching { ns?.release() }
+    record.release()
   }
 }
