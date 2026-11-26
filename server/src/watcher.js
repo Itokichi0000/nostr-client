@@ -124,7 +124,46 @@ export class Watcher {
     this.onRelayConnect = null;
     this.startedAt = Math.floor(now() / 1000);
     const verifier = createZapVerifier({ fetchImpl, now, log, fetchLatest });
-    this.zapProvider = zapProvider ?? ((owner) => verifier.providerPubkey(this.ndk, owner));
+    this.zapProvider =
+      zapProvider ??
+      ((owner) => {
+        const opts = this.lookupOpts(owner);
+        return opts ? verifier.providerPubkey(this.ndk, owner, opts) : Promise.resolve(null);
+      });
+  }
+
+  /**
+   * owner あての通知のために、名前・引用・フォロー一覧・Zap の出どころを読むリレー：サーバーの決めたリレー（DEFAULT_RELAYS）と、
+   * owner 自身が足したリレー（登録・.env の自分のリレー）だけ。ほかの人が足したリレーには聞かない（足した人のリレーに、
+   * ほかの登録者や送り主の公開鍵を知らせない・EOSE を返さずに読み込みを止めさせない）。読めるリレーがなければ null（読まない）
+   * @param {string} [owner]
+   * @returns {{ relaySet?: NDKRelaySet } | null}
+   */
+  lookupOpts(owner) {
+    const relays = this.ndk?.pool?.relays;
+    // テストの NDK のまね（リレーの一覧がない）は、そのまま渡す
+    if (!(relays instanceof Map)) return {};
+    const keys = new Set();
+    for (const url of this.defaultRelays) {
+      try {
+        keys.add(normalizeRelayUrl(url));
+      } catch {
+        // 読めない URL は使わない
+      }
+    }
+    if (owner) for (const [url, pubkeys] of this.relayPubkeys) if (pubkeys.has(owner)) keys.add(url);
+    const picked = new Set();
+    for (const key of keys) {
+      const relay = relays.get(key);
+      if (relay) picked.add(relay);
+    }
+    return picked.size > 0 ? { relaySet: new NDKRelaySet(picked, this.ndk) } : null;
+  }
+
+  /** lookupOpts(owner) のリレーだけで、確かめた いちばん新しいもの を読む（読めるリレーがなければ null） */
+  async lookup(filter, owner) {
+    const opts = this.lookupOpts(owner);
+    return opts ? this.fetchLatest(this.ndk, filter, opts) : null;
   }
 
   /** 登録が変わったら、リレーを足し引きして購読し直す（NDK は 1 つを使い続ける） */
@@ -317,7 +356,8 @@ export class Watcher {
     if (this.subs.size > 0) this.subscribe();
   }
 
-  async name(pubkey) {
+  /** @param {string} [owner] だれあての通知のために読むか（読むリレーを決める） */
+  async name(pubkey, owner) {
     const hit = this.names.get(pubkey);
     if (hit && hit.at > this.now() - NAME_TTL) {
       this.names.delete(pubkey);
@@ -326,7 +366,7 @@ export class Watcher {
     }
     let name = short(pubkey);
     try {
-      const ev = await this.fetchLatest(this.ndk, { kinds: [0], authors: [pubkey] });
+      const ev = await this.lookup({ kinds: [0], authors: [pubkey] }, owner);
       const p = JSON.parse(ev?.pubkey === pubkey && typeof ev.content === "string" ? ev.content : "{}");
       name = cleanName(p?.display_name) ?? cleanName(p?.displayName) ?? cleanName(p?.name) ?? name;
     } catch {
@@ -337,10 +377,11 @@ export class Watcher {
     return name;
   }
 
-  async note(id) {
+  /** @param {string} [owner] だれあての通知のために読むか（読むリレーを決める） */
+  async note(id, owner) {
     if (!HEX64.test(id)) return undefined;
     if (this.notes.has(id)) return this.notes.get(id);
-    const ev = await this.fetchLatest(this.ndk, { ids: [id] }).catch(() => null);
+    const ev = await this.lookup({ ids: [id] }, owner).catch(() => null);
     const text = ev?.id === id && typeof ev.content === "string" ? ev.content.slice(0, NOTE_KEEP) : undefined;
     this.notes.set(id, text);
     if (this.notes.size > NOTE_MAX) this.notes.delete(this.notes.keys().next().value);
@@ -353,7 +394,7 @@ export class Watcher {
     if (hit && hit.at > this.now() - (hit.set ? FOLLOWS_TTL : FOLLOWS_RETRY)) return hit.set;
     let set = hit?.set ?? null;
     try {
-      const ev = await this.fetchLatest(this.ndk, { kinds: [3], authors: [owner] });
+      const ev = await this.lookup({ kinds: [3], authors: [owner] }, owner);
       if (ev?.pubkey === owner) set = new Set(ev.tags.filter((t) => t[0] === "p" && HEX64.test(t[1] ?? "")).map((t) => t[1]));
     } catch {
       // 前のものを使う
@@ -500,8 +541,8 @@ export class Watcher {
     // 名前と引用は先に取っておき、文言づくりは同期関数に任せる（DM は名前を引かない）
     const names = new Map();
     const notes = new Map();
-    if (actor) names.set(actor, await this.name(actor));
-    if (targetId && event.kind !== 1) notes.set(targetId, await this.note(targetId));
+    if (actor) names.set(actor, await this.name(actor, owner));
+    if (targetId && event.kind !== 1) notes.set(targetId, await this.note(targetId, owner));
     const message = buildMessage(event, owner, { name: (pk) => names.get(pk) ?? short(pk), note: (id) => notes.get(id) }, { zapVerified });
     return message ? { message, actor: actor ?? event.pubkey } : null;
   }
@@ -512,7 +553,7 @@ export class Watcher {
     this.groups.delete(key);
     if (!group || group.actors.size === 0) return;
     const [first] = group.actors;
-    const message = buildReactionSummary(await this.name(first), group.actors.size, group.target, { note: () => this.notes.get(group.target) });
+    const message = buildReactionSummary(await this.name(first, group.owner), group.actors.size, group.target, { note: () => this.notes.get(group.target) });
     await this.deliver(group.owner, message, null);
   }
 

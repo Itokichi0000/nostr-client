@@ -29,7 +29,8 @@ if (!official) {
 }
 const BADGE_D = process.env.TAISO_BADGE_D || "noroshi-radio-taiso-10";
 const NEED = Math.max(2, Number(process.env.TAISO_DAYS || 10));
-const MIN_TRUST = Math.max(1, Number(process.env.TAISO_MIN_TRUST || 2));
+// 公式のフォローの人が何人フォローしていれば信じるか（2 人だと、仲間 2 人で作った使い捨てのアカウントにも贈れてしまうので 3 人）
+const MIN_TRUST = Math.max(1, Number(process.env.TAISO_MIN_TRUST || 3));
 const coord = badgeCoord(official, BADGE_D);
 const relays = (process.env.TAISO_RELAYS || process.env.DEFAULT_RELAYS || "wss://yabu.me,wss://r.kojira.io,wss://relay.damus.io,wss://nos.lol")
   .split(",")
@@ -79,6 +80,13 @@ async function refreshPeople() {
   // （使い捨てのアカウントにたくさんフォローさせて、続けている人を見張りから押し出させない）
   const known = (pk) => (officialFollows.has(pk) ? 0 : store.streak(pk, jstDay(clock())) > 0 ? 1 : 2);
   const events = await fetchPagedVerified(ndk, { kinds: [3], "#p": [official], limit: PAGE }, { pages: MAX_PAGES, ms: 15000 });
+  // 新しい kind 3 をたくさん作られると、前からフォローしている人の kind 3 が #p の読み込み（リレーごとに 5,000 件）から
+  // はみ出す。朝の投稿が続いている人は、その人の kind 3 を書いた人で読み直して合わせる（いちばん新しいものだけ使う）
+  const live = store.active(jstDay(clock())).slice(0, MAX_PARTICIPANTS);
+  for (let i = 0; i < live.length; i += CHUNK) {
+    const chunk = live.slice(i, i + CHUNK);
+    events.push(...(await fetchAll({ kinds: [3], authors: chunk }, 8000)));
+  }
   const followers = followersOf(events, official)
     .sort((a, b) => known(a) - known(b))
     .slice(0, MAX_PARTICIPANTS);

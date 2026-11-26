@@ -6,6 +6,7 @@ import { promises as dns } from "node:dns";
 
 import { HEX64 } from "./format.js";
 import { isPrivateAddress } from "./http.js";
+import { publicOnlyDispatcher } from "./pinned.js";
 import { fetchLatestVerified } from "./verify.js";
 
 const TTL = 3600 * 1000; // 取れた nostrPubkey は 1 時間おぼえる
@@ -104,6 +105,13 @@ async function resolvesPublic(host, lookup) {
   }
 }
 
+/** つなぐときにも行き先を確かめる（名前を確かめたあとで、行き先を家の中に変えさせない。pinned.js） */
+let pinned;
+function pinnedFetch(url, init) {
+  pinned ??= publicOnlyDispatcher() ?? null;
+  return fetch(url, pinned ? { ...init, dispatcher: pinned } : init);
+}
+
 /** 本文を上限まで読む。超えたら読むのをやめてエラー（大きな返事を全部読み込まない） */
 export async function readCapped(res, max) {
   if (Number(res.headers?.get?.("content-length") ?? 0) > max) throw new Error("応答が大きすぎます");
@@ -131,17 +139,20 @@ export async function readCapped(res, max) {
 /**
  * @param {{ fetchImpl?: typeof fetch, now?: () => number, log?: (...a: unknown[]) => void, fetchLatest?: (ndk: unknown, filter: object) => Promise<object | null> }} opts
  */
-export function createZapVerifier({ fetchImpl = fetch, now = Date.now, log = () => {}, fetchLatest = fetchLatestVerified, lookup = defaultLookup } = {}) {
+export function createZapVerifier({ fetchImpl = pinnedFetch, now = Date.now, log = () => {}, fetchLatest = fetchLatestVerified, lookup = defaultLookup } = {}) {
   /** @type {Map<string, { pubkey: string | null, at: number }>} */
   const cache = new Map();
 
-  /** 受け取る人の LNURL サーバーの nostrPubkey。確かめられなければ null */
-  async function providerPubkey(ndk, owner) {
+  /**
+   * 受け取る人の LNURL サーバーの nostrPubkey。確かめられなければ null。
+   * opts.relaySet：プロフィールを読むリレー（サーバーの決めたリレーだけ。登録で足されたリレーに、ほかの人のことを聞かない）
+   */
+  async function providerPubkey(ndk, owner, opts) {
     const hit = cache.get(owner);
     if (hit && hit.at > now() - (hit.pubkey ? TTL : RETRY)) return hit.pubkey;
     let pubkey = null;
     try {
-      const ev = await fetchLatest(ndk, { kinds: [0], authors: [owner] });
+      const ev = await fetchLatest(ndk, { kinds: [0], authors: [owner] }, opts);
       const profile = JSON.parse(ev?.pubkey === owner ? ev.content : "{}");
       const endpoint = lnurlEndpoint(profile ?? {});
       // 名前の行き先が家の中・このパソコンのアドレスなら取りに行かない（127.0.0.1.nip.io のような名前で向けさせない）

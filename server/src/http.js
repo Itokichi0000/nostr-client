@@ -1,6 +1,6 @@
 // アプリから通知用トークンを登録する API
 //   POST   /register  { token, pubkey, relays, types, marmotGroups? }   NIP-98（kind 27235）で pubkey の持ち主だと示す
-//   DELETE /register  { token }
+//   DELETE /register  { token }   NIP-98 で、その端末を登録した公開鍵の持ち主だと示す
 //   GET    /health
 //
 // 守っていること：
@@ -8,9 +8,15 @@
 //   その人の登録の枠を埋める、をさせない）。API_KEY（X-Api-Key）は追加の合言葉。アプリに入るので秘密にはならない
 // - ブラウザからの登録は受けない（Origin のある要求・JSON でない要求は断る。開いたページから勝手に登録させない）
 // - 見張るリレーは wss:// の公開ホスト（名前を引いて、家の中・このパソコンのアドレスなら断る）、ポートは 443 だけ
-// - 同じ所からの要求は 1 分に 20 回まで。見張るリレーの数は全体で 50 個まで
-// - ALLOWED_PUBKEYS を書くと、その公開鍵だけが登録できる（鍵はだれでも作れるので、書かないと知らない人が登録の枠を埋められる）
-// - リバースプロキシの後ろでは TRUST_PROXY=1 にすると、回数の上限を X-Forwarded-For の右端（プロキシが足したもの）で数える
+// - 同じ所からの要求は 1 分に 20 回まで。見張るリレーの数は全体で 50 個まで（1 つの公開鍵で 20 個まで）。
+//   上限で足せないリレーがあるときは、黙って捨てずに 429 を返す（登録した人が気づけるように）
+// - 登録を消す・ほかの公開鍵の端末に付け替えるのも、その端末を登録した公開鍵の署名がいる（トークンだけでは消せない）
+// - ALLOWED_PUBKEYS を書くと、その公開鍵だけが登録できる（鍵はだれでも作れるので、書かないと知らない人が登録の枠を埋められる）。
+//   外から届くアドレスで待ち受けるのに ALLOWED_PUBKEYS がないときは、OPEN_REGISTRATION=1 がなければ起動しない（index.js）
+// - PUBLIC_URL がないときは、このパソコン・家の中から（つないできた相手のアドレスで見る。Host は見ない）の登録だけ
+// - リバースプロキシの後ろでは TRUST_PROXY に、そのプロキシのアドレスを書く（1 はこのパソコンの中のプロキシ）。
+//   そのプロキシからの要求だけ、X-Forwarded-For の右から、プロキシでない最初のアドレスで数える
+// - 遅い送り手（slowloris）でつなぎっぱなしにさせないよう、ヘッダー・要求・つなぎっぱなしの時間に上限がある
 import { createHash, timingSafeEqual } from "node:crypto";
 import { promises as dns } from "node:dns";
 import { createServer } from "node:http";
@@ -39,6 +45,8 @@ const IPV4 = /^\d+(\.\d+){3}$/;
 const AUTH_WINDOW_SEC = 60;
 /** 同じ所（IP）からの要求の上限 */
 export const RATE_PER_MINUTE = 20;
+/** 遅い送り手でつなぎっぱなしにさせない時間の上限（ミリ秒） */
+export const TIMEOUTS = { headers: 10_000, request: 15_000, keepAlive: 5_000, socket: 20_000 };
 
 /**
  * 見張るリレーとして受け付ける URL か（形だけ。名前の行き先は resolvesPublic で見る）。
@@ -90,6 +98,40 @@ export function isPrivateAddress(address) {
     return (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80 || (first & 0xff00) === 0xff00;
   }
   return true;
+}
+
+/** ::ffff:1.2.3.4 を 1.2.3.4 にする（IPv6 で待ち受けているときの IPv4 の相手） */
+const bareAddress = (a) => String(a ?? "").toLowerCase().replace(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/, "$1");
+
+/** このパソコンの中のアドレスか（127.x・::1） */
+export function isLoopbackAddress(address) {
+  const a = bareAddress(address);
+  return a === "::1" || (isIP(a) === 4 && a.startsWith("127."));
+}
+
+/** 待ち受けるアドレスが、このパソコンの中だけか（localhost・127.x・::1） */
+export function isLoopbackHost(host) {
+  const h = String(host ?? "").toLowerCase().replace(/^\[|\]$/g, "");
+  return h === "localhost" || isLoopbackAddress(h);
+}
+
+/**
+ * 待ち受けるアドレス。HOST を書いていればそれ。書いていなければ、外から登録を受けるとき（PUBLIC_URL があるとき）だけ
+ * すべてのアドレス（0.0.0.0）、それ以外はこのパソコンの中だけ（127.0.0.1）
+ */
+export function bindHost({ host, registration, publicUrl }) {
+  if (host) return host;
+  return registration && publicUrl ? "0.0.0.0" : "127.0.0.1";
+}
+
+/**
+ * 起動してはいけない設定なら、その理由（なければ null）。外から届くアドレスで登録を受けるのに ALLOWED_PUBKEYS がないと、
+ * 使い捨ての鍵で登録の枠（全体 200 台・リレー 50 個）を埋めて、ほかの人を登録できなくできる。
+ * それでもだれでも登録できるようにするときは OPEN_REGISTRATION=1 を書く
+ */
+export function startupProblem({ host, registration, allowedPubkeys, openRegistration }) {
+  if (!registration || isLoopbackHost(host) || allowedPubkeys.length > 0 || openRegistration) return null;
+  return `${host} で待ち受けて、だれでも登録できる設定です。ALLOWED_PUBKEYS に登録できる公開鍵を書くか、だれでも登録できてよいなら OPEN_REGISTRATION=1 を書いてください`;
 }
 
 /** 名前を引いて、行き先がすべて公開のアドレスなら true（引けなければ false） */
@@ -173,10 +215,15 @@ export function parsePubkeys(value) {
 
 /**
  * PUBLIC_URL がないときに、Host から作ってよい /register の URL。このパソコン（localhost・127.0.0.1・::1）か、
- * 家の中の IP（192.168.x.x など）を直に書いた Host だけ。ふつうのホスト名は、送り手が書いた Host を信じることになるので作らない
+ * 家の中の IP（192.168.x.x など）を直に書いた Host だけ。ふつうのホスト名は、送り手が書いた Host を信じることになるので作らない。
+ * Host は送り手が書けるので、つないできた相手（remote。ソケットのアドレス、信じるプロキシの後ろならその先の相手）が
+ * このパソコン・家の中のアドレスのときだけ（外から Host: 127.0.0.1 と書いて「家の中」のふりをさせない）。
+ * localhost の Host は、相手がこのパソコンの中のときだけ
  */
-export function localRegisterUrls(hostHeader) {
+export function localRegisterUrls(hostHeader, remote) {
   if (typeof hostHeader !== "string" || hostHeader.length === 0 || hostHeader.length > 300) return [];
+  const from = bareAddress(remote);
+  if (isIP(from) === 0 || !isPrivateAddress(from)) return [];
   let host;
   try {
     host = new URL(`http://${hostHeader}`).hostname.toLowerCase();
@@ -184,19 +231,52 @@ export function localRegisterUrls(hostHeader) {
     return [];
   }
   const bare = host.replace(/^\[|\]$/g, "");
-  const local = host === "localhost" || (isIP(bare) !== 0 && isPrivateAddress(bare));
+  const local = host === "localhost" ? isLoopbackAddress(from) : isIP(bare) !== 0 && isPrivateAddress(bare);
   if (!local) return [];
   return [`https://${hostHeader}/register`, `http://${hostHeader}/register`];
 }
 
-/** 回数を数える相手。プロキシの後ろでは、プロキシが足した X-Forwarded-For の右端（左のほうは送り手が書ける） */
+/**
+ * TRUST_PROXY を読む：信じるプロキシのアドレスか（なければ null）。
+ * 1 は前の版と同じ書き方で、このパソコンの中のプロキシ（127.x・::1）だけ。ほかはカンマ区切りの IP アドレス
+ * @returns {((address: string) => boolean) | null}
+ */
+export function parseTrustProxy(value) {
+  if (value === true) return isLoopbackAddress;
+  if (Array.isArray(value)) value = value.join(",");
+  if (typeof value !== "string" || value.trim() === "" || value.trim() === "0") return null;
+  if (value.trim() === "1") return isLoopbackAddress;
+  const list = new Set(
+    value
+      .split(",")
+      .map((v) => bareAddress(v.trim()))
+      .filter((v) => isIP(v) !== 0),
+  );
+  if (list.size === 0) return null;
+  return (address) => list.has(bareAddress(address));
+}
+
+/**
+ * 回数を数える相手。信じるプロキシからの要求だけ、X-Forwarded-For を右から見て、信じるプロキシでない最初のアドレス
+ * （左のほうは送り手が書ける）。信じるプロキシでない相手が X-Forwarded-For を書いてきても使わない
+ * @param {((address: string) => boolean) | boolean | null | undefined} trustProxy
+ */
 export function clientAddress(req, trustProxy) {
+  const trusted = typeof trustProxy === "function" ? trustProxy : trustProxy === true ? isLoopbackAddress : null;
+  const remote = req.socket?.remoteAddress ?? "";
   const forwarded = req.headers["x-forwarded-for"];
-  if (trustProxy && typeof forwarded === "string") {
-    const last = forwarded.split(",").at(-1)?.trim();
-    if (last && last.length <= 64) return last;
+  if (!trusted || !trusted(remote) || typeof forwarded !== "string") return remote;
+  const hops = forwarded
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(-20);
+  for (let i = hops.length - 1; i >= 0; i--) {
+    const hop = hops[i];
+    if (hop.length > 64 || isIP(bareAddress(hop)) === 0) return remote;
+    if (!trusted(hop)) return hop;
   }
-  return req.socket.remoteAddress ?? "";
+  return hops[0] ?? remote;
 }
 
 /**
@@ -211,7 +291,7 @@ export function clientAddress(req, trustProxy) {
  *   now?: () => number,
  *   ratePerMinute?: number,
  *   allowedPubkeys?: string[],
- *   trustProxy?: boolean,
+ *   trustProxy?: boolean | string | string[] | ((address: string) => boolean) | null,
  *   log?: (...a: unknown[]) => void,
  * }} opts
  */
@@ -226,9 +306,10 @@ export function createApi({
   now = Date.now,
   ratePerMinute = RATE_PER_MINUTE,
   allowedPubkeys = parsePubkeys(process.env.ALLOWED_PUBKEYS),
-  trustProxy = process.env.TRUST_PROXY === "1",
+  trustProxy = process.env.TRUST_PROXY,
   log = console.error,
 }) {
+  const trusted = typeof trustProxy === "function" ? trustProxy : parseTrustProxy(trustProxy);
   const allowed = allowedPubkeys.length > 0 ? new Set(allowedPubkeys) : null;
   const seenAuth = new Map();
   let warnedPublicUrl = false;
@@ -243,13 +324,18 @@ export function createApi({
   function tooMany(ip) {
     const t = now();
     const list = (hits.get(ip) ?? []).filter((h) => h > t - 60_000);
-    list.push(t);
+    // 上限を超えたあとの要求は数に入れない（あふれさせ続けても並びが伸びず、上限が解けるのも遅くならない）
+    const over = list.length >= ratePerMinute;
+    if (!over) list.push(t);
     hits.set(ip, list);
-    if (hits.size > 10_000) for (const [k, v] of hits) if (v.at(-1) <= t - 60_000) hits.delete(k);
-    return list.length > ratePerMinute;
+    if (hits.size > 10_000) for (const [k, v] of hits) if (v.length === 0 || v.at(-1) <= t - 60_000) hits.delete(k);
+    return over;
   }
 
-  /** ほかの端末がすでに見張らせているリレーと合わせて、全体の上限と、その公開鍵の上限におさまる分だけ */
+  /**
+   * ほかの端末がすでに見張らせているリレーと合わせて、全体の上限と、その公開鍵の上限におさまる分だけ。
+   * おさまらなかった数も返す（黙って捨てずに、断る）
+   */
   function capRelays(token, relays, pubkey) {
     const others = new Set();
     const mine = new Set();
@@ -259,13 +345,23 @@ export function createApi({
       if (r.pubkey === pubkey) r.relays.forEach((u) => mine.add(u));
     }
     const out = [];
+    let dropped = 0;
     for (const url of relays) {
       if (out.includes(url)) continue;
-      if (!others.has(url) && others.size + out.filter((u) => !others.has(u)).length >= MAX_EXTRA_RELAYS) continue;
-      if (!mine.has(url) && mine.size + out.filter((u) => !mine.has(u)).length >= MAX_RELAYS_PER_PUBKEY) continue;
+      const overAll = !others.has(url) && others.size + out.filter((u) => !others.has(u)).length >= MAX_EXTRA_RELAYS;
+      const overMine = !mine.has(url) && mine.size + out.filter((u) => !mine.has(u)).length >= MAX_RELAYS_PER_PUBKEY;
+      if (overAll || overMine) {
+        dropped += 1;
+        continue;
+      }
       out.push(url);
     }
-    return out;
+    return { accepted: out, dropped };
+  }
+
+  /** 署名を向ける /register の URL（PUBLIC_URL、なければ このパソコン・家の中から来たときだけ Host から作る） */
+  function registerUrls(req) {
+    return publicUrl ? [`${publicUrl.replace(/\/+$/, "")}/register`] : localRegisterUrls(req.headers.host, clientAddress(req, trusted));
   }
 
   async function handle(req, res, reply) {
@@ -273,7 +369,7 @@ export function createApi({
 
     if (req.method === "GET" && url.pathname === "/health") return reply(200, { ok: true });
     if (url.pathname !== "/register" || !registration) return reply(404, { error: "not found" });
-    if (tooMany(clientAddress(req, trustProxy))) return reply(429, { error: "too many requests" });
+    if (tooMany(clientAddress(req, trusted))) return reply(429, { error: "too many requests" });
     // ブラウザのページからの要求（Origin 付き）は受けない。アプリ（iPhone）からの要求には Origin がない
     if (req.headers.origin !== undefined) return reply(403, { error: "forbidden" });
     if (!/^application\/json(\s*;|$)/i.test(req.headers["content-type"] ?? "")) return reply(415, { error: "content-type must be application/json" });
@@ -294,52 +390,58 @@ export function createApi({
     if (!body || typeof body !== "object" || Array.isArray(body)) return reply(400, { error: "invalid json" });
     if (typeof body.token !== "string" || !EXPO_TOKEN.test(body.token)) return reply(400, { error: "invalid token" });
 
+    if (req.method !== "DELETE" && req.method !== "POST") return reply(405, { error: "method not allowed" });
+    // u は PUBLIC_URL（外から見える URL）に向けた署名だけ。PUBLIC_URL がないときは、このパソコン・家の中から来て、Host が
+    // このパソコン・家の中の IP のときだけ Host から作る（Host は送り手が書けるので、ほかのサイト（evil.example）に向けて
+    // 書かせた署名を Host: evil.example で通させない）
+    const urls = registerUrls(req);
+    if (urls.length === 0) {
+      warnPublicUrl();
+      return reply(401, { error: "nip-98 auth required (PUBLIC_URL is not set)" });
+    }
+    const signer = verifyNip98(req.headers.authorization, {
+      method: req.method,
+      urls,
+      body: raw,
+      nowSec: Math.floor(now() / 1000),
+      seen: seenAuth,
+    });
+    const current = store.registrations.get(body.token);
+
     if (req.method === "DELETE") {
-      // 端末のトークンを知っているのは、その端末（と Expo）だけ
-      if (store.remove(body.token)) onChange();
+      // 消せるのは、その端末を登録した公開鍵の持ち主だけ（トークンを知っているだけでは消せない）
+      if (!signer) return reply(401, { error: "nip-98 auth required" });
+      if (current && current.pubkey !== signer) return reply(403, { error: "this token is registered to another pubkey" });
+      if (current && store.remove(body.token)) onChange();
       return reply(200, { ok: true });
     }
-    if (req.method === "POST") {
-      if (typeof body.pubkey !== "string" || !HEX64.test(body.pubkey)) return reply(400, { error: "invalid pubkey" });
-      // u は PUBLIC_URL（外から見える URL）に向けた署名だけ。PUBLIC_URL がないときは、Host が このパソコン・家の中の IP のときだけ
-      // Host から作る（Host は送り手が書けるので、ほかのサイト（evil.example）に向けて書かせた署名を Host: evil.example で通させない）
-      const urls = publicUrl ? [`${publicUrl.replace(/\/+$/, "")}/register`] : localRegisterUrls(req.headers.host);
-      if (urls.length === 0) {
-        warnPublicUrl();
-        return reply(401, { error: "nip-98 auth required (PUBLIC_URL is not set)" });
-      }
-      const signer = verifyNip98(req.headers.authorization, {
-        method: "POST",
-        urls,
-        body: raw,
-        nowSec: Math.floor(now() / 1000),
-        seen: seenAuth,
-      });
-      if (signer !== body.pubkey) return reply(401, { error: "nip-98 auth required" });
-      if (allowed && !allowed.has(body.pubkey)) return reply(403, { error: "this pubkey is not allowed" });
-      const isNew = !store.registrations.has(body.token);
-      if (isNew && store.registrations.size >= MAX_DEVICES) return reply(429, { error: "too many devices" });
-      const sameOwner = [...store.registrations.entries()].filter(([t, r]) => r.pubkey === body.pubkey && t !== body.token).length;
-      if (sameOwner >= MAX_PER_PUBKEY) return reply(429, { error: "too many devices for this pubkey" });
-      const shaped = Array.isArray(body.relays) ? body.relays.filter((r) => relayAllowed(r, allowLocalRelays)).slice(0, RELAYS_PER_DEVICE) : [];
-      // グループチャット（Marmot）：グループの番号（h タグ）とリレー。リレーは見張るリレーと同じ上限・確かめを通す
-      const rawGroups = Array.isArray(body.marmotGroups) ? body.marmotGroups.slice(0, MAX_GROUPS_PER_DEVICE) : [];
-      const groupShapes = rawGroups
-        .filter((g) => g && typeof g === "object" && typeof g.h === "string" && HEX64.test(g.h) && Array.isArray(g.relays))
-        .map((g) => ({ h: g.h, relays: g.relays.filter((r) => relayAllowed(r, allowLocalRelays)).slice(0, MAX_GROUP_RELAYS) }));
-      const wanted = [...new Set([...shaped, ...groupShapes.flatMap((g) => g.relays)])];
-      const checked = await Promise.all(wanted.map(async (r) => (r.startsWith("ws://") || (await resolvesPublic(r, lookup)) ? r : null)));
-      const accepted = capRelays(body.token, checked.filter(Boolean), body.pubkey);
-      const relays = accepted.filter((r) => shaped.includes(r));
-      const groups = groupShapes.map((g) => ({ h: g.h, relays: g.relays.filter((r) => accepted.includes(r)) })).filter((g) => g.relays.length > 0);
-      const types = body.types && typeof body.types === "object" && !Array.isArray(body.types) ? body.types : {};
-      if (store.upsert(body.token, { pubkey: body.pubkey, relays, types, groups })) onChange();
-      return reply(200, { ok: true });
-    }
-    return reply(405, { error: "method not allowed" });
+    if (typeof body.pubkey !== "string" || !HEX64.test(body.pubkey)) return reply(400, { error: "invalid pubkey" });
+    if (signer !== body.pubkey) return reply(401, { error: "nip-98 auth required" });
+    if (allowed && !allowed.has(body.pubkey)) return reply(403, { error: "this pubkey is not allowed" });
+    // ほかの公開鍵で登録した端末を、黙って付け替えない（前の持ち主が DELETE で消してから登録し直す）
+    if (current && current.pubkey !== body.pubkey) return reply(409, { error: "this token is registered to another pubkey" });
+    const isNew = !current;
+    if (isNew && store.registrations.size >= MAX_DEVICES) return reply(429, { error: "too many devices" });
+    const sameOwner = [...store.registrations.entries()].filter(([t, r]) => r.pubkey === body.pubkey && t !== body.token).length;
+    if (sameOwner >= MAX_PER_PUBKEY) return reply(429, { error: "too many devices for this pubkey" });
+    const shaped = Array.isArray(body.relays) ? body.relays.filter((r) => relayAllowed(r, allowLocalRelays)).slice(0, RELAYS_PER_DEVICE) : [];
+    // グループチャット（Marmot）：グループの番号（h タグ）とリレー。リレーは見張るリレーと同じ上限・確かめを通す
+    const rawGroups = Array.isArray(body.marmotGroups) ? body.marmotGroups.slice(0, MAX_GROUPS_PER_DEVICE) : [];
+    const groupShapes = rawGroups
+      .filter((g) => g && typeof g === "object" && typeof g.h === "string" && HEX64.test(g.h) && Array.isArray(g.relays))
+      .map((g) => ({ h: g.h, relays: g.relays.filter((r) => relayAllowed(r, allowLocalRelays)).slice(0, MAX_GROUP_RELAYS) }));
+    const wanted = [...new Set([...shaped, ...groupShapes.flatMap((g) => g.relays)])];
+    const checked = await Promise.all(wanted.map(async (r) => (r.startsWith("ws://") || (await resolvesPublic(r, lookup)) ? r : null)));
+    const { accepted, dropped } = capRelays(body.token, checked.filter(Boolean), body.pubkey);
+    if (dropped > 0) return reply(429, { error: "too many relays", dropped });
+    const relays = accepted.filter((r) => shaped.includes(r));
+    const groups = groupShapes.map((g) => ({ h: g.h, relays: g.relays.filter((r) => accepted.includes(r)) })).filter((g) => g.relays.length > 0);
+    const types = body.types && typeof body.types === "object" && !Array.isArray(body.types) ? body.types : {};
+    if (store.upsert(body.token, { pubkey: body.pubkey, relays, types, groups })) onChange();
+    return reply(200, { ok: true });
   }
 
-  return createServer((req, res) => {
+  const server = createServer((req, res) => {
     const reply = (status, body) => {
       if (res.headersSent) return;
       res.writeHead(status, { "Content-Type": "application/json", "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" });
@@ -351,4 +453,11 @@ export function createApi({
       reply(500, { error: "internal error" });
     });
   });
+  // 遅い送り手（ヘッダーや本文を少しずつ送る）で、つなぎっぱなしにさせない
+  server.headersTimeout = TIMEOUTS.headers;
+  server.requestTimeout = TIMEOUTS.request;
+  server.keepAliveTimeout = TIMEOUTS.keepAlive;
+  server.setTimeout(TIMEOUTS.socket, (socket) => socket.destroy());
+  server.maxHeadersCount = 50;
+  return server;
 }

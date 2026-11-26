@@ -108,3 +108,21 @@ test("リレーが別の人のイベントを混ぜて返しても、公式の�
   );
   assert.deepEqual(awarded, [FRIEND]);
 });
+
+test("記録の入れ物は持ち主だけが読める（0700）・続いている人を長い順に返す", () => {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "taiso-")), "data");
+  const store = new TaisoStore(dir);
+  if (process.platform !== "win32") assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  const PK3 = "c".repeat(64);
+  store.mark(PK, "2026-11-01");
+  store.mark(PK, "2026-11-02");
+  store.mark(PK, "2026-11-03");
+  store.mark(PK2, "2026-11-03");
+  // 途切れた人は入れない
+  store.mark(PK3, "2026-10-20");
+  assert.deepEqual(store.active("2026-11-03"), [PK, PK2]);
+  // 今朝まだでも、昨日まで続いていれば入れる
+  assert.deepEqual(store.active("2026-11-04"), [PK, PK2]);
+  assert.deepEqual(store.active("2026-11-06"), []);
+  clearTimeout(store.timer);
+});
