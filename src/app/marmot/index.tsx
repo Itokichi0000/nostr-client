@@ -27,7 +27,7 @@ import { Alert } from "@/lib/alert";
 import { displayName, relativeTime } from "@/lib/format";
 import { goBack } from "@/lib/nav";
 import { useAccount, useCanSign } from "@/nostr/account";
-import { acceptMarmotInvite, declineMarmotInvite, disableMarmot, enableMarmot, ensureKeyPackage } from "@/nostr/marmot/engine";
+import { acceptMarmotInvite, declineMarmotInvite, disableMarmot, enableMarmot, ensureKeyPackage, previewMarmotInvite } from "@/nostr/marmot/engine";
 import { isMarmotOn } from "@/nostr/marmot/flags";
 import { isFollowing } from "@/nostr/myFollows";
 import { useMarmot, type MarmotGroup, type MarmotInvite } from "@/nostr/marmot/state";
@@ -81,6 +81,17 @@ function InviteCard({ invite, canSign }: { invite: MarmotInvite; canSign: boolea
   const profile = useProfileValue(invite.from);
   const from = displayName(profile, invite.from);
   const [busy, setBusy] = useState(false);
+  // フォローしていない人の招待は、開くと決めたときにはじめて中を読む
+  const open = async () => {
+    setBusy(true);
+    try {
+      await previewMarmotInvite(invite.id);
+    } catch (e) {
+      toast(t("招待を開けませんでした：{reason}", { reason: message(e) }), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
   const join = async () => {
     if (!canSign) return explainReadonly();
     setBusy(true);
@@ -116,7 +127,17 @@ function InviteCard({ invite, canSign }: { invite: MarmotInvite; canSign: boolea
           {invite.description}
         </Txt>
       ) : null}
-      {invite.joinable ? (
+      {!invite.previewed ? (
+        <View className="gap-[8px]">
+          <Txt tone="sub" className="text-[12px] leading-[18px]">
+            {t("フォローしていない人からの招待です。開くと、グループの名前と説明を読みます")}
+          </Txt>
+          <View className="flex-row gap-[8px]">
+            <Button label={t("断る")} disabled={busy} onPress={decline} />
+            <Button label={busy ? t("開いています…") : t("招待を開く")} disabled={busy} onPress={() => void open()} style={{ flex: 1 }} />
+          </View>
+        </View>
+      ) : invite.joinable ? (
         <View className="flex-row gap-[8px]">
           <Button label={t("断る")} disabled={busy} onPress={decline} />
           <Button variant="primary" icon="check" label={busy ? t("参加しています…") : t("参加する")} accessibilityLabel={t("{name} に参加する", { name: invite.name })} disabled={busy} onPress={() => void join()} style={{ flex: 1 }} />

@@ -96,7 +96,7 @@ for (const platform of platforms) {
   }
   const label = platform === "ios" ? "iPhone" : "Android";
   const listOf = (extra) => {
-    const r = npx(["eas-cli@latest", "build:list", "--platform", platform, "--channel", CHANNEL, "--status", "finished", "--limit", "5", "--json", "--non-interactive", ...extra]);
+    const r = npx(["eas-cli@27.11.0", "build:list", "--platform", platform, "--channel", CHANNEL, "--status", "finished", "--limit", "5", "--json", "--non-interactive", ...extra]);
     try {
       const v = JSON.parse(r.stdout);
       return Array.isArray(v) ? v : null;
@@ -106,7 +106,7 @@ for (const platform of platforms) {
   };
   const same = listOf(["--runtime-version", hash]);
   if (!same) {
-    say(`\n！ EAS のビルドの一覧を読めませんでした（npx eas-cli@latest login でログインしているか確かめてください）。型を確かめずに進みます`);
+    say(`\n！ EAS のビルドの一覧を読めませんでした（npx eas-cli@27.11.0 login でログインしているか確かめてください）。型を確かめずに進みます`);
     continue;
   }
   if (same.length > 0) {
@@ -125,10 +125,10 @@ for (const platform of platforms) {
 // ─── 送る ────────────────────────────────────────────────
 say("\n本番の設定で束ねて送ります（数分かかります）…\n");
 for (const platform of platforms) {
-  const r = npx(["eas-cli@latest", "update", "--channel", CHANNEL, "--platform", platform, "--environment", "production", "--message", message ?? subject, "--non-interactive"], { stdio: "inherit" });
+  const r = npx(["eas-cli@27.11.0", "update", "--channel", CHANNEL, "--platform", platform, "--environment", "production", "--message", message ?? subject, "--non-interactive"], { stdio: "inherit" });
   if (r.status !== 0) stop(`${platform === "ios" ? "iPhone" : "Android"} の更新を送れませんでした（上のエラーを見てください）`);
 }
 say(`
 送りました。TestFlight の Noroshi を開くと裏で取りに行き、取り終えると「新しい版を読み込みました」が出ます
 （「いま切り替える」を押すか、次に開いたときに切り替わります）。入ったかは 設定 → アプリの情報 の「build」が ${commit} · 更新 になっているかで確かめられます。
-まちがえたときは、前のコミットに戻してもう一度 npm run update を実行するか、npx eas-cli@latest update:rollback で戻せます。`);
+まちがえたときは、前のコミットに戻してもう一度 npm run update を実行するか、npx eas-cli@27.11.0 update:rollback で戻せます。`);

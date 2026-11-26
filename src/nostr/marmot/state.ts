@@ -42,6 +42,8 @@ export type MarmotInvite = {
   relays: string[];
   /** 招待の宛先の鍵パッケージを、この端末がまだ持っているか（持っていなければ参加できない） */
   joinable: boolean;
+  /** 中身（名前・説明・参加できるか）を読んだか。フォローしていない人の招待は、開くまで読まない */
+  previewed: boolean;
 };
 
 export type MarmotLast = { text: string; at: number; sender: string };
