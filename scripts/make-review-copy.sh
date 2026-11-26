@@ -62,7 +62,7 @@ fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + "\n");
 
 # コメントの中の開発メモへの道しるべ（「CLAUDE.md 10-63 章」など）は、写しでは指す先がないので消す
 find "$SNAP" -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.kt' \) -not -path '*/node_modules/*' -print0 |
-  xargs -0 perl -CSD -i -pe 's/[（(]CLAUDE\.md [0-9]+-[0-9]+(?:[・、][0-9]+-[0-9]+)*(?: ?章| の手順)?[）)]//g; s/。CLAUDE\.md [0-9]+-[0-9]+(?:[・、][0-9]+-[0-9]+)*(?: ?章)?）/）/g'
+  xargs -0 perl -Mutf8 -CSD -i -pe 's/[（(]CLAUDE\.md [0-9]+-[0-9]+(?:[・、][0-9]+-[0-9]+)*(?: ?章| の手順)?[）)]//g; s/。CLAUDE\.md [0-9]+-[0-9]+(?:[・、][0-9]+-[0-9]+)*(?: ?章)?）/）/g'
 
 # 消したものを指すところが残っていないか（残っていたら止める）
 REFS='CLAUDE\.md|HISTORY\.md|AGENTS\.md|ai_factory|make-review-copy|testflight\.sh|testflight-check|eas-update\.mjs|iphone\.sh|iphone-devices|android\.sh|deploy-site|desktop/update\.sh|\.eas/workflows|Itokichi0000|自分専用'
