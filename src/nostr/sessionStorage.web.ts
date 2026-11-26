@@ -28,8 +28,30 @@ function warnNotSaved() {
 
 const sealed = createSealedKv(atRest, localStorageBacking(), owns, { onWriteError: warnNotSaved });
 
-/** 暗号化した記録を開き終えたら解ける。これより前の getItem は何もないものとして返る */
-export const sessionStorageReady: Promise<void> = sealed.load().catch(() => {});
+/** 開くのをこれだけ待つ（IndexedDB が返事をしないと、起動の画面のまま進まなかった） */
+const READY_TIMEOUT_MS = 5000;
+
+function warnDetached() {
+  toast(t("ログインの記録を読めませんでした（ブラウザの保存場所が返事をしません）。このタブでのログインの変更は保存しません"), "error", { ms: 12_000 });
+}
+
+/**
+ * 暗号化した記録を開き終えたら解ける。これより前の getItem は何もないものとして返る。
+ * 5 秒で開き終わらなければ先に進む。そのときは置き場から切り離し、このタブの書き込みはメモリーの中だけにする
+ * （読めていない記録を、空の記録で上書き・消さない。平文でも書かない）
+ */
+export const sessionStorageReady: Promise<void> = Promise.race([
+  sealed.load().catch(() => {}),
+  new Promise<void>((resolve) =>
+    setTimeout(() => {
+      if (!sealed.loaded) {
+        sealed.detach();
+        warnDetached();
+      }
+      resolve();
+    }, READY_TIMEOUT_MS),
+  ),
+]);
 
 // ほかのタブがログイン・ログアウトしたら、その記録を読み直す（古い記録で上書きしないように）
 if (typeof globalThis.addEventListener === "function") {

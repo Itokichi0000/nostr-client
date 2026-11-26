@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import { createSealer, isSealed, memoryKeyStore, SEALED_PREFIX, type KeyStore } from "../../src/lib/atRest";
 import { passwordStrength } from "../../src/lib/passwordStrength";
-import { createSealedKv, type KvBacking } from "../../src/lib/sealedKv";
+import { createSealedKv, UNREADABLE_PREFIX, type KvBacking } from "../../src/lib/sealedKv";
 
 function mapBacking(init: Record<string, string> = {}): KvBacking & { data: Map<string, string> } {
   const data = new Map(Object.entries(init));
@@ -136,13 +136,53 @@ test("sealedKv：鍵が用意できないときは平文で書かず、知らせ
   assert.deepEqual(errors, ["ndk-saved-sessions"]);
 });
 
-test("sealedKv：開けない記録（鍵が変わった）は捨てる", async () => {
+test("sealedKv：開けない記録（IndexedDB の鍵が消えた）は使わないが、捨てずに別の名前に移して残す", async () => {
   const other = createSealer(memoryKeyStore());
-  const backing = mapBacking({ "ndk-saved-sessions": await other.seal("x", "ndk-saved-sessions") });
-  const kv = createSealedKv(createSealer(memoryKeyStore()), backing, () => true);
+  const sealed = await other.seal("ncryptsec-inside", "ndk-saved-sessions");
+  const backing = mapBacking({ "ndk-saved-sessions": sealed });
+  const unreadable: string[] = [];
+  const kv = createSealedKv(createSealer(memoryKeyStore()), backing, (k) => k.startsWith("ndk-"), { onUnreadable: (k) => unreadable.push(k) });
   await kv.load();
   assert.equal(kv.getItem("ndk-saved-sessions"), null);
   assert.equal(backing.data.has("ndk-saved-sessions"), false);
+  assert.equal(backing.data.get(UNREADABLE_PREFIX + "ndk-saved-sessions"), sealed);
+  assert.deepEqual(unreadable, ["ndk-saved-sessions"]);
+  // 新しく書いても、移した写しは上書きしない
+  kv.setItem("ndk-saved-sessions", "new");
+  await kv.flush();
+  assert.equal(backing.data.get(UNREADABLE_PREFIX + "ndk-saved-sessions"), sealed);
+  // 移す先も自分の名前になる置き場では、動かさずにそのまま残す
+  const keep = mapBacking({ "ndk-saved-sessions": sealed });
+  const all = createSealedKv(createSealer(memoryKeyStore()), keep, () => true);
+  await all.load();
+  assert.equal(keep.data.get("ndk-saved-sessions"), sealed);
+});
+
+test("sealedKv：切り離したあとの書き込み・消すことは、メモリーの中だけ（開き終わらないまま進んだとき）", async () => {
+  const store = memoryKeyStore();
+  const backing = mapBacking({ "ndk-saved-sessions": await createSealer(store).seal("real", "ndk-saved-sessions") });
+  const kv = createSealedKv(createSealer(store), backing, () => true);
+  kv.detach();
+  kv.setItem("ndk-saved-sessions", "[]");
+  kv.setItem("ndk-active-pubkey", "x");
+  kv.deleteItem("ndk-saved-sessions");
+  await kv.flush();
+  assert.equal(kv.getItem("ndk-active-pubkey"), "x");
+  assert.equal(backing.data.has("ndk-active-pubkey"), false);
+  assert.ok(isSealed(backing.data.get("ndk-saved-sessions") ?? ""));
+});
+
+test("sealedKv：置き直せなかった前の版の平文は、次に開いたときにまた置き直す", async () => {
+  const backing = mapBacking({ "ndk-active-pubkey": "old" });
+  const first = createSealedKv(createSealer(brokenStore), backing, () => true);
+  await first.load();
+  await first.flush();
+  assert.equal(backing.data.get("ndk-active-pubkey"), "old");
+  const next = createSealedKv(createSealer(memoryKeyStore()), backing, () => true);
+  await next.load();
+  await next.flush();
+  assert.ok(isSealed(backing.data.get("ndk-active-pubkey") ?? ""));
+  assert.equal(next.getItem("ndk-active-pubkey"), "old");
 });
 
 test("sealedKv：ほかのタブが書いたものを reload で読む", async () => {

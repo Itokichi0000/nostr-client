@@ -15,15 +15,19 @@ import NDK, {
 } from "@nostr-dev-kit/ndk";
 
 import { desktop, type DesktopBridge } from "@/lib/desktop";
+import { encryptWithFallback, forgetNcryptsec, rememberNcryptsec } from "@/lib/ncryptsecBackup";
 import { askPassword, trackPrompt, UnlockDeclinedError } from "./keyUnlock";
 import { t } from "@/i18n";
 
 const TYPE = "noroshi-ncryptsec";
 /**
  * ncryptsec の scrypt の重さ（2^18 回。NDK・nostr-tools の既定は 2^16）。暗号化した鍵が読まれても、
- * パスワードを手元で試すのに時間がかかるように。開くときも同じだけかかる（パソコンで数秒）
+ * パスワードを手元で試すのに時間がかかるように。開くときも同じだけかかる（パソコンで数秒）。
+ * 2^18 は 256MB ほどのメモリーを使うので、スマートフォンのブラウザで取れなかったときは 2^17 で作る（NCRYPTSEC_LOGN_FALLBACK）。
+ * 開くときは、ncryptsec の中に書いてある重さで開く（NIP-49。nostr-tools の decrypt が読む）
  */
 export const NCRYPTSEC_LOGN = 18;
+export const NCRYPTSEC_LOGN_FALLBACK = 17;
 /** Mac 版：キーチェーンで守って保存した鍵（中身は公開鍵だけ。鍵そのものは Mac 版の保存先にある） */
 const DESKTOP_TYPE = "noroshi-desktop-key";
 /** Mac 版：これより長くアプリを隠していたら、鍵を手放して次に使うときにまた Touch ID で確かめる */
@@ -99,7 +103,10 @@ export class NDKBiometricKeySigner implements NDKSigner {
       await d.keys.save(inner.pubkey, inner.nsec);
       return new NDKBiometricKeySigner(inner.pubkey, null, desktopOps(d, inner.pubkey), ndk, true);
     }
-    const ncryptsec = opts.password ? inner.encryptToNcryptsec(opts.password, NCRYPTSEC_LOGN) : null;
+    const password = opts.password;
+    const ncryptsec = password ? encryptWithFallback((logn) => inner.encryptToNcryptsec(password, logn), NCRYPTSEC_LOGN, NCRYPTSEC_LOGN_FALLBACK) : null;
+    // ログインの記録（暗号化した置き場）が開けなくなっても、パスワードで開けるように、写しを別に置く（lib/ncryptsecBackup.ts）
+    if (ncryptsec) rememberNcryptsec(inner.pubkey, ncryptsec);
     return new NDKBiometricKeySigner(inner.pubkey, ncryptsec, inner, ndk);
   }
   /** ログアウト：手元の鍵を手放し、Mac 版ではキーチェーンに保存した鍵も消す */
@@ -112,6 +119,7 @@ export class NDKBiometricKeySigner implements NDKSigner {
         unlockedDesktop.delete(s);
         allSigners.delete(s);
       }
+    forgetNcryptsec(pubkey);
     await desktop()?.keys.remove(pubkey).catch(() => {});
   }
 
