@@ -6,7 +6,7 @@
 
 > **English summary.** Noroshi is a Nostr client for iPhone, Android, the web and macOS, built with Expo + React Native +
 > TypeScript on top of NDK. The interface is in Japanese and English. To install the app, see `INSTALL.md`. To report a
-> security issue, see `SECURITY.md`. A map of the code is in `ARCHITECTURE.md`. Comments in the code are in Japanese.
+> security issue, see `SECURITY.md`. A map of the code is in `ARCHITECTURE.md`. Comments in the code are in Japanese. Released under the MIT License.
 
 Nostr のクライアントです。iPhone・Android・Web・Mac で、同じコードが動きます。
 名前は「狼煙（のろし）」から。丘から丘へ合図を中継していく狼煙を、中央サーバーを持たずにリレーが投稿を運ぶ Nostr になぞらえています。
@@ -79,4 +79,4 @@ npm run e2e          # はじめてのとき：npx playwright install chromium
 
 ## ライセンス
 
-準備中です。決まるまでは、コードを読んで点検することだけにお使いください。
+MIT License（[`LICENSE`](./LICENSE)）。使っているライブラリ・アイコン・書体のライセンスは [`THIRD_PARTY.md`](./THIRD_PARTY.md) にあります。

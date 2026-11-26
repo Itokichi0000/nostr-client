@@ -1,6 +1,7 @@
 {
   "name": "nostr-client",
   "version": "0.1.0",
+  "license": "MIT",
   "main": "index.ts",
   "dependencies": {
     "@bacons/text-decoder": "^0.0.0",

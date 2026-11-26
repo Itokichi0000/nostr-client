@@ -50,6 +50,7 @@ rm -rf "$SNAP/CLAUDE.md" "$SNAP/HISTORY.md" "$SNAP/AI-FACTORY-SETUP.md" "$SNAP/A
 cp docs/review/README.md "$SNAP/README.md"
 cp docs/review/SECURITY.md "$SNAP/SECURITY.md"
 cp docs/review/ARCHITECTURE.md "$SNAP/ARCHITECTURE.md"
+cp docs/review/THIRD_PARTY.md "$SNAP/THIRD_PARTY.md"
 
 # 消した道具を呼ぶ npm の scripts も外す
 node -e '
