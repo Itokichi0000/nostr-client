@@ -148,6 +148,39 @@ test("WebP：EXIF・XMP のかたまりを捨て、VP8X の印と RIFF の大き
 
 /** ISO BMFF の箱 */
 const box = (type: string, payload: number[]) => [...u32(payload.length + 8), ...str(type), ...payload];
+/** mdia の中の hdlr（track の種類） */
+const hdlr = (handler: string) => box("hdlr", [0, 0, 0, 0, ...str("mhlr"), ...str(handler), ...Array(12).fill(0), 0]);
+const trak = (handler: string) => box("trak", [...box("tkhd", Array(12).fill(0)), ...box("mdia", [...box("mdhd", Array(24).fill(0)), ...hdlr(handler)])]);
+const ftypMp4 = () => box("ftyp", [...str("isom"), 0, 0, 2, 0, ...str("isomiso2mp41")]);
+
+test("MP4・MOV：映像・音でない track（GoPro の GPS・iPhone の場所の track）のあるものは送らない", () => {
+  for (const handler of ["meta", "gpmd", "text", "sbtl", "tmcd"]) {
+    const src = new Uint8Array([...ftypMp4(), ...box("moov", [...box("mvhd", Array(20).fill(0)), ...trak("vide"), ...trak(handler)]), ...box("mdat", str(SECRET))]);
+    assert.throws(() => stripMetadata(src, "video/mp4"), (e: unknown) => e instanceof MetadataStripError && e.kind === "unsupported", handler);
+  }
+  // 種類の読めない track も送らない
+  const noHdlr = new Uint8Array([...ftypMp4(), ...box("moov", [...box("trak", [...box("tkhd", Array(12).fill(0))])])]);
+  assert.throws(() => stripMetadata(noHdlr, "video/mp4"), (e: unknown) => e instanceof MetadataStripError && e.kind === "unsupported");
+  // 映像と音だけなら送る
+  const ok = new Uint8Array([...ftypMp4(), ...box("moov", [...trak("vide"), ...trak("soun")]), ...box("mdat", str("DATA"))]);
+  assert.equal(stripMetadata(ok, "video/mp4"), ok);
+});
+
+test("MP4：どこの uuid の箱（カメラの会社ごとの情報）も、分けて書いた形（moof・traf）の udta・meta も消す", () => {
+  const vendorUuid = box("uuid", [...Array(16).fill(0x11), ...str(SECRET)]);
+  const src = new Uint8Array([
+    ...ftypMp4(),
+    ...vendorUuid,
+    ...box("moov", [...box("mvhd", Array(20).fill(0)), ...box("uuid", [...Array(16).fill(0x22), ...str("MOOV-" + SECRET)]), ...trak("vide")]),
+    ...box("moof", [...box("mfhd", Array(8).fill(0)), ...box("meta", str("MOOF-" + SECRET)), ...box("traf", [...box("tfhd", Array(8).fill(0)), ...box("udta", str("TRAF-" + SECRET))])]),
+    ...box("mdat", str("FRAG-DATA")),
+  ]);
+  const out = stripMetadata(src, "video/mp4");
+  assert.equal(out.length, src.length);
+  assert.ok(!has(out, SECRET), "SECRET が残っている");
+  assert.ok(!has(out, "uuid") && !has(out, "udta") && !has(out, "meta"));
+  assert.ok(has(out, "mfhd") && has(out, "tfhd") && has(out, "FRAG-DATA") && has(out, "hdlr"));
+});
 
 test("MP4・MOV：udta（©xyz）・meta を大きさを変えずに free にし、動画のデータは動かさない", () => {
   const xyz = box("\xa9xyz", [0, 12, 0x15, 0xc7, ...str("+35.6812+139.7671/")]);
@@ -158,7 +191,7 @@ test("MP4・MOV：udta（©xyz）・meta を大きさを変えずに free にし
       ...box("mvhd", Array(20).fill(0)),
       ...box("udta", xyz),
       ...box("meta", [...box("keys", str("com.apple.quicktime.location.ISO6709")), ...box("ilst", str(SECRET))]),
-      ...box("trak", [...box("tkhd", Array(12).fill(0)), ...box("udta", str(SECRET))]),
+      ...box("trak", [...box("tkhd", Array(12).fill(0)), ...box("mdia", hdlr("vide")), ...box("udta", str(SECRET))]),
     ]),
     ...box("mdat", mdatData),
   ]);

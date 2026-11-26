@@ -293,13 +293,47 @@ function stripWebp(b: Uint8Array): Uint8Array {
 
 // ─── MP4・MOV（ISO BMFF） ───
 
-/** XMP を入れる uuid の箱の印 */
-const XMP_UUID = "be7acfcb97a942e89c71999491e3afac";
+// 消すもの：udta・meta（moov・trak・moof・traf の中も）、uuid の箱（XMP・カメラの会社ごとの情報。どこにあっても）。
+// 映像（vide）・音（soun）でない track（GoPro の GPS の gpmd、iPhone の場所の mdta・mebx など、時刻ごとの情報の track）は、
+// 中身（mdat の中のサンプル）が場所そのものなので、箱を消すだけでは取り除けない。そういう track のあるファイルは送らない
+// （unsupported。2026-11-27 の点検。前は udta・meta と XMP の uuid だけを消し、場所の track はそのまま送っていた）。
+// 分けて書いた形（fragmented MP4。moof）も、moof・traf の中の udta・meta・uuid を消す（track の種類は moov で見る）
+
+/** 中身を残してよい track の種類（hdlr の handler_type） */
+const KEEP_HANDLERS = new Set(["vide", "soun"]);
 
 function stripIsoBmff(b: Uint8Array): Uint8Array {
   /** free にする箱（箱の名前の位置と、中身の始まり・終わり） */
   const wipe: { type: number; from: number; to: number }[] = [];
-  const walk = (from: number, to: number, depth: number) => {
+  /** 箱の並び（from〜to）から、名前が type の最初の箱の中身の範囲 */
+  const child = (from: number, to: number, type: string): { from: number; to: number } | null => {
+    let at = from;
+    while (at + 8 <= to) {
+      let size = u32be(b, at);
+      let header = 8;
+      if (size === 1) {
+        if (at + 16 > to) throw broken();
+        size = u32be(b, at + 8) * 2 ** 32 + u32be(b, at + 12);
+        header = 16;
+      } else if (size === 0) {
+        size = to - at;
+      }
+      if (size < header || at + size > to) throw broken();
+      if (ascii(b, at + 4, 4) === type) return { from: at + header, to: at + size };
+      at += size;
+    }
+    return null;
+  };
+  /** track の種類（trak → mdia → hdlr の handler_type）。読めなければ null */
+  const handlerOf = (from: number, to: number): string | null => {
+    const mdia = child(from, to, "mdia");
+    const hdlr = mdia && child(mdia.from, mdia.to, "hdlr");
+    // hdlr：version・flags（4）、pre_defined（4）、handler_type（4）
+    return hdlr && hdlr.to - hdlr.from >= 12 ? ascii(b, hdlr.from + 8, 4) : null;
+  };
+  /** 中を見る箱（親の名前 → 子の名前） */
+  const DIVE: Record<string, string> = { "": "moov moof", moov: "trak", moof: "traf" };
+  const walk = (from: number, to: number, depth: number, parent = "") => {
     let at = from;
     while (at < to) {
       if (at + 8 > to) throw broken();
@@ -315,13 +349,15 @@ function stripIsoBmff(b: Uint8Array): Uint8Array {
       }
       if (size < header || at + size > to) throw broken();
       const end = at + size;
-      if (type === "udta" || type === "meta") {
+      if (type === "udta" || type === "meta" || type === "uuid") {
+        // uuid：XMP（be7acfcb…）・カメラの会社ごとの情報。どれも映像・音を読むのには要らない
         wipe.push({ type: at + 4, from: at + header, to: end });
-      } else if (type === "uuid" && depth === 0 && size >= header + 16) {
-        const id = Array.from(b.subarray(at + header, at + header + 16), (x) => x.toString(16).padStart(2, "0")).join("");
-        if (id === XMP_UUID) wipe.push({ type: at + 4, from: at + header, to: end });
-      } else if ((type === "moov" && depth === 0) || (type === "trak" && depth === 1)) {
-        walk(at + header, end, depth + 1);
+      } else if (depth <= 1 && (DIVE[parent] ?? "").split(" ").includes(type)) {
+        if (type === "trak") {
+          const handler = handlerOf(at + header, end);
+          if (!handler || !KEEP_HANDLERS.has(handler)) throw new MetadataStripError("unsupported");
+        }
+        walk(at + header, end, depth + 1, type);
       }
       at = end;
     }
