@@ -269,10 +269,17 @@ const LOOKUP_TIMEOUT_MS = 8000;
  */
 export const lookupLimit = (people: number) => (people > 1 ? 15 : 2);
 
+/**
+ * 開いてすぐは調べない（タイムライン・通知が一度に届くところへ、大きなフォロー一覧の読み込みを重ねない）。
+ * 調べ終わるまでは知らない人として扱わないので、待っても困らない（2026-11-26）
+ */
+const LOADED_AT = Date.now();
+const FIRST_LOOKUP_AFTER_MS = 6000;
+
 function enqueue(pk: string) {
   if (queued.has(pk) || !me || follows.size === 0) return;
   queued.add(pk);
-  if (!batchTimer) batchTimer = setTimeout(runBatch, 800);
+  if (!batchTimer) batchTimer = setTimeout(runBatch, Math.max(800, LOADED_AT + FIRST_LOOKUP_AFTER_MS - Date.now()));
 }
 
 /**
@@ -338,7 +345,9 @@ async function lookup(batch: string[]) {
           {
             ...(relaySet ? { relaySet } : {}),
             closeOnEose: true,
-            cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+            // 端末のキャッシュは読まない。キャッシュの読み込みは JS のスレッドで同期に走り、上限（800 行）いっぱいの大きなフォロー一覧を
+            // 一度に読んで止まっていた（2026-11-26）。リレーからはリレーごとに limit 件まで
+            cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
             // 使うのは、まだ見つけていない人の入った一覧だけで、それは下で verified() を通してから数える（id も中身から計算し直す）。
             // NDK に全部（数百人の p タグの大きな一覧）を確かめさせない・id を計算させない。確かめていないものは端末のキャッシュに入れない
             skipVerification: true,

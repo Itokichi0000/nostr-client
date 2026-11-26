@@ -1,5 +1,6 @@
 // アカウントを、この端末から消してログアウトする（設定の「ログアウト」と同じものを消す）。
 // アカウントを消す（NIP-62）のあとに使う。ほかのアカウントがあればそちらへ、なければログイン画面へ
+import { forgetGenuineRecords } from "./sigQueue";
 import { useNDKSessionLogout } from "@nostr-dev-kit/react";
 import { useCallback } from "react";
 
@@ -123,6 +124,8 @@ export async function forgetDeviceData(): Promise<void> {
   // 前の版の、端末に 1 つだけの接続文字列（まだどのアカウントにも移していないもの）
   await forgetLegacyWallet();
   clearSearchHistory();
+  // 本物と確かめたイベントの記録（sigQueue.ts。見ていた投稿がわかる）
+  forgetGenuineRecords();
   // 捕まえた例外の記録（重さの記録に出すもの）
   clearRecordedErrors();
   forgetHashtags();

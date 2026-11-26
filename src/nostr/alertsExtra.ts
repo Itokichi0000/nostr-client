@@ -126,7 +126,15 @@ export function startExtraAlerts(owner: string, onEvent: (e: NDKEvent) => void) 
         { kinds: [COMMENT, BADGE_AWARD, RSVP], "#p": [owner], limit: 150 },
         { kinds: [COMMENT], "#P": [owner], limit: 100 },
       ],
-      { closeOnEose: false, cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY, onEvent },
+      {
+        closeOnEose: false,
+        cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
+        // 署名は受け手（alerts.ts の add）が確かめてから通知に出す。NDK にもその場で確かめさせると、1 件 4〜7ms で
+        // 開いた直後に JS が止まっていた（2026-11-26）。確かめていないものは端末のキャッシュに入れない
+        skipVerification: true,
+        dontSaveToCache: true,
+        onEvent,
+      },
       "general",
     ),
   );
@@ -135,7 +143,15 @@ export function startExtraAlerts(owner: string, onEvent: (e: NDKEvent) => void) 
     subs.push(
       subscribeRole(
         { kinds: [POLL_RESPONSE], "#e": [...ids], limit: 200 },
-        { closeOnEose: false, cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY, onEvent },
+        {
+        closeOnEose: false,
+        cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,
+        // 署名は受け手（alerts.ts の add）が確かめてから通知に出す。NDK にもその場で確かめさせると、1 件 4〜7ms で
+        // 開いた直後に JS が止まっていた（2026-11-26）。確かめていないものは端末のキャッシュに入れない
+        skipVerification: true,
+        dontSaveToCache: true,
+        onEvent,
+      },
         "general",
       ),
     );
