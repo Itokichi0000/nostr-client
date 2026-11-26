@@ -40,6 +40,11 @@ export type DesktopBridge = {
   blossomUpload?: (req: { base: string; auth: string; mime: string; hash: string; bytes: Uint8Array }) => Promise<{ status: number; reason: string; body: string }>;
   /** nsite のゲートウェイのページの先頭（HTML）。画面からは CORS で読めないので Mac アプリの本体が読む（古い Mac アプリにはない） */
   siteHead?: (url: string) => Promise<string | null>;
+  /**
+   * LNURL（Lightning アドレス）の GET を、アプリ本体が送る（画面からは CORS で読めないサーバーがある。古い Mac アプリにはない）。
+   * https の公開の場所だけ。つながらなかったときは status 0
+   */
+  lnurlGet?: (url: string) => Promise<{ status: number; body: string }>;
   /** プライバシーロックの Touch ID（古い Mac アプリにはない）。available は Touch ID を出せるか、prompt は確かめて、断られたら投げる */
   auth?: {
     available: () => Promise<boolean>;

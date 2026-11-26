@@ -665,6 +665,7 @@ const screens: Dict = {
   "相手の Lightning アドレスの請求書の取り先が安全ではありません（https ではない、など）": "Their Lightning address's invoice endpoint isn't safe (not https, etc.)",
   "相手の Lightning アドレスが Zap に対応していません": "Their Lightning address doesn't support zaps",
   "相手の Lightning アドレスの返事が大きすぎます": "The response from their Lightning address is too large",
+  "相手の Lightning アドレスにつながりません": "Couldn't reach their Lightning address",
   "相手の Lightning アドレスが https ではありません": "Their Lightning address isn't https",
   "相手の Lightning アドレスの請求書の取り先が安全ではありません": "Their Lightning address's invoice endpoint isn't safe",
   "相手の Lightning アドレスが請求書を出しませんでした（{status}）": "Their Lightning address didn't return an invoice ({status})",

@@ -43,6 +43,8 @@ contextBridge.exposeInMainWorld("noroshiDesktop", {
   /** Blossom サーバーへの PUT /upload を、アプリ本体から送る（サーバーの CORS に左右されない） */
   blossomUpload: (req) => call("blossom:upload", req),
   siteHead: (url) => call("site:head", url),
+  /** LNURL（Lightning アドレス）の GET を、アプリ本体から送る（サーバーの CORS に左右されない。行き先は本体が確かめる） */
+  lnurlGet: (url) => call("lnurl:get", url),
   /** プライバシーロック：Touch ID を出せるか・Touch ID で確かめる（断られたら投げる） */
   auth: {
     available: () => call("auth:available"),

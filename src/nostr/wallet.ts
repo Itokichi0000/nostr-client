@@ -6,6 +6,7 @@ import { create } from "zustand";
 
 import { emitPlazaFx } from "@/lib/plazaFx";
 import { invoiceMsat } from "@/lib/content";
+import { desktop } from "@/lib/desktop";
 import { cleanName } from "@/lib/format";
 import { markReacted, markZapped } from "@/lib/reactionFx";
 import { decodeLud06, invoiceDescribes, sendableProblem } from "@/lib/lnurl";
@@ -285,16 +286,31 @@ async function zapFetch(input: RequestInfo | URL, init?: RequestInit): Promise<R
   const cacheable = LNURLP.test(url);
   const hit = cacheable ? lnurlCache.get(url) : undefined;
   if (hit && Date.now() - hit.at < LNURL_TTL_MS) return jsonResponse(hit.body, hit.status);
-  // 転送（redirect）で家の中の機械に向けられないよう、転送は受けない
-  const res = await fetchNoRedirect(url, { ...init, signal: init?.signal ?? timeoutSignal(8000) });
-  const body = await readLimited(res);
-  if (res.status !== 200) return jsonResponse(body, res.status);
+  const { status, body } = await getLnurl(url, init);
+  if (status !== 200) return jsonResponse(body, status);
   const problem = zapSpecProblem(body);
   if (problem) return jsonResponse(JSON.stringify({ status: "ERROR", reason: problem }), 400);
-  if (cacheable) lnurlCache.set(url, { at: Date.now(), body, status: res.status });
-  return jsonResponse(body, res.status);
+  if (cacheable) lnurlCache.set(url, { at: Date.now(), body, status });
+  return jsonResponse(body, status);
 }
 ndk.httpFetch = zapFetch;
+
+/**
+ * LNURL の GET。Mac アプリでは、アプリ本体に頼む（画面から読むと CORS を許していないサーバーでは読めず、Zap の数を確かめられ
+ * なかった。本体が行き先を確かめて、確かめた番地につなぐ）。つながらなかったときは投げる
+ */
+async function getLnurl(url: string, init?: RequestInit): Promise<{ status: number; body: string }> {
+  const viaDesktop = desktop()?.lnurlGet;
+  if (viaDesktop) {
+    const got = await viaDesktop(url);
+    if (!got || typeof got.status !== "number" || typeof got.body !== "string" || got.status < 200 || got.status > 599) throw new Error(t("相手の Lightning アドレスにつながりません"));
+    if (got.body.length > LNURL_MAX_BYTES) throw new Error(t("相手の Lightning アドレスの返事が大きすぎます"));
+    return got;
+  }
+  // 転送（redirect）で家の中の機械に向けられないよう、転送は受けない
+  const res = await fetchNoRedirect(url, { ...init, signal: init?.signal ?? timeoutSignal(8000) });
+  return { status: res.status, body: await readLimited(res) };
+}
 
 type Sign = (this: NDKEvent, signer?: NDKSigner, opts?: { skipContentTagging?: boolean }) => Promise<string>;
 const originalSign = NDKEvent.prototype.sign as Sign;

@@ -28,7 +28,7 @@ const {
 } = require("electron");
 
 const keyops = require("./keyops");
-const { isPublicHost } = require("./netguard");
+const { isPublicHost, pinnedRequest } = require("./netguard");
 
 const SCHEME = "app";
 const HOST = "noroshi";
@@ -371,6 +371,12 @@ async function confirmUser(reason) {
 const unlockedKeys = new Map();
 /** 開いている途中（同じ鍵の Touch ID を 2 回出さない） */
 const unlockingKeys = new Map();
+/**
+ * 鍵ごとの「手放した回数」。Touch ID を待っているあいだに keys:lock・keys:remove（ログアウト）が来たら、
+ * 待ち終えた鍵を開いたままにしない（前は待ち終えたあとに unlockedKeys に入れ、ログアウトした鍵で署名できた）
+ */
+const keyEpoch = new Map();
+const bumpKeyEpoch = (pubkey) => keyEpoch.set(pubkey, (keyEpoch.get(pubkey) ?? 0) + 1);
 /** 開いていない鍵で署名・暗号化を頼まれたとき（画面はこれを見て開き直す） */
 const KEY_LOCKED = "KEY_LOCKED";
 
@@ -428,6 +434,7 @@ ipcMain.handle("keys:unlock", guarded(async (_e, pubkey) => {
   if (unlockedKeys.has(pubkey)) return;
   let pending = unlockingKeys.get(pubkey);
   if (!pending) {
+    const epoch = keyEpoch.get(pubkey) ?? 0;
     pending = (async () => {
       const { sk } = await readSavedKey(pubkey);
       try {
@@ -435,6 +442,11 @@ ipcMain.handle("keys:unlock", guarded(async (_e, pubkey) => {
       } catch (e) {
         sk.fill(0);
         throw e;
+      }
+      // 待っているあいだに手放した・消した（画面は「あとで」として扱う）
+      if ((keyEpoch.get(pubkey) ?? 0) !== epoch) {
+        sk.fill(0);
+        throw new Error("unlock cancelled");
       }
       forgetKey(pubkey);
       unlockedKeys.set(pubkey, sk);
@@ -447,6 +459,7 @@ ipcMain.handle("keys:unlock", guarded(async (_e, pubkey) => {
 /** 鍵を手放す（長くアプリを隠していたとき）。次に使うときにまた keys:unlock で開く */
 ipcMain.handle("keys:lock", guarded(async (_e, pubkey) => {
   keyFile(pubkey);
+  bumpKeyEpoch(pubkey);
   forgetKey(pubkey);
 }));
 
@@ -490,6 +503,8 @@ ipcMain.handle("keys:load", guarded(async (_e, pubkey) => {
 }));
 
 ipcMain.handle("keys:remove", guarded(async (_e, pubkey) => {
+  keyFile(pubkey);
+  bumpKeyEpoch(pubkey);
   forgetKey(pubkey);
   await fs.promises.rm(keyFile(pubkey), { force: true });
 }));
@@ -560,7 +575,8 @@ const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 const UPLOAD_TIMEOUT_MS = 120_000;
 /**
  * アップロード先の URL を確かめる。https の公開の場所だけ（家の中・このパソコンを指す名前・番地は断る）。
- * 名前は引いて、出てきた番地を全部見る（公開の名前が家の中の番地を指していても送らない。netguard.js）
+ * 名前は引いて、出てきた番地を全部見る（公開の名前が家の中の番地を指していても送らない。netguard.js）。
+ * 送るときも pinnedRequest が名前を引き直して確かめ、確かめた番地にそのままつなぐ（DNS リバインディング対策）
  */
 async function blossomBase(base) {
   if (typeof base !== "string" || base.length > 512) return null;
@@ -587,24 +603,43 @@ ipcMain.handle("blossom:upload", guarded(async (_e, req) => {
   if (typeof hash !== "string" || !HEX64.test(hash) || crypto.createHash("sha256").update(bytes).digest("hex") !== hash) {
     throw new Error("ファイルのハッシュが合いません");
   }
-  const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), UPLOAD_TIMEOUT_MS);
   try {
-    const res = await net.fetch(`${root}/upload`, {
+    // 確かめた番地に固定して送る（net.fetch は名前を引き直すので、そのあいだに家の中へ向け直されうる）。
+    // 転送（redirect）は受けない（家の中の機械へ回されないように）。返事は先頭 64KB だけ読む
+    const res = await pinnedRequest(`${root}/upload`, {
       method: "PUT",
-      headers: { Authorization: `Nostr ${auth}`, "Content-Type": mime, "X-SHA-256": hash },
+      headers: { Authorization: `Nostr ${auth}`, "Content-Type": mime, "X-SHA-256": hash, "Content-Length": bytes.length },
       body: bytes,
-      // 転送（redirect）は受けない（家の中の機械へ回されないように）
-      redirect: "error",
-      signal: abort.signal,
+      timeoutMs: UPLOAD_TIMEOUT_MS,
+      maxBytes: 65536,
+      truncate: true,
+      allowLocalHttp: testEnv("NOROSHI_ALLOW_LOCAL_BLOSSOM") === "1",
     });
-    // 返事は先頭 64KB だけ読む（大きな返事を全部メモリに読まない）
-    const body = res.body ? (await readCapped(res.body, 65536).catch(() => Buffer.alloc(0))).toString("utf8") : "";
-    return { status: res.status, reason: (res.headers.get("x-reason") ?? "").slice(0, 300), body };
+    const reason = res.headers["x-reason"];
+    return { status: res.status, reason: String(Array.isArray(reason) ? reason[0] : (reason ?? "")).slice(0, 300), body: res.body.toString("utf8") };
   } catch (e) {
-    return { status: 0, reason: abort.signal.aborted ? "timeout" : String(e?.message ?? e).slice(0, 200), body: "" };
-  } finally {
-    clearTimeout(timer);
+    return { status: 0, reason: String(e?.message ?? e).slice(0, 200), body: "" };
+  }
+}));
+
+// ─── LNURL（Lightning アドレス）の問い合わせ ──────────────────────
+// Zap の受領を書いたのが受け取った人の Zap のサーバーかを確かめる（src/nostr/zapProvider.ts）・Zap の請求書の取り先を読むため。
+// 画面（app://noroshi）から読むと、CORS を許していないサーバーでは読めず、Zap の数が出なかった。https の公開の場所の GET だけで、
+// 確かめた番地にそのままつなぎ、転送は受けず、返事は 64KB まで（それより大きいものは返さない）
+const LNURL_MAX_BYTES = 64 * 1024;
+ipcMain.handle("lnurl:get", guarded(async (_e, raw) => {
+  let url;
+  try {
+    url = new URL(String(raw));
+  } catch {
+    return { status: 0, body: "" };
+  }
+  if (url.protocol !== "https:" || url.username || url.password || url.hash || url.href.length > 2048) return { status: 0, body: "" };
+  try {
+    const res = await pinnedRequest(url.href, { headers: { Accept: "application/json" }, timeoutMs: 8000, maxBytes: LNURL_MAX_BYTES });
+    return { status: res.status, body: res.body.toString("utf8") };
+  } catch {
+    return { status: 0, body: "" };
   }
 }));
 
