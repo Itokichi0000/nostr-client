@@ -5,7 +5,9 @@
 #   bash scripts/make-review-copy.sh --out <フォルダ> … 写しをフォルダに作るだけ（送らない。中身を見るとき）
 #   REVIEW_REMOTE=<URL> bash scripts/make-review-copy.sh … 送り先を変える
 #
-# 写しには履歴を入れない（git archive）。CLAUDE.md・HISTORY.md・AI-FACTORY-SETUP.md・docs/・.github/ を除き、
+# 写しはいずれ公開するので、アプリを読む・動かすのに要るものだけにする（2026-11-26）。
+# 履歴は入れない（git archive。送るときも毎回 1 つのコミットに作り直して強制 push する）。
+# 開発の経緯・作業の指示・自分の端末や配布のための道具は除き、README は docs/review/README.md（短いもの）に替え、
 # 点検する人向けの docs/review/SECURITY.md・ARCHITECTURE.md を根元に置く。
 # 写しで直さない。見つかったことはこのリポジトリで直して、また写し直す。
 # macOS の bash 3.2 で動く書き方にする（CLAUDE.md 10-46）
@@ -38,10 +40,32 @@ mkdir -p "$SNAP"
 echo "→ いまのコード（${SHA}）を写します"
 git archive HEAD | tar -x -C "$SNAP"
 
-# 開発の経緯・作業の指示・CI の設定は写さない
-rm -rf "$SNAP/CLAUDE.md" "$SNAP/HISTORY.md" "$SNAP/AI-FACTORY-SETUP.md" "$SNAP/docs" "$SNAP/.github"
+# 開発の経緯・作業の指示・CI・自分の端末や配布のための道具は写さない
+rm -rf "$SNAP/CLAUDE.md" "$SNAP/HISTORY.md" "$SNAP/AI-FACTORY-SETUP.md" "$SNAP/AGENTS.md" \
+  "$SNAP/docs" "$SNAP/.github" "$SNAP/.claude" "$SNAP/.eas" \
+  "$SNAP/scripts/ai_factory.py" "$SNAP/scripts/make-review-copy.sh" "$SNAP/scripts/testflight.sh" \
+  "$SNAP/scripts/iphone.sh" "$SNAP/scripts/iphone-devices.mjs" "$SNAP/scripts/android.sh" \
+  "$SNAP/scripts/deploy-site.sh" "$SNAP/desktop/update.sh"
+cp docs/review/README.md "$SNAP/README.md"
 cp docs/review/SECURITY.md "$SNAP/SECURITY.md"
 cp docs/review/ARCHITECTURE.md "$SNAP/ARCHITECTURE.md"
+
+# 消した道具を呼ぶ npm の scripts も外す
+node -e '
+const fs = require("fs");
+const p = process.argv[1];
+const pkg = JSON.parse(fs.readFileSync(p, "utf8"));
+for (const k of ["iphone", "android:device", "testflight:all", "testflight:rebuild", "site:deploy"]) delete pkg.scripts[k];
+fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + "\n");
+' "$SNAP/package.json"
+
+# 消したものを指すところが残っていないか（残っていたら止める）
+REFS='CLAUDE\.md|HISTORY\.md|AGENTS\.md|ai_factory|make-review-copy|testflight\.sh|iphone\.sh|iphone-devices|android\.sh|deploy-site|desktop/update\.sh|\.eas/workflows|Itokichi0000'
+if grep -rInE --exclude-dir=node_modules "$REFS" "$SNAP" >"$WORK/refs" 2>/dev/null; then
+  echo "消したファイル・個人的なものを指すところが残っています。写すのをやめました：" >&2
+  sed "s#^$SNAP/##" "$WORK/refs" >&2
+  exit 1
+fi
 
 # 秘密が入っていないか（入っていたら止める）
 if grep -rIlE "nsec1[02-9ac-hj-np-z]{58}|nostr\+walletconnect://[0-9a-f]{64}\?[^\"' ]*secret=[0-9a-f]{64}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY" "$SNAP" >"$WORK/hits" 2>/dev/null; then
@@ -63,31 +87,13 @@ if [ -n "$OUT" ]; then
   exit 0
 fi
 
-echo "→ 写しのリポジトリを取ってきます：$REMOTE"
-if ! git clone --quiet --depth 1 "$REMOTE" "$WORK/repo" 2>"$WORK/clone.log"; then
-  if grep -qi "empty repository" "$WORK/clone.log"; then
-    mkdir -p "$WORK/repo"
-    git -C "$WORK/repo" init --quiet
-    git -C "$WORK/repo" remote add origin "$REMOTE"
-  else
-    cat "$WORK/clone.log" >&2
-    echo "写しのリポジトリを取ってこられませんでした。URL と、GitHub にログインできているかを確かめてください" >&2
-    exit 1
-  fi
-fi
-
-# 中身を入れ替える（.git だけ残す）
-find "$WORK/repo" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+# 毎回、履歴のない 1 つのコミットにして強制 push する（前の写しの中身を履歴に残さない）
+mkdir -p "$WORK/repo"
 cp -R "$SNAP"/. "$WORK/repo"/
-
 cd "$WORK/repo"
+git init --quiet -b main
 git add -A
-if git diff --cached --quiet; then
-  echo "✓ 写しはもう最新です（${SHA}）"
-  exit 0
-fi
-BRANCH="$(git symbolic-ref --short HEAD 2>/dev/null || echo main)"
-git commit --quiet -m "点検用の写し（${SHA}）"
-echo "→ 送ります（${BRANCH}）"
-git push --quiet origin "HEAD:${BRANCH}"
-echo "✓ noroshi-review を ${SHA} の中身にしました"
+git -c user.name="Noroshi" -c user.email="noreply@users.noreply.github.com" commit --quiet -m "Noroshi（${SHA}）"
+echo "→ 送ります（main。前の履歴は置き換えます）：$REMOTE"
+git push --quiet --force "$REMOTE" "HEAD:main"
+echo "✓ noroshi-review を ${SHA} の中身にしました（1 つのコミット）"

@@ -6,8 +6,7 @@
 > Node.js notification server lives in `server/`. Screens are in `src/app/` (one file = one screen, Expo Router);
 > everything else is in `src/components/`, `src/nostr/`, `src/lib/`, `src/theme/`. Comments are in Japanese.
 
-点検する人が「どこに何があるか」をつかむための地図です。くわしい経緯は開発リポジトリの `CLAUDE.md`・`HISTORY.md` にあります
-（点検用の写しには入れていません）。セキュリティの読みどころは `SECURITY.md` にまとめています。
+コードを読む人が「どこに何があるか」をつかむための地図です。セキュリティの読みどころは `SECURITY.md` にまとめています。
 
 ## 1. 全体
 
