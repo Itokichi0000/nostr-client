@@ -1,0 +1,7 @@
+{
+  "name": "moq-audio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Noroshi の音声ルームの声（MoQ）を iPhone・Android で運ぶ部品。moq-ffi（MIT / Apache-2.0）で Nests の声のサーバーにつなぎ、声を鳴らす",
+  "license": "UNLICENSED"
+}

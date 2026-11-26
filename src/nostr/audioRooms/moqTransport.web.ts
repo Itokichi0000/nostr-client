@@ -7,7 +7,10 @@
 // MoQ の部品（moqLib.web.ts、1MB ほど）は、はじめて部屋に入るときに読み込む
 import { t } from "@/i18n";
 
+import { CONNECT_TIMEOUT_MS, DOWN_LIMIT_MS, moqRelayUrl, SPEAKING_HOLD_MS, SPEAKING_LEVEL } from "./moqRelay";
 import type { AudioConnectOptions, AudioSession, AudioTransport } from "./transport";
+
+export { moqRelayUrl };
 
 type Lib = typeof import("./moqLib.web");
 type Milli = import("@moq/lite").Time.Milli;
@@ -20,13 +23,6 @@ type Watching = {
 type Meter = { node: AnalyserNode; buf: Uint8Array<ArrayBuffer>; close(): void };
 
 const HEX64 = /^[0-9a-f]{64}$/;
-/** これより大きい声（0〜1 の RMS）を「話している」とする */
-const SPEAKING_LEVEL = 0.02;
-/** 話し終えてから印を消すまで */
-const SPEAKING_HOLD_MS = 700;
-const CONNECT_TIMEOUT_MS = 15_000;
-/** つながらないまま、これだけたったら切れたことにする（声のサーバーの札は 10 分なので、長く切れたら入り直してもらう） */
-const DOWN_LIMIT_MS = 30_000;
 
 let libPromise: Promise<Lib> | null = null;
 // @moq/watch・@moq/publish に同梱された zod は、はじめに new Function("") を試す。CSP で止められて「script-src eval」の
@@ -70,12 +66,6 @@ function levelOf(m: Meter): number {
   return Math.sqrt(sum / m.buf.length);
 }
 
-/** 声のサーバーの URL（<streaming>/<名前空間>?jwt=<札>）。名前空間は model.ts の形を通ったもの */
-export function moqRelayUrl(server: string, namespace: string, token: string): string {
-  let base = server;
-  while (base.endsWith("/")) base = base.slice(0, -1);
-  return `${base}/${namespace}?jwt=${encodeURIComponent(token)}`;
-}
 
 async function connect(opts: AudioConnectOptions): Promise<AudioSession> {
   if (!moqSupported()) throw new Error(t("このブラウザでは声を扱えません（Chrome・Edge・Mac アプリで開いてください）"));

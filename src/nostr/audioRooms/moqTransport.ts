@@ -1,5 +1,131 @@
-// iPhone・Android には WebTransport も WebCodecs もないので、MoQ で声を運ぶ部品はない（Web 版は moqTransport.web.ts）。
-// 部屋の画面は「この版では声はまだ聞けません」と「Nests で開く」を出す
-import type { AudioTransport } from "./transport";
+// 音声ルームの声を MoQ で運ぶ部品（iPhone・Android）。2026-11-27、聞くだけ（話すのは次の段）。
+// iPhone・Android の React Native には WebTransport も WebCodecs もないので、ネイティブの部品（modules/moq-audio）が
+// moq-ffi で声のサーバーにつなぎ、声を鳴らし、声の大きさを 0.25 秒ごとに知らせる。
+// 「話している」の決め方・切れたことにするまでの長さは Web 版（moqTransport.web.ts）と同じ（moqRelay.ts）。
+// 部品が入っていない古いビルド（EAS Update で JavaScript だけ届いたもの）では null を返し、画面は「まだ聞けません」の案内を出す
+import { requireOptionalNativeModule } from "expo";
 
-export const builtinAudioTransport: AudioTransport | null = null;
+import { t } from "@/i18n";
+
+import { CONNECT_TIMEOUT_MS, DOWN_LIMIT_MS, moqRelayUrl, SPEAKING_HOLD_MS, SPEAKING_LEVEL } from "./moqRelay";
+import type { AudioConnectOptions, AudioSession, AudioTransport } from "./transport";
+
+type EventSubscription = { remove(): void };
+type LevelsEvent = { session: number; levels: Record<string, number> };
+type StatusEvent = { session: number; status: "connected" | "disconnected" };
+type ClosedEvent = { session: number; reason?: string };
+
+type NativeMoqAudio = {
+  connect(url: string, identity: string, session: number): Promise<void>;
+  disconnect(session: number): void;
+  addListener(event: "onLevels", cb: (e: LevelsEvent) => void): EventSubscription;
+  addListener(event: "onStatus", cb: (e: StatusEvent) => void): EventSubscription;
+  addListener(event: "onClosed", cb: (e: ClosedEvent) => void): EventSubscription;
+};
+
+const native = requireOptionalNativeModule<NativeMoqAudio>("MoqAudio");
+const HEX64 = /^[0-9a-f]{64}$/;
+let nextSession = 1;
+
+async function connect(opts: AudioConnectOptions): Promise<AudioSession> {
+  const mod = native;
+  if (!mod) throw new Error(t("この版では声を聞けません"));
+  const session = nextSession++;
+  const speakingCbs = new Set<(pubkeys: string[]) => void>();
+  const closedCbs = new Set<(reason?: string) => void>();
+  const lastLoud = new Map<string, number>();
+  let lastSpeaking = "";
+  let closed = false;
+  let ready = false;
+  let downSince: number | null = null;
+
+  const notifySpeaking = () => {
+    const now = Date.now();
+    const list = [...lastLoud].filter(([, at]) => now - at < SPEAKING_HOLD_MS).map(([pk]) => pk).sort();
+    const key = list.join(",");
+    if (key === lastSpeaking) return;
+    lastSpeaking = key;
+    for (const cb of [...speakingCbs]) cb(list);
+  };
+  const fireClosed = (reason?: string) => {
+    if (closed) return;
+    for (const cb of [...closedCbs]) cb(reason);
+  };
+
+  const subs = [
+    mod.addListener("onLevels", (e) => {
+      if (closed || e.session !== session) return;
+      const now = Date.now();
+      for (const [pk, level] of Object.entries(e.levels ?? {})) {
+        if (pk !== opts.identity && HEX64.test(pk) && typeof level === "number" && level > SPEAKING_LEVEL) lastLoud.set(pk, now);
+      }
+      notifySpeaking();
+    }),
+    mod.addListener("onStatus", (e) => {
+      if (closed || e.session !== session) return;
+      if (e.status === "connected") downSince = null;
+      else downSince ??= Date.now();
+    }),
+    mod.addListener("onClosed", (e) => {
+      if (e.session !== session || !ready) return;
+      fireClosed(e.reason || "disconnected");
+    }),
+  ];
+
+  // 声の大きさの知らせは、声が止むと来なくなる。印を消すのと、長く切れたままかを 0.25 秒ごとに見る
+  const tick = setInterval(() => {
+    if (closed) return;
+    if (ready && downSince !== null && Date.now() - downSince > DOWN_LIMIT_MS) {
+      fireClosed("disconnected");
+      return;
+    }
+    notifySpeaking();
+  }, 250);
+
+  const shutdown = () => {
+    if (closed) return;
+    closed = true;
+    clearInterval(tick);
+    for (const s of subs) s.remove();
+    speakingCbs.clear();
+    closedCbs.clear();
+    try {
+      mod.disconnect(session);
+    } catch {
+      // もう出ている
+    }
+  };
+
+  try {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      mod.connect(moqRelayUrl(opts.server, opts.namespace, opts.token), opts.identity, session),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(t("声のサーバーにつながりませんでした"))), CONNECT_TIMEOUT_MS);
+      }),
+    ]).finally(() => clearTimeout(timer));
+    ready = true;
+  } catch (e) {
+    shutdown();
+    // ネイティブのエラーの文には、札（JWT）入りの URL が入ることがあるので出さない
+    void e;
+    throw new Error(t("声のサーバーにつながりませんでした"));
+  }
+
+  return {
+    async setMicOn(on: boolean) {
+      if (on) throw new Error(t("iPhone・Android の Noroshi では、まだ話せません（聞くだけ）"));
+    },
+    onSpeaking(cb) {
+      speakingCbs.add(cb);
+      return () => speakingCbs.delete(cb);
+    },
+    onClosed(cb) {
+      closedCbs.add(cb);
+      return () => closedCbs.delete(cb);
+    },
+    close: shutdown,
+  };
+}
+
+export const builtinAudioTransport: AudioTransport | null = native ? { name: "moq-native", canPublish: false, connect } : null;

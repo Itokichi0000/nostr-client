@@ -1,11 +1,11 @@
 // 音声ルームの声を運ぶ部品（つなぐ口）。部屋・いる・チャット（Nostr の側）と分けておき、声の運び方をあとから差し替えられるようにする。
 //
 // Nests（nostrnests.com）は、2026 年に声の運び方を LiveKit から MoQ（Media over QUIC。ブラウザの WebTransport と WebCodecs）に替えた。
-// iPhone・Android の React Native には WebTransport も WebCodecs もないので、声を運ぶ部品が入っていない
-// （iPhone・Android では getAudioTransport は null を返し、画面は「この版では声はまだ聞けません」と Nests で開く案内を出す）。
+// iPhone・Android の React Native には WebTransport も WebCodecs もないので、ネイティブの部品（modules/moq-audio、moq-ffi）で運ぶ
+// （2026-11-27 から聞くだけ。部品の入っていない古いビルドでは getAudioTransport は null を返し、画面は Nests で開く案内を出す）。
 // 声の運び方を足すときは registerAudioTransport で登録する（くわしくは docs/notes/audio-rooms.md）。
 //
-// Web 版・Mac アプリは MoQ の部品（moqTransport.web.ts、2026-11-20、10-107 章）。iPhone・Android は moqTransport.ts（なし）。
+// Web 版・Mac アプリは MoQ の部品（moqTransport.web.ts、2026-11-20、10-107 章）。iPhone・Android は moqTransport.ts（10-117 章）。
 //
 // 自動の確認（e2e）は、Web 版で window.__noroshiAudioTransport にまねを置く（置いたときだけ使う。本物の声は流れない）
 import { builtinAudioTransport } from "./moqTransport";
@@ -38,6 +38,8 @@ export type AudioConnectOptions = {
 export type AudioTransport = {
   /** 記録に出す名前 */
   name: string;
+  /** 声を出せるか（false：聞くだけ。iPhone・Android の聞く段）。書いていなければ出せる */
+  canPublish?: boolean;
   connect(opts: AudioConnectOptions): Promise<AudioSession>;
 };
 

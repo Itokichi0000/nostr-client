@@ -1,0 +1,2 @@
+# pod install のときに MoqAudio.podspec が取ってくる moq-ffi（ハッシュで確かめる）。Git に入れない
+/ios/vendor/

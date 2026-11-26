@@ -1,0 +1,35 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.itokichi.noroshi'
+version = '0.1.0'
+
+android {
+  namespace "expo.modules.moqaudio"
+  defaultConfig {
+    versionCode 1
+    versionName '0.1.0'
+  }
+}
+
+// moq-ffi（https://github.com/moq-dev/moq、MIT / Apache-2.0）の Android 版。Maven Central の最新は 0.4.27（iPhone は 0.4.28）。
+// 版を上げるときは iPhone（ios/MoqAudio.podspec）もそろえる。
+// moq-ffi は Kotlin 2.4 で作られている。アプリの Kotlin（2.2）は新しい版の型の情報を読めないので、この部品だけ版の確かめを外す。
+// Kotlin の標準ライブラリ・コルーチンは、アプリのもの（Expo がそろえている版）を使う（2.4 のものを持ち込むと、ほかの部品が読めなくなる）。
+dependencies {
+  implementation('dev.moq:moq-ffi-android:0.4.27') {
+    exclude group: 'net.java.dev.jna', module: 'jna'
+    exclude group: 'org.jetbrains.kotlin'
+    exclude group: 'org.jetbrains.kotlinx'
+  }
+  // UniFFI は JNA でネイティブのライブラリを呼ぶ。Android では jar でなく aar（.so 入り）を使う
+  implementation 'net.java.dev.jna:jna:5.19.1@aar'
+}
+
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+  compilerOptions {
+    freeCompilerArgs.add('-Xskip-metadata-version-check')
+  }
+}

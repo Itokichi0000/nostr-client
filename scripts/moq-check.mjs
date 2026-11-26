@@ -7,7 +7,7 @@
 //  - 公開している Web 版と同じ CSP（vercel.json）。AudioWorklet のため script-src に blob: が要る（外すと鳴らない）
 //    @moq/watch・@moq/publish に同梱された zod は、はじめに new Function("") を試し、止められたら JIT なしで動く（try で受ける）。
 //    そのとき CSP の知らせ（script-src eval）が出るが、害はないので、その知らせだけは許す
-// 届いた声の大きさ（AnalyserNode の RMS）が、話していると決める大きさ（moqTransport.web.ts の SPEAKING_LEVEL）を超えれば通ったとする。
+// 届いた声の大きさ（AnalyserNode の RMS）が、話していると決める大きさ（moqRelay.ts の SPEAKING_LEVEL）を超えれば通ったとする。
 // 束ね方はブラウザの ES モジュールのまま（node_modules を配り、名前だけの import をその場で書き換える）。
 // @moq のライブラリを上げたら、これと npm run e2e -- --only=音声ルーム を通す
 import fs from "node:fs";
@@ -19,8 +19,8 @@ import { chromium } from "playwright";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nm = path.join(repo, "node_modules");
-const SPEAKING_LEVEL = Number(/const SPEAKING_LEVEL = ([0-9.]+)/.exec(fs.readFileSync(path.join(repo, "src/nostr/audioRooms/moqTransport.web.ts"), "utf8"))?.[1]);
-if (!(SPEAKING_LEVEL > 0)) throw new Error("moqTransport.web.ts の SPEAKING_LEVEL が読めません");
+const SPEAKING_LEVEL = Number(/const SPEAKING_LEVEL = ([0-9.]+)/.exec(fs.readFileSync(path.join(repo, "src/nostr/audioRooms/moqRelay.ts"), "utf8"))?.[1]);
+if (!(SPEAKING_LEVEL > 0)) throw new Error("moqRelay.ts の SPEAKING_LEVEL が読めません");
 const vercel = JSON.parse(fs.readFileSync(path.join(repo, "vercel.json"), "utf8"));
 const CSP = vercel.headers.flatMap((h) => h.headers).find((h) => h.key === "Content-Security-Policy").value;
 const NO_BLOB = process.argv.includes("--no-blob");

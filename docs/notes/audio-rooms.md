@@ -1,5 +1,7 @@
 # 音声ルーム（声で話す部屋）の報告（2026-11-20、作業者 audio-rooms）
 
+> **2026-11-27 追記**：iPhone・Android も、ネイティブの部品（`modules/moq-audio`、moq-ffi）で声を聞けるようにした（CLAUDE.md 10-117 章）。話すのは次の段。
+>
 > **2026-11-20 追記**：本人が案 1（Web・Mac だけ MoQ）を選び、まとめ役が声を運ぶ部品を足した（CLAUDE.md 10-107 章、`src/nostr/audioRooms/moqTransport.web.ts`）。
 > 下の「権限の変更：なし」のうち、Web の Permissions-Policy・Mac の許可の求めと Info.plist は 10-107 章で変えた。iPhone・Android は変えていない。
 

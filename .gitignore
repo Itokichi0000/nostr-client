@@ -59,3 +59,6 @@ site/.nsite/*
 
 # Zapstore に出す APK（zapstore.yaml の release_source）。リポジトリに入れない
 /zapstore-build/
+
+# ローカルの Expo の部品の Android の作業フォルダ
+/modules/*/android/build/

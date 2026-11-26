@@ -3496,6 +3496,32 @@ DM：
 - Zapstore の説明文・タグ・対応 NIP（`zapstore.yaml`）でよいか。スクリーンショット（`images`）はまだない
 - Web 版の公開 URL（`website`）はまだ書いていない
 
+### 10-117. iPhone・Android で音声ルームの声を聞く（2026-11-27、ブランチ `claude/moq-mobile`）
+
+本人の依頼「スマホでも音声ルームで話す」。計画（moq-dev の moq-ffi をローカルの Expo の部品にする。試作 → 聞く → 話す → 割り込み）を本人が承認した。試作（2026-11-26）で、moq-ffi 0.4.28 が本物の Nests の声のサーバー（`moq.nostrnests.com:4443`、QUIC だけ）と、Web の部品（@moq/watch・@moq/publish）の両方と声をやりとりできることを確かめた。この章は「聞く」の段。話すのは次の段。
+
+- 部品は `modules/moq-audio`（Expo のローカルの部品）。足したライブラリは moq-ffi（MIT / Apache-2.0）：iPhone は 0.4.28（`ios/MoqAudio.podspec`）、Android は Maven Central の最新の 0.4.27（`dev.moq:moq-ffi-android`）と JNA 5.19.1（aar）
+- iPhone：podspec が `pod install` のときに、配布元のリリースの xcframework と `Generated.swift` を取ってきて、配布元が公開しているハッシュ（Swift Package の checksum）と合うときだけ使う（`ios/vendor/`、Git に入れない）。鳴らすのは AVAudioEngine（話す人ごとに AVAudioPlayerNode。3 つためてから鳴らし、0.3 秒よりたまったら捨てる）。音の扱いは `.playback`・`.spokenAudio`
+- Android：AudioTrack（話す人ごとに 1 つ、0.2 秒の入れもの、WRITE_NON_BLOCKING で遅れをためない）
+- JavaScript：`src/nostr/audioRooms/moqTransport.ts`（`canPublish: false`）。「話している」の大きさ・切れたことにするまでの長さは Web 版と同じもの（`moqRelay.ts`）。部品の入っていない古いビルド（EAS Update で JavaScript だけ届いたもの）では null で、部屋の画面は「このビルドには部品が入っていません」と Nests で開く案内
+- 部屋の画面：聞くだけの版では、話す人でもマイクのボタンの代わりに「この版では聞くだけです」を出し、聞く札で入る（`transport.canPublish`）
+- 確かめたこと：iPhone のシミュレーター（Release）と Android のエミュレーター（arm64、Release）で、Noroshi が本物の Nests の声のサーバーにつながり、試作の CLI（moq-ffi）が話す 440Hz の音を受けて「話している」になった。iPhone では 44 秒途切れず、話し終えると消えた（一時的な確かめ用の画面と起動の引数で。コミットしていない）。`npm run typecheck`・`lint`・`check:i18n`。`check:native` の 3 件の失敗（端末のキャッシュ）は、この変更の前から
+
+同じ不具合を作らないための決まり：
+
+- moq-ffi の版を上げるときは、`ios/MoqAudio.podspec` の版と 2 つのハッシュ、`android/build.gradle` の版をそろえて上げ、試作と同じ形（Web の部品との相互の聞き取り）を確かめる。0.x で API がよく変わる
+- iPhone：取ってきた Swift のつなぎは `import moqFFI` で C の部品を読む。Swift の探す場所は CocoaPods が写した `${PODS_XCFRAMEWORKS_BUILD_DIR}/MoqAudio/Headers` だけにする（取ってきた場所も足すと、アプリの側で「redefinition of module 'moqFFI'」）。moq-ffi に x86_64 のシミュレーターの分がないので、シミュレーターでは x86_64 を作らない（`EXCLUDED_ARCHS`）
+- Android：moq-ffi は Kotlin 2.4 で作られている。アプリの Kotlin（2.2）は読めないので、この部品だけ `-Xskip-metadata-version-check`。Kotlin の標準ライブラリ・コルーチンは moq-ffi から持ち込まない（exclude。持ち込むとほかの部品が読めなくなる）。JNA は jar でなく aar
+- ネイティブのエラーの文には札（JWT）入りの URL が入ることがあるので、画面・記録に出さない（`moqTransport.ts` は決まった文だけを出す）
+- 知らせ（onLevels・onStatus・onClosed）には session の番号を付け、JavaScript は自分の番号のものだけを読む
+- ネイティブの部品なので、使うにはビルドし直しが要る（TestFlight・APK）。Zapstore の最初の版（10-116）は、この部品の入る前の APK
+
+【要確認】：
+
+- 実機の iPhone・Android で、本物の Nests の部屋（だれかが話している部屋）の声がスピーカーから聞こえるか。音の大きさ・遅れ（0.3 秒ほどまで）・途切れ
+- アプリの大きさ：moq-ffi で iPhone は 20MB ほど、Android は 1 つの CPU の分で 27MB ほど増える。Zapstore・APK は arm64 だけにするか
+- 聞いているあいだに電話・ほかのアプリの音が来たとき（割り込み）、画面を消したとき（裏で聞き続けるには UIBackgroundModes の audio が要る）は、次の段
+
 ---
 
 ## 付録A 画面の見本（HTML）

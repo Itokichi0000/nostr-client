@@ -91,6 +91,8 @@ export default function AudioRoomScreen() {
   const { room, event, presence, loading } = useAudioRoom(target);
   const role: RoomRole = room ? roleOf(room, me) : "listener";
   const transport = getAudioTransport();
+  /** 声を出せる版か（iPhone・Android は、いまは聞くだけ） */
+  const canPublish = transport?.canPublish !== false;
 
   const [joined, setJoined] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -145,7 +147,7 @@ export default function AudioRoomScreen() {
     if (!transport || !hasVoice(room)) return;
     setBusy(true);
     try {
-      await connect(room, canSpeak(role));
+      await connect(room, canSpeak(role) && canPublish);
       setJoined(true);
       feedback.sent();
     } catch (e) {
@@ -357,7 +359,11 @@ export default function AudioRoomScreen() {
                     />
                   ) : (
                     <>
-                      {canSpeak(role) ? (
+                      {canSpeak(role) && !canPublish ? (
+                        <Txt tone="sub" className="flex-1 text-[12.5px] leading-[19px]">
+                          {t("この版では聞くだけです（話すのは Web 版・Mac アプリか Nests で）")}
+                        </Txt>
+                      ) : canSpeak(role) ? (
                         <Button variant={micOn ? "primary" : "outline"} icon={micOn ? "mic" : "mute"} label={micOn ? t("マイクを切る") : t("マイクを入れる")} disabled={busy} onPress={() => void toggleMic()} style={{ flex: 1 }} />
                       ) : (
                         <Button variant={hand ? "primary" : "outline"} icon="hand" label={hand ? t("手を下ろす") : t("手を挙げる")} onPress={() => setHand((v) => !v)} style={{ flex: 1 }} />

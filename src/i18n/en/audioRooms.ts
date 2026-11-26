@@ -33,6 +33,10 @@ const audioRooms: Dict = {
   "まだだれもいません": "No one is here yet",
   "入って聞く": "Join and listen",
   "マイクを入れる": "Turn mic on",
+  "このビルドの Noroshi には、声を聞く部品が入っていません（新しいビルドを入れると聞けます）。声は Web 版・Mac アプリか Nests でも聞けます。部屋のチャットと、だれがいるかは見られます":
+    "This build of Noroshi doesn't include the voice component (install a newer build to listen). You can also listen on the web, the Mac app or Nests. You can still read the room chat and see who's here.",
+  "この版では聞くだけです（話すのは Web 版・Mac アプリか Nests で）": "Listen-only in this version (to speak, use the web, the Mac app or Nests)",
+  "iPhone・Android の Noroshi では、まだ話せません（聞くだけ）": "Noroshi on iPhone and Android can't speak yet (listen-only)",
   "マイクを切る": "Turn mic off",
   "手を挙げる": "Raise hand",
   "手を下ろす": "Lower hand",
@@ -67,8 +71,6 @@ const audioRooms: Dict = {
   "話す人の札がありません": "You don't have a speaker pass",
   "このブラウザでは声を聞けません（WebCodecs がありません）。Chrome・Edge・Mac アプリで開くか、Nests で聞けます。部屋のチャットと、だれがいるかは見られます":
     "This browser can't play voices (no WebCodecs). Open it in Chrome, Edge or the Mac app, or listen on Nests. You can still see the chat and who's here",
-  "iPhone・Android の Noroshi では、まだ声を聞けません。声は Web 版・Mac アプリか Nests で聞けます。部屋のチャットと、だれがいるかは見られます":
-    "Noroshi on iPhone and Android can't play voices yet. Listen on the web, the Mac app or Nests. You can still see the chat and who's here",
 };
 
 export default audioRooms;

@@ -158,7 +158,7 @@ export function NoVoiceNotice({ naddr, reason }: { naddr: string; reason: "no-tr
           {reason === "no-transport"
             ? Platform.OS === "web"
               ? t("このブラウザでは声を聞けません（WebCodecs がありません）。Chrome・Edge・Mac アプリで開くか、Nests で聞けます。部屋のチャットと、だれがいるかは見られます")
-              : t("iPhone・Android の Noroshi では、まだ声を聞けません。声は Web 版・Mac アプリか Nests で聞けます。部屋のチャットと、だれがいるかは見られます")
+              : t("このビルドの Noroshi には、声を聞く部品が入っていません（新しいビルドを入れると聞けます）。声は Web 版・Mac アプリか Nests でも聞けます。部屋のチャットと、だれがいるかは見られます")
             : t("この部屋の声のサーバーは、Noroshi では使えません。チャットと、だれがいるかだけ見られます")}
         </Txt>
       </View>
