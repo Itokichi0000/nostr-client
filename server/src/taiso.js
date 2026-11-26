@@ -72,7 +72,8 @@ export class TaisoStore {
     /** @type {Map<string, { days: string[], awardedAt?: number }>} */
     this.people = new Map();
     this.timer = null;
-    fs.mkdirSync(dir, { recursive: true });
+    // 記録の入れ物は持ち主だけが読めるように（ファイルも 0600）
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     try {
       const raw = JSON.parse(fs.readFileSync(this.file, "utf8"));
       for (const [pk, v] of Object.entries(raw?.people ?? {})) {
@@ -104,6 +105,15 @@ export class TaisoStore {
 
   streak(pubkey, today) {
     return streakOf(this.people.get(pubkey)?.days ?? [], today);
+  }
+
+  /** 朝の投稿が今も続いている人（今日か昨日まで続いている人。続いた日数の長い順） */
+  active(today) {
+    return [...this.people.keys()]
+      .map((pk) => [pk, this.streak(pk, today)])
+      .filter(([, n]) => n > 0)
+      .sort((a, b) => b[1] - a[1])
+      .map(([pk]) => pk);
   }
 
   /** 皆勤賞を贈る人（need 日以上続いていて、まだ贈っていない人） */
