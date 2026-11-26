@@ -3448,6 +3448,34 @@ DM：
 - 動画の Kemuri：再生・音の切り替え・押しているあいだ止まるか・長さで次へ進むか。60 秒をこえる動画が入らないか
 - 公開のコメントが、ほかのクライアントでも NIP-22 のコメントとして読めるか
 
+### 10-115. 点検用の写しのイシュー：Android の署名アプリ（NIP-55）・連絡先・入れ方・セキュリティの点検（2026-11-26、ブランチ `claude/loving-sagan-rn13g8`）
+
+本人の依頼「レビュー用のリポジトリを最新で写し直して、イシューも解決して取り入れて」。写し（`noroshi-review`）のイシューのうち、コードで直せるものを直した（ほかは本人がすること）。決めたこと（本人の答え）：NIP-55 も作る／連絡先は公式アカウントの npub／ライセンスはあとで決める。内容は HISTORY.md の「点検用の写しのイシューを片付けた」。足したライブラリはない（Android の部品は自前の `modules/nip55-signer`）。**NIP-55 はネイティブの部品なので、Android の APK の作り直しが要る**（EAS Update では届かない）。
+
+- **NIP-55**（イシュー #10）：部品は `modules/nip55-signer`（Expo のローカルの部品。`./modules` は Expo が自動でつなぐ。Android だけ。`<queries>` の nostrsigner は部品の AndroidManifest.xml）。JavaScript は `src/nostr/nip55.ts`（`NDKNip55Signer`・`loginWithNip55`）と `nip55Math.ts`（ユニットテスト `tests/unit/nip55.test.ts`）。ログイン画面の「この端末の署名アプリ」（部品があるビルドだけ出す）。ログイン方式は「リモート署名」として扱う（`modeOf`）
+- node_modules には NDK Mobile が連れてきた `expo-nip55` もあり、自動でつながっている。使っていない（ContentResolver が断ったときに Intent へ切り替え、復号のログも出すため）
+- NIP-46：署名アプリが返したエラー（NDK は文字列のまま投げる）を `signCheck.ts` の `nip46Failure` で読める形にする（断ったら「署名アプリで拒否されました」＝ `SignerRejectedError`。DM の復号は `UnlockDeclinedError` の仲間として残りを後回しにする）
+- 連絡先（イシュー #2）：`src/legal/legal.json` の `contact`。設定 → アプリの情報 の「開発者に連絡する（Nostr）」
+- 入れ方（イシュー #11・#12）：`INSTALL.md`（TestFlight の公開リンクは本人が貼る。Zapstore に Noroshi を出すのは本人）
+
+同じ不具合を作らないための決まり：
+
+- NIP-55 の署名アプリには、まず ContentResolver で頼み、答えられない（null）ときだけ、アプリが前にあるときに Intent で頼む。断られた（rejected・RESULT_OK でない）ら Intent に切り替えずに止める。Intent は 1 つずつ（`viaIntent` の列）。返ってきた署名は `signatureMatches` で確かめる。復号は断られたあと 30 秒、頼み直さない
+- 人の名前の下に出す合図（今ひま・オンライン・合図・聴いている曲。`status.ts`）は `genuineGate` を通す（NDK は確かめる前に渡す）。新しく人の名前と出す購読を作るときも、`skipVerification`・`dontSaveToCache` と `genuineGate`（`onEventDup` も）にする
+- 足した種類の通知（`alertsExtra.ts`）にも `onEventDup`（`addCopy`）を渡す
+- DM の既読は「知らない人ではない」とわかってから送る（`strangerState(peer) === false` か、自分から送った会話）。調べ終わる前・調べられなかったときは送らない
+- 封をして届いた Kemuri のコメント・答え・リアクションは、自分の Kemuri のものだけ出す（宛先の id は送った人が書ける。`storyComments.ts` の `visible`）
+- 他人が書いた文に当てる正規表現は、長さを先に見てから当てる。`scripts/regex-check.mjs` に「長い繰り返しのあとに空白」の形を足した（Kemuri のリンクのステッカーで 2 万文字 0.5 秒かかっていた）
+- 人が打つ名前を公開するもの（ハイライトの名前）は `stopIfSecret`、kind は `WRITTEN_KINDS` にも足す（30006 を足した）
+- 音声ルームで同時に聞く声は 30 まで（`moqTransport.web.ts` の `MAX_WATCHED`）
+
+【要確認】：
+
+- Android で、Amber を入れた端末の「この端末の署名アプリ」→ ログイン → 投稿・いいね・DM・削除 → 開き直してもログインが残るか（作業環境では Android を動かせず、型・自動でつながること・JavaScript の形だけを確かめた。Kotlin をコンパイルしていない）
+- Amber で断ったとき「署名アプリで拒否されました」と出て落ちないか。「いつも許可」にすると Amber の画面が出なくなるか
+- 見送ったもの：NIP-46 の `logout`（NIP-46 に決まった頼みがない）・CSP の `script-src blob:`（音声ルームの AudioWorklet に要る。いまのところ HTML を差し込める場所はない）・共同投稿の偽の写しが先に届くと、その投稿の承認をその回は数えない（とても小さい）・ハイライトの置き場の上限
+- ライセンス（イシュー #3）は未定。決まったら `LICENSE` を置く
+
 ---
 
 ## 付録A 画面の見本（HTML）

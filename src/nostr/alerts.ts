@@ -516,7 +516,7 @@ function openAlerts(owner: string, refresh: boolean) {
   extraTimer = setTimeout(
     () => {
       extraTimer = null;
-      if (useAlertsStore.getState().owner === owner) startExtraAlerts(owner, (e) => add(e, owner));
+      if (useAlertsStore.getState().owner === owner) startExtraAlerts(owner, (e) => add(e, owner), (e, relay) => addCopy(e, relay, owner));
     },
     refresh ? 0 : EXTRA_DELAY_MS,
   );

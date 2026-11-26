@@ -13,6 +13,8 @@ import { Platform } from "react-native";
 
 import "./biometricSigner";
 import "./signCheck";
+// Android の署名アプリ（NIP-55。Amber など）の署名者も、起動の最初に登録する（NDK のセッションが作り直せるように）
+import "./nip55";
 import { isPrompting, whenNotPrompting } from "./keyUnlock";
 import { track } from "./nip46";
 import { sessionStorage } from "./sessionStorage";
@@ -26,7 +28,7 @@ import { t } from "@/i18n";
  * チャンネル・人のリスト・絵文字パックなど）。本文かタグ（題・説明）に秘密鍵があれば署名しない
  */
 const WRITTEN_KINDS = new Set([
-  0, 1, 9, 11, 20, 21, 22, 40, 41, 42, 62, 1010, 1068, 1111, 1222, 1311, 9041, 30000, 30023, 30024, 30030, 30078, 30311, 30312, 30315, 31922, 31923,
+  0, 1, 9, 11, 20, 21, 22, 40, 41, 42, 62, 1010, 1068, 1111, 1222, 1311, 9041, 30000, 30006, 30023, 30024, 30030, 30078, 30311, 30312, 30315, 31922, 31923,
 ]);
 
 const restoreNip46 = {

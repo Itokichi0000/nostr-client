@@ -406,7 +406,8 @@ function fakeBunker(u, { signWith } = {}) {
   const pk = getPublicKey(sk);
   // silent：受け取っても答えない頼み（署名アプリが黙っているまね）。authUrl：connect の前に承認のページ（auth_url）を求める
   // delay：その種類の頼みに返事をするまでの時間（署名アプリが遅いまね。Clave は通知で起きて署名するので数秒かかる）
-  const b = { pk, asks: [], ws: null, secret: null, silent: new Set(), authUrl: null, delay: new Map() };
+  // rejects：本人が断ったまね（error: "user rejected" で返す）
+  const b = { pk, asks: [], ws: null, secret: null, silent: new Set(), authUrl: null, delay: new Map(), rejects: new Set() };
   const decrypt = (from, content) => {
     try {
       return nip44.decrypt(content, nip44.getConversationKey(sk, from));
@@ -421,6 +422,7 @@ function fakeBunker(u, { signWith } = {}) {
   const answer = (from, { id, method, params }) => {
     b.asks.push({ method, params });
     if (b.silent.has(method)) return;
+    if (b.rejects.has(method)) return b.reply(from, { id, result: "", error: "user rejected" });
     const ck = (other) => nip44.getConversationKey(u.sk, other);
     let result;
     if (method === "connect") {
@@ -1041,6 +1043,25 @@ test("リモート署名（bunker://）：接続文字列でつなぎ、署名�
   await page.getByLabel("投稿の本文").fill("開き直したあとの投稿");
   await page.getByRole("button", { name: "のろしを上げる", exact: true }).filter({ visible: true }).last().click();
   await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "開き直したあとの投稿"), "開き直したあと署名できない", 20_000);
+  bunker.close();
+  return page;
+});
+
+test("リモート署名：署名アプリで断ると「拒否されました」と出て、投稿はリレーに届かない", async () => {
+  const me = user("e2e-bunker-reject");
+  const bunker = fakeBunker(me);
+  await bunker.reconnect();
+  const page = await openFresh();
+  await page.getByText("リモート署名", { exact: true }).click();
+  await page.getByLabel("bunker 接続文字列").fill(bunker.uri());
+  await page.getByRole("button", { name: "接続", exact: true }).click();
+  await until(() => visible(page, "フォロー"), "bunker:// でログインできない", 20_000);
+  bunker.rejects.add("sign_event");
+  await page.getByLabel("投稿する（のろしを上げる）").filter({ visible: true }).first().click();
+  await page.getByLabel("投稿の本文").fill("断られる投稿");
+  await page.getByRole("button", { name: "のろしを上げる", exact: true }).filter({ visible: true }).last().click();
+  await until(() => visible(page, "署名アプリで拒否されました"), "断られたのに「拒否されました」が出ない（英語のまま・黙って失敗）", 20_000);
+  if ((await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "断られる投稿")) throw new Error("断られた投稿がリレーに届いた");
   bunker.close();
   return page;
 });

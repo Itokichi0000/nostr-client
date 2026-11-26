@@ -12,6 +12,15 @@ function sentences(paragraph: string): string[] {
 }
 
 /** 区切りが見つからない長い文は、空白か上限の位置で切る（URL などの途中では切らない） */
+/** 文の最後の空白より後ろ（空白のない終わりのかたまり）で、URL・nostr: が始まる位置。なければ -1（正規表現を使わず、長さに比例する時間で） */
+function trailingLinkStart(text: string): number {
+  let from = text.length;
+  while (from > 0 && !/\s/.test(text[from - 1])) from -= 1;
+  const tail = text.slice(from);
+  const hits = ["http://", "https://", "nostr:"].map((p) => tail.indexOf(p)).filter((i) => i >= 0);
+  return hits.length ? from + Math.min(...hits) : -1;
+}
+
 function hardSplit(text: string, max: number): string[] {
   const out: string[] = [];
   let rest = text;
@@ -19,8 +28,8 @@ function hardSplit(text: string, max: number): string[] {
     const chars = [...rest];
     const head = chars.slice(0, max).join("");
     const space = head.lastIndexOf(" ");
-    // URL・nostr: の途中なら、その前で切る
-    const token = head.search(/(https?:\/\/|nostr:)\S*$/);
+    // URL・nostr: の途中なら、その前で切る（最後の空白より後ろの、いちばん前の http:// ・https:// ・nostr:）
+    const token = trailingLinkStart(head);
     let cut = token > 0 ? token : space > max / 3 ? space + 1 : head.length;
     if (cut <= 0) cut = head.length;
     out.push(rest.slice(0, cut).trimEnd());

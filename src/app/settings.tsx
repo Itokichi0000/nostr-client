@@ -36,7 +36,8 @@ import { scrollKeyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { Alert } from "@/lib/alert";
 import { isAndroid, signerAppName } from "@/lib/deviceWords";
 import { feedback } from "@/lib/feedback";
-import { displayName, formatNumber, npubOf } from "@/lib/format";
+import { displayName, formatNumber, npubOf, pubkeyFromInput } from "@/lib/format";
+import { legalText } from "@/lib/terms";
 import { openUrl } from "@/lib/openUrl";
 import { usePlayFlags } from "@/lib/play/flags";
 import { DEFAULT_LAYOUT, MAX_ALERT_WORDS, NOTIFY_TYPES, usePrefs, type NotifyType } from "@/lib/prefs";
@@ -73,6 +74,9 @@ import { SectionRow, SettingsSearch, type SettingsSectionInfo } from "@/componen
 import { HapticChoice, TextSizeChoice, ZapPresetEditor } from "@/components/settings/UxSettings";
 import { useUxPrefs } from "@/lib/uxPrefs";
 import { stripTrailingSlashes } from "@/lib/urlParts";
+
+/** 開発者の連絡先（利用規約の連絡先に書いた npub）。プロフィールを開いて DM を送ってもらう */
+const DEVELOPER_PUBKEY = pubkeyFromInput(legalText().contact.replace(/^Nostr\s+/, ""));
 
 const isWeb = Platform.OS === "web";
 /** 訳す文の印（ここでは訳さず、出すところで t() を通す。鍵は日本語の文） */
@@ -1277,6 +1281,9 @@ export default function SettingsScreen() {
                 <Card>
                   <Row icon="article" label={t("利用規約")} onPress={() => router.push({ pathname: "/legal", params: { doc: "terms" } })} />
                   <Row icon="lock" label={t("プライバシーポリシー")} onPress={() => router.push({ pathname: "/legal", params: { doc: "privacy" } })} />
+                  {DEVELOPER_PUBKEY ? (
+                    <Row icon="user" label={t("開発者に連絡する（Nostr）")} onPress={() => router.push(`/user/${DEVELOPER_PUBKEY}`)} />
+                  ) : null}
                 </Card>
                 <SubSections parent="about" />
               </>
