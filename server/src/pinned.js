@@ -6,8 +6,10 @@
 // 実際につなぐアドレスが家の中・このパソコンのものなら、つながずにエラーにする（確かめた答えでつなぐのと同じ）。
 //
 // Node の fetch と WebSocket（undici）は、dispatcher（つなぎ方）を渡せる。undici の Agent は Node の中にしかないので、
-// Node が作った既定の dispatcher から作り方を借りる。借りられないとき（別の Node など）は null を返し、
-// 呼ぶ側は前の確かめ（受け付けるときの名前引き）だけで続ける（ログに残る）
+// Node が作った既定の dispatcher から作り方を借りる（Node の中の名前 Symbol.for("undici.globalDispatcher.N") を使う）。
+// 借りられないとき（別の Node など）は null を返す。だれでも登録できる設定（ALLOWED_PUBKEYS がない）では、知らない人が
+// 見張らせるリレー・LNURL に家の中へ向け直されうるので、起動しない（pinningProblem・index.js。2026-11-27）。
+// 登録できる人を決めているとき・登録を受けないときは、前の確かめ（受け付けるときの名前引き）だけで続ける（ログに残る）
 import { lookup as dnsLookup } from "node:dns";
 
 import { isPrivateAddress } from "./http.js";
@@ -90,4 +92,15 @@ export function installPinnedWebSocket({ allowHosts = [], log = console.error } 
   PinnedWebSocket.pinned = true;
   globalThis.WebSocket = PinnedWebSocket;
   return true;
+}
+
+/**
+ * つなぐときに行き先を確かめる仕組みが使えないとき、起動してはいけないならその理由（なければ null）。
+ * だれでも登録できる（登録を受け、ALLOWED_PUBKEYS がない）のに確かめられないと、知らない人の登録したリレー・LNURL の名前を
+ * あとで家の中のアドレスに向け直して、このサーバーから家の中の機械につながせられる
+ * @param {{ pinned: boolean, registration: boolean, allowedPubkeys: string[] }} opts
+ */
+export function pinningProblem({ pinned, registration, allowedPubkeys }) {
+  if (pinned || !registration || allowedPubkeys.length > 0) return null;
+  return "つなぐときに行き先を確かめる仕組み（Node の fetch・WebSocket の dispatcher）がこの Node では使えません。だれでも登録できる設定では起動しません。Node 22 以降で動かすか、ALLOWED_PUBKEYS に登録できる公開鍵を書いてください";
 }

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { installPinnedWebSocket, publicOnlyDispatcher, publicOnlyLookup } from "../src/pinned.js";
+import { isPrivateAddress } from "../src/http.js";
+import { installPinnedWebSocket, pinningProblem, publicOnlyDispatcher, publicOnlyLookup } from "../src/pinned.js";
 
 /** 名前引きのまね：rebind.example は、2 回目から家の中のアドレスを返す（DNS リバインディング） */
 function fakeResolve() {
@@ -53,5 +54,21 @@ test("fetch・WebSocket は、つなぐときに家の中のアドレスを断�
     assert.equal(installPinnedWebSocket({ log: () => {} }), true);
   } finally {
     globalThis.WebSocket = Native;
+  }
+});
+
+test("行き先を確かめる仕組みが使えないとき、だれでも登録できる設定なら起動しない（登録できる人を決めているときは続ける）", () => {
+  assert.match(pinningProblem({ pinned: false, registration: true, allowedPubkeys: [] }), /起動しません/);
+  assert.equal(pinningProblem({ pinned: false, registration: true, allowedPubkeys: ["a".repeat(64)] }), null);
+  assert.equal(pinningProblem({ pinned: false, registration: false, allowedPubkeys: [] }), null);
+  assert.equal(pinningProblem({ pinned: true, registration: true, allowedPubkeys: [] }), null);
+});
+
+test("IPv4 を包んだ IPv6（NAT64 の 16 進・6to4）・192.0.0.0/24・Teredo なども家の中とみなす", () => {
+  for (const a of ["192.0.0.1", "192.0.0.170", "64:ff9b::c0a8:101", "64:ff9b::7f00:1", "64:ff9b::10.0.0.1", "64:ff9b:1::5", "2002:c0a8:101::1", "2002:a00:1::", "2001:0:4136:e378::1", "100::1", "::ffff:7f00:1", "::7f00:1", "fec0::1", "1:2"]) {
+    assert.equal(isPrivateAddress(a), true, a);
+  }
+  for (const a of ["64:ff9b::5db8:d822", "64:ff9b::93.184.216.34", "2002:5db8:d822::1", "2606:4700::1111", "2a00:1450:4001::200e", "::ffff:93.184.216.34"]) {
+    assert.equal(isPrivateAddress(a), false, a);
   }
 });

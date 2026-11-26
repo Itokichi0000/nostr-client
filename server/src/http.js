@@ -74,30 +74,71 @@ export function relayAllowed(url, allowLocal = false) {
 /** 家の中・このパソコン・特別な用途のアドレスか */
 export function isPrivateAddress(address) {
   const kind = isIP(address);
-  if (kind === 4) {
-    const [a, b] = address.split(".").map(Number);
-    return (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 198 && (b === 18 || b === 19)) ||
-      a >= 224
-    );
-  }
-  if (kind === 6) {
-    const s = address.toLowerCase();
-    if (s === "::" || s === "::1") return true;
-    const mapped = s.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped) return isPrivateAddress(mapped[1]);
-    if (s.startsWith("::")) return true;
-    const first = parseInt(s.split(":")[0] || "0", 16);
-    return (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80 || (first & 0xff00) === 0xff00;
-  }
+  if (kind === 4) return v4Private(address);
+  if (kind === 6) return v6Private(address);
   return true;
+}
+
+function v4Private(address) {
+  const [a, b, c] = address.split(".").map(Number);
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    // IETF の予約（192.0.0.0/24。NAT64 の番地などに使う）
+    (a === 192 && b === 0 && c === 0) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    a >= 224
+  );
+}
+
+/** IPv6 の番地を 16 ビットずつ 8 つに（読めなければ null）。末尾の IPv4 の書き方（::ffff:1.2.3.4）も読む */
+function v6Words(ip) {
+  let s = ip.toLowerCase();
+  const zone = s.indexOf("%");
+  if (zone >= 0) s = s.slice(0, zone);
+  let tail = [];
+  const dotted = s.match(/^(.*:)(\d+\.\d+\.\d+\.\d+)$/);
+  if (dotted) {
+    const p = dotted[2].split(".").map(Number);
+    if (p.some((n) => n > 255)) return null;
+    tail = [(p[0] << 8) | p[1], (p[2] << 8) | p[3]];
+    s = dotted[1].endsWith("::") ? dotted[1] : dotted[1].slice(0, -1);
+  }
+  const halves = s.split("::");
+  if (halves.length > 2) return null;
+  const part = (x) => (x === "" ? [] : x.split(":").map((h) => (/^[0-9a-f]{1,4}$/.test(h) ? parseInt(h, 16) : NaN)));
+  const head = part(halves[0]);
+  const rest = halves.length === 2 ? part(halves[1]) : [];
+  const fill = 8 - head.length - rest.length - tail.length;
+  if (halves.length === 2 ? fill < 1 : fill !== 0) return null;
+  const words = [...head, ...new Array(halves.length === 2 ? fill : 0).fill(0), ...rest, ...tail];
+  return words.length === 8 && words.every((w) => Number.isInteger(w) && w >= 0 && w <= 0xffff) ? words : null;
+}
+
+const v4Of = (hi, lo) => `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+
+/**
+ * IPv6 の家の中・特別な番地。IPv4 を包んだ形（::ffff:・NAT64 の 64:ff9b::/96・6to4 の 2002::/16）は中の IPv4 で見る
+ * （前は 16 進で書いた 64:ff9b::c0a8:101 や 2002:c0a8:101:: を公開の番地として通していた）
+ */
+function v6Private(ip) {
+  const w = v6Words(ip);
+  if (!w) return true;
+  const zero = (from, to) => w.slice(from, to).every((x) => x === 0);
+  if (zero(0, 5) && w[5] === 0xffff) return v4Private(v4Of(w[6], w[7]));
+  if (zero(0, 6)) return true;
+  if (w[0] === 0x64 && w[1] === 0xff9b) return zero(2, 6) ? v4Private(v4Of(w[6], w[7])) : true;
+  if (w[0] === 0x2002) return v4Private(v4Of(w[1], w[2]));
+  // Teredo（2001:0::/32。中の IPv4 は隠してある）・捨てる番地（100::/64）
+  if (w[0] === 0x2001 && w[1] === 0) return true;
+  if (w[0] === 0x100 && zero(1, 4)) return true;
+  const first = w[0];
+  return first === 0 || (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80 || (first & 0xffc0) === 0xfec0 || (first & 0xff00) === 0xff00;
 }
 
 /** ::ffff:1.2.3.4 を 1.2.3.4 にする（IPv6 で待ち受けているときの IPv4 の相手） */

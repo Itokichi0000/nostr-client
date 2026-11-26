@@ -2,7 +2,7 @@
 import { bindHost, createApi, parsePubkeys, startupProblem } from "./http.js";
 import { lookupInbox } from "./inbox.js";
 import { createNtfySender, ntfyTopic, toHexPubkey } from "./ntfy.js";
-import { installPinnedWebSocket } from "./pinned.js";
+import { installPinnedWebSocket, pinningProblem, publicOnlyDispatcher } from "./pinned.js";
 import { createExpoSender } from "./push.js";
 import { Store, TYPES } from "./store.js";
 import { Watcher } from "./watcher.js";
@@ -25,7 +25,9 @@ for (const url of defaultRelays) {
     // 読めない URL は見張らない（watcher.js）
   }
 }
-installPinnedWebSocket({ allowHosts: ownHosts });
+const pinnedSockets = installPinnedWebSocket({ allowHosts: ownHosts });
+// LNURL の問い合わせ（lnurl.js）も同じ仕組みを使う
+const pinnedFetches = publicOnlyDispatcher() !== null;
 
 // 想定外のエラー：Promise のものは記録して続ける。それ以外は記録して終了し、タスク スケジューラなどに起動し直してもらう
 process.on("unhandledRejection", (e) => {
@@ -114,6 +116,12 @@ const HOST = bindHost({ host: process.env.HOST, registration, publicUrl: process
 const problem = startupProblem({ host: HOST, registration, allowedPubkeys: parsePubkeys(process.env.ALLOWED_PUBKEYS), openRegistration: process.env.OPEN_REGISTRATION === "1" });
 if (problem) {
   console.error(`[notify] ${problem}`);
+  process.exit(1);
+}
+// だれでも登録できる設定で、つなぐときに行き先を確かめられない（Node が違う）ときも起動しない（pinned.js）
+const pinProblem = pinningProblem({ pinned: pinnedSockets && pinnedFetches, registration, allowedPubkeys: parsePubkeys(process.env.ALLOWED_PUBKEYS) });
+if (pinProblem) {
+  console.error(`[notify] ${pinProblem}`);
   process.exit(1);
 }
 const api = createApi({ store, apiKey: process.env.API_KEY || undefined, onChange: scheduleRefresh, registration });
