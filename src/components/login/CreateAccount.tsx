@@ -6,6 +6,7 @@ import { Platform, Pressable, View } from "react-native";
 
 import { isDesktop } from "@/lib/desktop";
 import { isAndroid } from "@/lib/deviceWords";
+import { passwordStrength } from "@/lib/passwordStrength";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
 import { toast } from "@/components/overlay/Toast";
@@ -21,8 +22,26 @@ import { t } from "@/i18n";
 const isWeb = Platform.OS === "web";
 /** 鍵をパスワードで暗号化して保存する（ブラウザの Web 版だけ。Mac 版はキーチェーンで守る） */
 const withPassword = isWeb && !isDesktop();
-/** Web 版で鍵を暗号化するパスワードの短さの下限 */
-export const MIN_PASSWORD = 8;
+/**
+ * Web 版で鍵を暗号化するパスワードの短さの下限。暗号化した鍵（ncryptsec）が読まれると、
+ * パスワードを手元で何度でも試せるので、短いと当てられてしまう
+ */
+export const MIN_PASSWORD = 12;
+
+/** パスワードの強さの目安（長さと、まぜた文字の種類だけで見る） */
+function StrengthHint({ password }: { password: string }) {
+  const strength = passwordStrength(password, MIN_PASSWORD);
+  if (strength === "short") return null;
+  return (
+    <Txt tone={strength === "weak" ? "hot" : "sub"} className="text-[12px] leading-[18px]">
+      {strength === "weak"
+        ? t("かんたんすぎます。言葉を 3 つ以上つなげるか、数字・記号もまぜてください")
+        : strength === "fair"
+          ? t("ふつうの強さです。長くするほど当てられにくくなります")
+          : t("強いパスワードです")}
+    </Txt>
+  );
+}
 
 function Check({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
@@ -88,6 +107,8 @@ export function PasswordFields({
             <Txt tone="hot" className="text-[12px]">
               {t("パスワードが合っていません")}
             </Txt>
+          ) : password ? (
+            <StrengthHint password={password} />
           ) : null}
         </>
       ) : (
