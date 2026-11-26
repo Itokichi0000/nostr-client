@@ -418,8 +418,8 @@ export function createApi({
     if (typeof body.pubkey !== "string" || !HEX64.test(body.pubkey)) return reply(400, { error: "invalid pubkey" });
     if (signer !== body.pubkey) return reply(401, { error: "nip-98 auth required" });
     if (allowed && !allowed.has(body.pubkey)) return reply(403, { error: "this pubkey is not allowed" });
-    // ほかの公開鍵で登録した端末を、黙って付け替えない（前の持ち主が DELETE で消してから登録し直す）
-    if (current && current.pubkey !== body.pubkey) return reply(409, { error: "this token is registered to another pubkey" });
+    // ほかの公開鍵で登録した端末の付け替えは通す：1 台の端末でアカウントを切り替えたとき、前のアカウントの署名者はもう手元にない。
+    // 付け替えには、新しい公開鍵の NIP-98 の署名と、端末のトークン（Expo とこのサーバーしか知らない）の両方が要る
     const isNew = !current;
     if (isNew && store.registrations.size >= MAX_DEVICES) return reply(429, { error: "too many devices" });
     const sameOwner = [...store.registrations.entries()].filter(([t, r]) => r.pubkey === body.pubkey && t !== body.token).length;

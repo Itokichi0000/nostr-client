@@ -268,8 +268,9 @@ test("登録は 1 つの公開鍵に 5 台、全体で 200 台まで", () =>
     const other = generateSecretKey();
     const pk = getPublicKey(other);
     assert.equal((await post(base, { ...body, pubkey: pk, token: "ExponentPushToken[full]" }, { key: other })).status, 429);
-    // ほかの公開鍵で登録した端末に、付け替えはできない
-    assert.equal((await post(base, { ...body, pubkey: pk, token: "ExponentPushToken[x5]" }, { key: other })).status, 409);
+    // ほかの公開鍵で登録した端末の付け替えは、新しい公開鍵の署名があれば通る（枠は増えない）
+    assert.equal((await post(base, { ...body, pubkey: pk, token: "ExponentPushToken[x5]" }, { key: other })).status, 200);
+    assert.equal(store.registrations.get("ExponentPushToken[x5]").pubkey, pk);
     // 前の持ち主が消せば、空いた枠に登録できる
     assert.equal((await del(base, "ExponentPushToken[0]")).status, 200);
     // （同じ秒に同じ本文で署名すると使い回しとして断られるので、本文を変える）
@@ -372,8 +373,8 @@ test("登録を消す・付け替えるには、その端末を登録した公�
     const text = JSON.stringify({ token: body.token });
     const wrongMethod = await fetch(`${base}/register`, { method: "DELETE", headers: { "Content-Type": "application/json", Authorization: nip98(`${base}/register`, text) }, body: text });
     assert.equal(wrongMethod.status, 401);
-    // ほかの人が自分の鍵で署名して、その端末を自分あてに付け替えることもできない
-    assert.equal((await post(base, { ...body, pubkey: getPublicKey(other) }, { key: other })).status, 409);
+    // 付け替えには、新しい公開鍵の署名が要る（トークンだけ・ほかの鍵の署名では付け替えられない）
+    assert.equal((await post(base, { ...body, pubkey: getPublicKey(other) })).status, 401);
     assert.equal(store.registrations.get(body.token).pubkey, PK);
     // 持ち主の署名なら消せる。登録のない端末を消しても 200
     assert.equal((await del(base, body.token)).status, 200);

@@ -72,15 +72,15 @@ function toBase64(text: string): string {
   return btoa(bin);
 }
 
-/** NIP-98：この URL・この本文への POST を、ログイン中の署名者で署名する */
-async function nip98(url: string, body: string): Promise<string> {
+/** NIP-98：この URL・この本文への POST・DELETE を、ログイン中の署名者で署名する（通知サーバーは DELETE にも署名を求める） */
+async function nip98(url: string, method: "POST" | "DELETE", body: string): Promise<string> {
   const event = new NDKEvent(ndk, {
     kind: 27235,
     content: "",
     created_at: Math.floor(Date.now() / 1000),
     tags: [
       ["u", url],
-      ["method", "POST"],
+      ["method", method],
       ["payload", bytesToHex(sha256(new TextEncoder().encode(body)))],
     ],
   } as never);
@@ -99,7 +99,7 @@ async function call(method: "POST" | "DELETE", body: object) {
     headers: {
       "Content-Type": "application/json",
       ...(NOTIFY_API_KEY ? { "X-Api-Key": NOTIFY_API_KEY } : {}),
-      ...(method === "POST" ? { Authorization: await nip98(url, text) } : {}),
+      Authorization: await nip98(url, method, text),
     },
     body: text,
   });
