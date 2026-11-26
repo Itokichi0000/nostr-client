@@ -5,7 +5,7 @@
 Noroshi はいま、Apple の TestFlight で配っているテスト版です。
 
 1. App Store で **TestFlight** を入れる（Apple の公式のアプリ、無料）
-2. iPhone で、配布用の公開リンクを開く：**（公開リンクをここに貼る：`https://testflight.apple.com/join/…`）**
+2. iPhone で、配布用の公開リンクを開く（リンクは準備中です。できしだい、ここに載せます）
 3. TestFlight が開いたら「同意する」→「インストール」
 4. ホーム画面の **Noroshi** を開き、利用規約に同意して、アカウントを作るかログインする
 

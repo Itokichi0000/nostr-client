@@ -43,16 +43,16 @@ server/    通知サーバー（Node.js）。自分の公開鍵宛てのイベ�
 | `src/nostr/dm/` | DM（NIP-17 / NIP-59、古い NIP-04 は読むだけ）。`store.ts` に置き場・未読・NIP-42 の認証の方針（`relayAuthDefaultPolicy`）・相手の DM 用リレー（kind 10050）・受信・送信がまとまっている。封は `wrap.ts`、端末の保存は `db.ts`（Web は `db.web.ts`） |
 | `src/nostr/marmot/` | グループチャット（Marmot / MLS）。暗号は marmot-ts に任せ、ここは NDK とのつなぎと保存 |
 | `src/lib/` | 画面を持たない道具（保存・URL・安全な fetch・整形・効果音・設定）。`*.web.ts` は Web 版だけの中身 |
-| `src/theme/` | 色・着せ替え・投稿の見た目 |
+| `src/theme/` | 色・投稿の見た目 |
 | `src/i18n/` | 英語の画面。`t("日本語の文")` が鍵で、訳は `en/*.ts` |
-| `src/config/` | 初期のリレー・フィード・公式アカウントなど |
+| `src/config/` | 初期のリレー・フィード・通知サーバーの場所など |
 | `src/legal/`・`src/help/` | 利用規約・プライバシーポリシー、使い方の文 |
 | `server/` | 通知サーバー（`server/src/watcher.js` 見張り、`server/src/http.js` 端末の登録、`server/src/verify.js` 署名の確かめ） |
 | `modules/` | 自前のネイティブの部品。`nip55-signer/` は Android の署名アプリ（NIP-55。Amber など）の窓口（Kotlin。Intent と ContentResolver） |
 | `desktop/` | Mac アプリ（`main.js` 本体、`preload.js` 画面からの窓口） |
 | `public/`・`vercel.json` | Web 版の index.html と、公開のヘッダー（CSP など） |
 | `tests/unit/` | 画面を持たない計算のユニットテスト（`npm run test:unit`） |
-| `scripts/` | 確かめの道具（`e2e/` ブラウザでの自動の確認、`native-check.mjs` iPhone の部品の作りの確認、`regex-check.mjs` 正規表現の重さ）、ビルドと配布 |
+| `scripts/` | 確かめの道具（`e2e/` ブラウザでの自動の確認、`native-check.mjs` iPhone の部品の作りの確認、`regex-check.mjs` 正規表現の重さ）と、アイコン・スタンプ・効果音を作る道具 |
 
 ファイル名のきまり：
 

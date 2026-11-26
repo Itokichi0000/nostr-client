@@ -1,24 +1,30 @@
-# 点検する人へ（セキュリティの読みどころ）
+# セキュリティ（Security）
 
-> **English summary.** Thank you for reviewing Noroshi. This repository is a history-less snapshot of the private
-> development repository, made for code review. Please report findings privately (see "見つけたことの伝え方"), not in a
-> public issue. The most security-relevant code is listed below (key storage, remote signing, forged-event handling,
-> Zap/NWC payments, DM encryption, outbound fetches, the Electron shell and the notification server). Known, accepted
-> risks are listed at the end so you can skip them. `ARCHITECTURE.md` is a map of the codebase.
+## Reporting a vulnerability (English)
 
-Noroshi（のろし）の点検を引き受けてくださって、ありがとうございます。
-このリポジトリは、開発用の非公開のリポジトリから、点検のために **履歴なしで写したもの** です。
-ここで直しても開発のほうには入らないので、見つけたことは下の方法で知らせてください（開発のほうで直します）。
+Please **do not** open a public issue or pull request for a security problem. Report it privately instead:
 
-コードの地図は `ARCHITECTURE.md`、使い方とビルドの方法は `README.md` にあります。
+- GitHub: **Security → Report a vulnerability** on this repository (private report), or
+- Nostr DM to `npub1p0fxutfpzsvxs0wc7gl5nt4p29j8wmkjrzaag4zx2yx0daljntdsrjkxzq`
 
-## 見つけたことの伝え方
+Include the file and line, what happens (which input leads to what), and the app version or platform if you know it.
+Never send real secrets (private keys, wallet connection strings). Fixes are made in the development repository and
+published here; this repository has no history and is regenerated from it.
 
-- **公開の issue・PR には書かないでください**（このリポジトリが公開になっていることがあります）。招待した本人に直接か、
-  GitHub の「Security → Report a vulnerability」（非公開の報告。有効になっていれば）、または Nostr の DM
-  （`npub1p0fxutfpzsvxs0wc7gl5nt4p29j8wmkjrzaag4zx2yx0daljntdsrjkxzq`）で知らせてください
-- 書いてほしいこと：ファイルと行、起こること（どんな入力で何が起きるか）、どの版の画面・端末で起きるか（わかれば）
-- 鍵・接続文字列など本物の秘密は送らないでください
+The rest of this document (in Japanese) lists what we protect, where the security-relevant code lives, and the known
+risks we have accepted, so you can skip them. `ARCHITECTURE.md` is a map of the codebase.
+
+## 弱いところを見つけたとき
+
+このリポジトリは、配っている Noroshi（のろし）と同じコードを、履歴なしで公開しているものです。
+直しは開発のリポジトリで行い、ここに写し直します。セキュリティの問題は、PR ではなく次の方法で知らせてください。
+
+- **公開の issue・PR には書かないでください**。このリポジトリの「Security → Report a vulnerability」（非公開の報告）か、
+  Nostr の DM（`npub1p0fxutfpzsvxs0wc7gl5nt4p29j8wmkjrzaag4zx2yx0daljntdsrjkxzq`）で知らせてください
+- 書いてほしいこと：ファイルと行、起こること（どんな入力で何が起きるか）、どの版・端末で起きるか（わかれば）
+- 鍵・接続文字列など、本物の秘密は送らないでください
+
+コードの地図は `ARCHITECTURE.md`、動かし方は `README.md` にあります。
 
 ## 守りたいもの
 
@@ -61,7 +67,7 @@ Noroshi（のろし）の点検を引き受けてくださって、ありがと�
 
 ## わかっていて残しているもの
 
-点検の時間を節約するため、知っていて直していないものを書いておきます（理由つき）。これらに新しい攻め方が見つかったときは、ぜひ知らせてください。
+読む時間を節約できるよう、知っていて直していないものを書いておきます（理由つき）。これらに新しい攻め方が見つかったときは、ぜひ知らせてください。
 
 **お金**
 
@@ -80,13 +86,11 @@ Noroshi（のろし）の点検を引き受けてくださって、ありがと�
 
 **配布と鍵の外の守り**
 
-- EAS Update（ビルドし直さずに JavaScript を届けるしくみ）は署名していない（`codeSigningCertificate` 未設定）。Expo のアカウントか main に書ける人は、全員のアプリに JavaScript を届けられる
+- EAS Update（ビルドし直さずに JavaScript を届けるしくみ）は署名していない（`codeSigningCertificate` 未設定）。開発者の Expo のアカウントか、開発のリポジトリの main に書ける人は、全員のアプリに JavaScript を届けられる
 - Mac アプリは Apple の署名をしていない（ad-hoc）。asar の改ざんの確かめ（`enableEmbeddedAsarIntegrityValidation`）は入れていない
 - Web 版の CSP の `script-src` に `blob:` がある（音声ルームの AudioWorklet を @moq/watch が blob: の URL で読むため）。HTML を差し込める場所はいまのところない
-- NIP-46 のログアウトで、署名アプリに知らせる頼み（`logout`）は送らない（NIP-46 に決まった頼みがない）。接続の鍵は端末のログインの記録ごと消える
 - Web 版の CSP に `ws://localhost` が残っている（自動の確認が使う。アプリの側で家の中のリレーを断っている）
 - Web 版（ブラウザ）では、復号した DM・グループの鍵がブラウザの保存（localStorage・IndexedDB）に暗号化せずに入る（iPhone 版の SQLite と同じ扱い。ログアウトで消す）
-- Android の署名の鍵のパスワード・nsite の署名の秘密が、作る人の Mac のコマンドの引数に出る（同じ Mac のほかの利用者に `ps` で見える）
 - 秘密鍵を表示する画面のスクリーンショット・録画は止めていない（ネイティブの部品が要る）
 
 ## 確かめの道具

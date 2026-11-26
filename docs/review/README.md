@@ -4,9 +4,14 @@
 
 # Noroshi（のろし）
 
-> **English summary.** Noroshi is a Nostr client for iPhone, Android, the web and macOS, built with Expo + React Native +
-> TypeScript on top of NDK. The interface is in Japanese and English. To install the app, see `INSTALL.md`. To report a
-> security issue, see `SECURITY.md`. A map of the code is in `ARCHITECTURE.md`. Comments in the code are in Japanese. Released under the MIT License.
+> **English summary.** Noroshi is a Nostr client for iPhone, Android, the web and macOS, built with
+> Expo + React Native + TypeScript on top of NDK. The interface is in Japanese and English.
+>
+> - Install the app: `INSTALL.md`
+> - Bugs and ideas: open an issue (Japanese or English)
+> - Security issues: report privately, see `SECURITY.md`
+> - Code map: `ARCHITECTURE.md` (comments in the code are in Japanese)
+> - License: MIT
 
 Nostr のクライアントです。iPhone・Android・Web・Mac で、同じコードが動きます。
 名前は「狼煙（のろし）」から。丘から丘へ合図を中継していく狼煙を、中央サーバーを持たずにリレーが投稿を運ぶ Nostr になぞらえています。
@@ -76,6 +81,12 @@ npm run e2e          # はじめてのとき：npx playwright install chromium
 ```
 
 `npm run e2e` は Web 版をテスト用のリレーにだけつないで、ブラウザで操作を確かめます（公開のリレーにはつなぎません）。
+
+## 不具合・提案
+
+- 不具合や「こうしてほしい」は、このリポジトリの issue に書いてください（日本語でも英語でも大丈夫です）
+- **セキュリティの問題は issue に書かず**、[`SECURITY.md`](./SECURITY.md) の方法で知らせてください
+- このリポジトリは開発のリポジトリから写しているので、PR はそのままではマージできません。直してほしいところは issue で教えてもらえると助かります
 
 ## ライセンス
 
