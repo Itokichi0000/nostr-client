@@ -9,8 +9,11 @@ export type UiArea = "post" | "actions";
 
 export type UiStyle = Record<UiArea, UiChoice>;
 
-/** 初めの値：もちもち（build 9 の見た目。2026-11-27 本人の依頼で、区切り線のリスト（2026-11-19 のホームの案B）から戻した） */
-export const DEFAULT_UI_STYLE: UiStyle = { post: "design", actions: "design" };
+/**
+ * 初めの値：投稿はもちもちのカード（build 9）、ボタンは枠のないシンプル（2026-11-19 の案B）。
+ * 2026-11-28 本人の依頼「build 9 と最新の中間」で、カードの温かさと、ボタンの読みやすさ（色の丸が 5 つ並ばない）を組み合わせた
+ */
+export const DEFAULT_UI_STYLE: UiStyle = { post: "design", actions: "simple" };
 
 /** 2026-11-19〜11-27 の初めの値（prefs の版 7 で、このままの人だけもちもちに移す） */
 export const LEGACY_SIMPLE_UI_STYLE: UiStyle = { post: "simple", actions: "simple" };

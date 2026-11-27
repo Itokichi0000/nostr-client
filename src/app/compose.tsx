@@ -8,6 +8,7 @@ import {
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Keyboard,
   type LayoutChangeEvent,
   Platform,
   Pressable,
@@ -111,7 +112,7 @@ import { ComposeLinkPreview, duplicatePollOptions } from "@/components/compose/C
 import { rememberMentioned } from "@/lib/mentionHistory";
 import { stopIfSecret } from "@/lib/secretGuard";
 import { useTextScale } from "@/lib/uxPrefs";
-import { t } from "@/i18n";
+import { t, tc } from "@/i18n";
 
 /** 消えるまでの時間（NIP-40） */
 const EXPIRE_CHOICES: { label: string; sec: number }[] = [
@@ -164,7 +165,7 @@ function OptionChip({ icon, label, text, active, onPress }: { icon: IconName; la
       onPress={onPress}
     >
       <Kick fire={turnedOn} kind="nudge">
-        <View className={`h-[32px] flex-row items-center gap-[5px] rounded-full border px-[11px] ${active ? "border-accent bg-soft" : "border-line bg-panel"}`}>
+        <View className={`h-[32px] flex-row items-center gap-[5px] rounded-full border px-[11px] ${active ? "border-accent bg-soft" : "border-transparent bg-chip"}`}>
           <Icon name={icon} size={14} tone={active ? "accent" : "sub"} />
           <Txt tone={active ? "accent" : "fg"} className="text-[12.5px] font-bold" numberOfLines={1}>
             {text}
@@ -176,14 +177,85 @@ function OptionChip({ icon, label, text, active, onPress }: { icon: IconName; la
   );
 }
 
-/** 投稿画面の下の丸いボタン（写真・メンション・落書き）。build 9 の形（2026-11-27 に戻した）。長押しで名前を出す */
-function ToolButton({ icon, label, active, onPress }: { icon: IconName; label: string; active?: boolean; onPress: () => void }) {
+/**
+ * 投稿画面の道具（写真・メンション・落書き・そのほか）。アイコンの下に短い名前を出す（何の道具かわかるように。2026-11-19 案B）。
+ * 読み上げは label（長い名前）。badge は「そのほか」の中で決めてある数
+ */
+function LabeledTool({ icon, label, short, active, badge, onPress }: { icon: IconName; label: string; short: string; active?: boolean; badge?: number; onPress: () => void }) {
   return (
-    <Squish accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: !!active }} hitSlop={6} onPress={onPress} onLongPress={() => toast(label)} to={MOTION.pressIcon}>
-      <View className={`h-[38px] w-[38px] items-center justify-center rounded-full ${active ? "bg-accent" : "bg-chip"}`}>
-        <Icon name={icon} size={19} tone={active ? "panel" : "accent"} />
+    <Squish accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: !!active }} hitSlop={4} onPress={onPress} to={MOTION.pressIcon}>
+      <View className="items-center" style={{ minWidth: 48, gap: 2 }}>
+        <View>
+          <Icon name={icon} size={22} tone={active ? "accent" : "fg"} weight={2.1} />
+          {badge ? (
+            <View className="absolute -right-[7px] -top-[5px] h-[16px] min-w-[16px] items-center justify-center rounded-full bg-accent px-[3px]">
+              <Txt tone="panel" className="text-[10px] font-bold" maxFontSizeMultiplier={1}>
+                {badge}
+              </Txt>
+            </View>
+          ) : null}
+        </View>
+        <Txt tone={active ? "accent" : "sub"} className="text-[11px] font-bold" numberOfLines={1} maxFontSizeMultiplier={1.2}>
+          {short}
+        </Txt>
       </View>
     </Squish>
+  );
+}
+
+/** 「そのほか」の行の種類。toggle：その場で欄が増える・切り替わる／pick：選ぶ画面が開く／leave：投稿画面を離れる */
+type OptionKind = "toggle" | "pick" | "leave";
+
+/**
+ * 「そのほか」の中の 1 行：アイコン・名前・ひとことの説明。決めたものは右に中身。
+ * 右端の印は、その場で付けるもの（toggle）は「＋」、選ぶ画面・ほかの画面へ進むものは「＞」
+ */
+function OptionRow({ icon, label, title, hint, text, active, kind, onPress }: { icon: IconName; label: string; title: string; hint: string; text: string; active: boolean; kind: OptionKind; onPress: () => void }) {
+  return (
+    <RowPress accessibilityRole="button" accessibilityLabel={label} accessibilityHint={active ? text : hint} accessibilityState={{ selected: active }} onPress={onPress}>
+      <View className="flex-row items-center gap-[12px] px-[16px] py-[9px]">
+        <View className={`h-[34px] w-[34px] items-center justify-center rounded-[10px] ${active ? "bg-soft" : "bg-chip"}`}>
+          <Icon name={icon} size={18} tone={active ? "accent" : "fg"} />
+        </View>
+        <View className="flex-1" style={{ minWidth: 0 }}>
+          <Txt className="text-[14.5px] font-bold" numberOfLines={1}>
+            {title}
+          </Txt>
+          <Txt tone="sub" className="text-[11.5px]" numberOfLines={1}>
+            {hint}
+          </Txt>
+        </View>
+        {active ? (
+          <Txt tone="accent" className="max-w-[45%] text-[12.5px] font-bold" numberOfLines={1}>
+            {text}
+          </Txt>
+        ) : (
+          // 押したときの塗り（absolute）の上に出すので、アイコンは View で包む
+          <View>
+            <Icon name={kind === "toggle" ? "plus" : "chevron-right"} size={16} tone="sub" />
+          </View>
+        )}
+      </View>
+    </RowPress>
+  );
+}
+
+/** 「そのほか」の中の、ほかの画面へ進む行（下書き・予約の一覧） */
+function MoreLink({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
+  return (
+    <RowPress accessibilityRole="button" accessibilityLabel={t("{label}を見る", { label })} onPress={onPress}>
+      <View className="flex-row items-center gap-[12px] px-[16px] py-[9px]">
+        <View className="h-[34px] w-[34px] items-center justify-center rounded-[10px] bg-chip">
+          <Icon name={icon} size={18} tone="fg" />
+        </View>
+        <Txt className="flex-1 text-[14.5px] font-bold" numberOfLines={1}>
+          {label}
+        </Txt>
+        <View>
+          <Icon name="chevron-right" size={16} tone="sub" />
+        </View>
+      </View>
+    </RowPress>
   );
 }
 
@@ -962,6 +1034,7 @@ export default function ComposeScreen() {
   // スマホの幅では、本文を下の道具の段まで広げ、道具と送るボタンはキーボードのすぐ上に置く
   const compactTools = windowWidth < 560;
   // 「そのほか」（投稿の設定の一覧）を開いているか
+  const [moreOpen, setMoreOpen] = useState(false);
   // スマホの幅では、投票・閲覧注意の欄も入力欄と同じスクロールの中に置き（キーボードの下に隠れて届かなくならないように）、
   // 開いた欄・打ち始めた欄を見えるところまで動かす。spots は欄の上の位置（選択肢は投票の欄の中の位置）
   const scrollRef = useRef<ScrollView>(null);
@@ -1001,8 +1074,7 @@ export default function ComposeScreen() {
     (isQuote && !quoted) ||
     (isCommunity && !community) ||
     !pollReady;
-  /** 投稿の設定（予約・消える・閲覧注意・投票・ライブ配信）。名前つきの札で、送るボタンのすぐ上に並べる。kind：toggle その場で欄が増える／pick 選ぶ画面が開く／leave 投稿画面を離れる */
-  type OptionKind = "toggle" | "pick" | "leave";
+  /** 投稿の設定（予約・消える・閲覧注意・投票・ライブ配信）。名前つきの札で、送るボタンのすぐ上に並べる */
   type OptionId = "schedule" | "expire" | "warning" | "poll" | "live" | "picture" | "collab";
   type Option = { id: OptionId; icon: IconName; label: string; text: string; active: boolean; title: string; hint: string; kind: OptionKind };
   const plainPost = !isReply && !isQuote && !isCommunity && !isRewrite;
@@ -1039,6 +1111,7 @@ export default function ComposeScreen() {
     ...(collabUsable ? [{ id: "collab" as const, icon: "users" as const, label: t("いっしょに書いた人"), text: collabText, active: collab.people.length > 0, title: t("いっしょに書いた人"), hint: t("共同投稿にする（相手が承認すると名前が並ぶ）"), kind: "pick" as const }] : []),
     ...(plainPost ? [{ id: "live" as const, icon: "live" as const, label: t("ライブ配信"), text: t("ライブ配信"), active: false, title: t("ライブ配信のお知らせ"), hint: t("この画面を離れます（下書きは残ります）"), kind: "leave" as const }] : []),
   ];
+  const activeOptions = options.filter((o) => o.active);
   const sendLabel = sendAt
     ? t("予約する")
     : threaded && !pollOn && !isCommunity
@@ -1317,53 +1390,93 @@ export default function ComposeScreen() {
             </View>
           ) : (
             <View className="border-t border-line">
-              {/* 投稿の設定：名前つきの札を横に並べる（入らない分は横にすべらせる）。build 9 の形（2026-11-27 に「そのほか」の一覧から戻した）。
-                  決めたものは中身を出して色を付け、押すと変える・やめる。うしろに、かざる・あそぶの札と、下書き・予約の一覧 */}
-              <ScrollView
-                testID="compose-more-title"
-                horizontal
-                scrollsToTop={false}
-                showsHorizontalScrollIndicator={false}
-                keyboardShouldPersistTaps="handled"
-                style={{ flexGrow: 0, flexShrink: 0 }}
-                contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingTop: 9 }}
-                accessibilityLabel={t("投稿の設定")}
-              >
-                {options.map((o) => (
-                  <OptionChip key={o.id} icon={o.icon} label={o.label} text={o.text} active={o.active} onPress={() => runOption(o.id)} />
-                ))}
-                <ZapSplitChip split={zapSplit} author={authorPubkey} />
-                <DrawPlayTools place="row" att={att} owner={authorPubkey} Tool={OptionChip} />
-                <DrawPlayTools place="chips" att={att} owner={authorPubkey} Tool={OptionChip} />
-                {plays.chips.map((c) => (
-                  <OptionChip key={c.id} icon={c.icon} label={c.label} text={c.text} active={c.active} onPress={c.onPress} />
-                ))}
-                {/* 下書き・予約の一覧へ（上の札は本文が空のときしか出ないので、打ちはじめたあともここから開ける） */}
-                {draftCount > 0 ? (
-                  <OptionChip
-                    icon="draft"
-                    label={t("{label}を見る", { label: t("下書き {n} 件", { n: draftCount }) })}
-                    text={t("下書き {n} 件", { n: draftCount })}
-                    active={false}
-                    // 書きかけのまま一覧を重ねると、同じ下書きを 2 つの画面で開けてしまい、
-                    // あとで閉じたほうが古い中身で上書きする。いまの画面は閉じて（閉じるときに保存される）一覧へ
-                    onPress={() => router.replace("/drafts")}
-                  />
-                ) : null}
-                {scheduledCount > 0 ? (
-                  <OptionChip
-                    icon="clock"
-                    label={t("{label}を見る", { label: t("予約 {n} 件", { n: scheduledCount }) })}
-                    text={t("予約 {n} 件", { n: scheduledCount })}
-                    active={false}
-                    onPress={() => router.push("/scheduled")}
-                  />
-                ) : null}
-              </ScrollView>
-              <View className="flex-row items-center gap-[8px] px-[12px] py-[9px]">
-                <ToolButton icon="image-plus" label={t("画像・動画を添付")} active={uploading > 0} onPress={() => void attach()} />
-                <ToolButton icon="at" label={t("メンションを入れる")} onPress={insertAt} />
-                <ToolButton icon="pencil" label={t("落書き")} active={drawing} onPress={() => setDrawing(true)} />
+              {/* 決めた設定（予約・消える・閲覧注意・投票など）だけを札で出す。押すと変える・やめる */}
+              {activeOptions.length > 0 && !moreOpen ? (
+                <View className="flex-row flex-wrap px-[16px] pt-[9px]" style={{ gap: 6 }}>
+                  {activeOptions.map((o) => (
+                    <OptionChip key={o.id} icon={o.icon} label={o.label} text={o.text} active onPress={() => runOption(o.id)} />
+                  ))}
+                </View>
+              ) : null}
+              {/* 「そのほか」：投稿の設定を、説明つきの一覧で（札を横に並べると、はみ出して切れていた。2026-11-19 案B） */}
+              {moreOpen ? (
+                <View className="pt-[4px]" accessibilityLabel={t("投稿の設定")}>
+                  {/* 見出しは「かざる・あそぶ」と同じ形（小さな sub の太字）。左端は本文・行のアイコンと同じ 16 */}
+                  <View className="flex-row items-center px-[16px] pb-[2px] pt-[6px]">
+                    <Txt testID="compose-more-title" tone="sub" accessibilityRole="header" className="flex-1 text-[13px] font-bold">{t("投稿の設定")}</Txt>
+                    <Pressable accessibilityRole="button" accessibilityLabel={t("閉じる")} hitSlop={12} onPress={() => setMoreOpen(false)}>
+                      <Icon name="chevron-down" size={20} tone="sub" />
+                    </Pressable>
+                  </View>
+                  {options.map((o) => (
+                    <OptionRow
+                      key={o.id}
+                      icon={o.icon}
+                      label={o.label}
+                      title={o.title}
+                      hint={o.hint}
+                      text={o.text}
+                      active={o.active}
+                      kind={o.kind}
+                      onPress={() => {
+                        setMoreOpen(false);
+                        runOption(o.id);
+                      }}
+                    />
+                  ))}
+                  {/* 下書き・予約の一覧へ（上の札は本文が空のときしか出ないので、打ちはじめたあともここから開ける） */}
+                  {draftCount > 0 ? (
+                    <MoreLink
+                      icon="draft"
+                      label={t("下書き {n} 件", { n: draftCount })}
+                      onPress={() => {
+                        setMoreOpen(false);
+                        // 書きかけのまま一覧を重ねると、同じ下書きを 2 つの画面で開けてしまい、
+                        // あとで閉じたほうが古い中身で上書きする。いまの画面は閉じて（閉じるときに保存される）一覧へ
+                        router.replace("/drafts");
+                      }}
+                    />
+                  ) : null}
+                  {scheduledCount > 0 ? (
+                    <MoreLink
+                      icon="clock"
+                      label={t("予約 {n} 件", { n: scheduledCount })}
+                      onPress={() => {
+                        setMoreOpen(false);
+                        router.push("/scheduled");
+                      }}
+                    />
+                  ) : null}
+                  <Txt tone="sub" accessibilityRole="header" className="px-[16px] pt-[10px] text-[13px] font-bold">
+                    {t("かざる・あそぶ")}
+                  </Txt>
+                  <View className="flex-row flex-wrap px-[16px] pb-[4px] pt-[6px]" style={{ gap: 6 }}>
+                    <ZapSplitChip split={zapSplit} author={authorPubkey} />
+                    <DrawPlayTools place="row" att={att} owner={authorPubkey} Tool={OptionChip} />
+                    <DrawPlayTools place="chips" att={att} owner={authorPubkey} Tool={OptionChip} />
+                    {plays.chips.map((c) => (
+                      <OptionChip key={c.id} icon={c.icon} label={c.label} text={c.text} active={c.active} onPress={c.onPress} />
+                    ))}
+                  </View>
+                </View>
+              ) : null}
+              <View className="flex-row items-center gap-[2px] py-[8px] pl-[6px] pr-[10px]">
+                <LabeledTool icon="image-plus" label={t("画像・動画を添付")} short={t("写真")} active={uploading > 0} onPress={() => void attach()} />
+                <LabeledTool icon="at" label={t("メンションを入れる")} short={t("メンション")} onPress={insertAt} />
+                <LabeledTool icon="pencil" label={t("落書き")} short={t("落書き")} active={drawing} onPress={() => setDrawing(true)} />
+                <LabeledTool
+                  icon="sliders"
+                  label={t("そのほかの道具")}
+                  short={t("そのほか")}
+                  active={moreOpen}
+                  badge={activeOptions.length || undefined}
+                  onPress={() => {
+                    feedback.tap();
+                    // 開くときはキーボードをしまう（キーボードの上に一覧を出すと、小さな iPhone では入りきらない）
+                    if (!moreOpen) Keyboard.dismiss();
+                    setMoreOpen((v) => !v);
+                  }}
+                />
                 <View className="flex-1" />
                 {/* 文字数の輪（X のように）。連投に分けられる長さに近づくと色が変わり、こえるとぽんと弾む */}
                 {/* 送るボタンとくっつかないよう、輪の右に少しあける */}
@@ -1373,9 +1486,9 @@ export default function ComposeScreen() {
                   </View>
                 ) : null}
               <Button
-                // 見える名前は「のろしを上げる」（build 9 の形。道具は丸いボタン 3 つなので 375 の幅に収まる）
+                // 見える名前は短く（道具の名前と並べても 375 の幅に収まるように）、読み上げは今までの名前
                 accessibilityLabel={sendLabel}
-                label={sendLabel}
+                label={sendLabel === t("のろしを上げる") ? tc("send", "上げる") : sendLabel}
                 icon={sendAt ? "clock" : "flame"}
                 variant="primary"
                 size="md"

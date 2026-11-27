@@ -78,7 +78,8 @@ function TileButton({ item, locked, count }: { item: MenuItem; locked: boolean; 
         ) : null}
       </View>
       <View className="w-full items-center">
-        <Txt className="text-center text-[12.5px] font-bold" numberOfLines={1} maxFontSizeMultiplier={1.25}>
+        {/* 長い名前（グループチャットなど）は「…」で切らずに 2 行まで（2026-11-28） */}
+        <Txt className="text-center text-[12.5px] font-bold leading-[15px]" numberOfLines={2} maxFontSizeMultiplier={1.25}>
           {name}
         </Txt>
         <Txt tone="sub" className="text-center text-[10px] leading-[13px]" numberOfLines={1} maxFontSizeMultiplier={1.2}>
@@ -90,13 +91,17 @@ function TileButton({ item, locked, count }: { item: MenuItem; locked: boolean; 
 }
 
 /** まとまり：見出しと、厚みのあるカードの中のマス目 */
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, color, children }: { title: string; color: string; children: React.ReactNode }) {
   const { colors, light } = useTheme();
   return (
     <View className="mx-[12px] gap-[8px]">
-      <Txt round tone="sub" className="px-[8px] text-[14px]" accessibilityRole="header">
-        {t(title)}
-      </Txt>
+      {/* 見出しの色の印は一覧カードの版（M1）から（どのまとまりか一目でわかる。2026-11-28 build 9 と最新の中間） */}
+      <View className="flex-row items-center gap-[8px] px-[8px]">
+        <View style={{ width: 12, height: 12, borderRadius: 4, backgroundColor: color }} />
+        <Txt round className="text-[14px]" accessibilityRole="header">
+          {t(title)}
+        </Txt>
+      </View>
       <View
         className="flex-row flex-wrap px-[6px] pb-[4px] pt-[12px]"
         style={{
@@ -204,7 +209,7 @@ export function MenuHome({ pubkey }: { pubkey: string }) {
         </View>
       </View>
       {sections.map((section, si) => (
-        <Section key={section.title} title={section.title}>
+        <Section key={section.title} title={section.title} color={section.color}>
           {section.items.map((item, i) => (
             <Tile key={item.path} item={item} order={offsets[si] + i} locked={!!item.sign && !canSign} count={item.badge === "footprints" ? footprints : 0} />
           ))}

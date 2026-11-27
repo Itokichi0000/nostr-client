@@ -1,4 +1,5 @@
 # アイコンを作り直す：assets/icon/noroshi-art.png（原本の絵、正方形）から、アプリ・Web・Android・Mac のアイコンを書き出す。
+#   node scripts/make-icon-art.mjs   （原本の SVG を PNG にする。絵を変えたときだけ）
 #   python3 scripts/make-app-icons.py
 # 使うのは Pillow だけ（10-31 章の文字スタンプと同じ）
 from pathlib import Path
@@ -7,9 +8,11 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
 ART = ROOT / "assets/icon/noroshi-art.png"
-BG = (1, 1, 1)  # 絵の地（ほぼ黒）。余白・Android の地・起動画面の地はこの色
+MARK = ROOT / "assets/icon/noroshi-mark.png"  # 形だけ（透明の地に黒）。テーマアイコン・通知のアイコン用
 
 art = Image.open(ART).convert("RGB")
+BG = art.getpixel((4, 4))  # 絵の地の色。余白・Android の地はこの色（起動画面の地は app.json に同じ色を書く）
+mark = Image.open(MARK).convert("RGBA").getchannel("A")
 
 
 def square(size):
@@ -25,9 +28,11 @@ def padded(size, scale):
 
 
 def glow_mask(size, scale):
-    """明るいところ（煙・炎・水たばこ）だけの形。テーマアイコン・通知のアイコン用（色は OS が付ける）"""
-    lum = padded(size, scale).convert("L")
-    return lum.point(lambda v: max(0, min(255, (v - 24) * 3)))
+    """形だけ（noroshi-mark.png）を scale に縮めて真ん中に。テーマアイコン・通知のアイコン用（色は OS が付ける）"""
+    out = Image.new("L", (size, size), 0)
+    inner = round(size * scale)
+    out.paste(mark.resize((inner, inner), Image.LANCZOS), ((size - inner) // 2, (size - inner) // 2))
+    return out
 
 
 def save(img, rel):
@@ -45,8 +50,9 @@ save(square(512), "assets/splash-icon.png")
 save(square(180), "assets/icon/apple-touch-icon.png")
 save(square(192), "assets/icon/icon-192.png")
 save(square(512), "assets/icon/icon-512.png")
-save(padded(192, 0.8), "assets/icon/icon-maskable-192.png")
-save(padded(512, 0.8), "assets/icon/icon-maskable-512.png")
+# maskable は真ん中の円（直径 80%）だけが見える。右上の泡が切れないよう 0.72 に
+save(padded(192, 0.72), "assets/icon/icon-maskable-192.png")
+save(padded(512, 0.72), "assets/icon/icon-maskable-512.png")
 for n in (16, 32, 48):
     save(square(n), f"assets/icon/favicon-{n}.png")
 save(square(48), "assets/favicon.png")
@@ -55,7 +61,8 @@ print("書きました： assets/icon/favicon.ico")
 
 # Android：形が変わるアイコンは、108dp のうち見える 72dp（2/3）に絵を収める。端は地の色に溶かす
 save(Image.new("RGB", (1024, 1024), BG), "assets/android/icon-background.png")
-fg = padded(1024, 2 / 3).convert("RGBA")
+# 丸く切る機種でも右上の泡が切れないよう、見える 72dp より少し小さく（0.58）置く
+fg = padded(1024, 0.58).convert("RGBA")
 fade = Image.new("L", (1024, 1024), 0)
 ImageDraw.Draw(fade).rectangle((180, 180, 843, 843), fill=255)
 fg.putalpha(fade.filter(ImageFilter.GaussianBlur(14)))
