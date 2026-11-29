@@ -1,4 +1,4 @@
-import { NDKNip07Signer, NDKNip46Signer, NDKPrivateKeySigner, type NDKSigner } from "@nostr-dev-kit/ndk";
+import { NDKNip07Signer, NDKNip46Signer, NDKPrivateKeySigner, nip19, type NDKSigner } from "@nostr-dev-kit/ndk";
 import { addOrUpdateStoredSession, storeActivePubkey, useNDKSessionLogin } from "@nostr-dev-kit/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View, type LayoutChangeEvent } from "react-native";
@@ -23,6 +23,7 @@ import { DEV_RELAY_URL, NIP46_RELAYS } from "@/config/relays";
 import { scrollKeyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { isDesktop } from "@/lib/desktop";
 import { isAndroid, signerAppName } from "@/lib/deviceWords";
+import { savedNcryptsecs } from "@/lib/ncryptsecBackup";
 import { openConnectUri, openUrl } from "@/lib/openUrl";
 import { useTerms } from "@/lib/terms";
 import { feedback } from "@/lib/feedback";
@@ -40,6 +41,23 @@ import { withSignerTimeout } from "@/nostr/signers";
 import { withAlpha } from "@/theme/themes";
 import { t } from "@/i18n";
 
+/**
+ * 署名アプリが「ブラウザで承認して」（auth_url）と言ってきたとき。勝手には開かず、どこのページかを見せて、押してから開く
+ * （接続先の署名アプリが偽物なら、承認のふりをしたページに連れていかれるので。https だけなのは nip46.ts の track が確かめる）
+ */
+function askAuthUrl(url: string) {
+  let host = url;
+  try {
+    host = new URL(url).host;
+  } catch {
+    // 読めなければ URL のまま見せる
+  }
+  toast(t("署名アプリが、{host} での承認を求めています", { host }), "ok", {
+    action: { label: t("承認のページを開く"), onPress: () => void openUrl(url) },
+    ms: 30_000,
+  });
+}
+
 /** リモート署名で求める権限（NIP-46 perms） */
 const PERMS = [
   "sign_event:0",
@@ -52,6 +70,8 @@ const PERMS = [
   "sign_event:16",
   "sign_event:1984",
   "sign_event:9734",
+  // 通知サーバーへの端末の登録・登録を消すとき（NIP-98）、声の部屋に入るとき
+  "sign_event:27235",
   "sign_event:10000",
   "sign_event:10001",
   "sign_event:10002",
@@ -234,6 +254,8 @@ export default function LoginScreen() {
   // パスワードで暗号化した鍵（NIP-49 ncryptsec1…）を入れたとき、それを開くパスワード
   const [unlockWith, setUnlockWith] = useState("");
   const isNcryptsec = /^ncryptsec1/.test(nsec.trim());
+  // このブラウザに置いた、パスワードで暗号化した鍵の写し（ログインの記録が開けなくなったときに使う。lib/ncryptsecBackup.ts）
+  const [backups] = useState(() => (withPassword ? savedNcryptsecs() : []));
   const [connectUri, setConnectUri] = useState<string | null>(null);
   // 接続できる前の（承認待ちの）リモート署名。ログインできたら null にする
   // （画面を閉じるときに止めるのはこれだけ。つながった署名者を止めると、署名の返事を受け取れなくなる）
@@ -301,11 +323,11 @@ export default function LoginScreen() {
       const info = parseBunkerUri(text);
       let signer: NDKNip46Signer;
       if (info) {
-        signer = await connectBunker(ndk, info, PERMS, (url) => openUrl(url));
+        signer = await connectBunker(ndk, info, PERMS, askAuthUrl);
       } else if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) {
         // name@example.com（NIP-05 で署名アプリを探す）：書かれたリレーを確かめてから、bunker:// と同じ道でつなぐ
         // （承認のページは https のものだけ開く。nip46.ts の track が確かめる）
-        signer = await connectNip05(ndk, text, PERMS, (url) => openUrl(url));
+        signer = await connectNip05(ndk, text, PERMS, askAuthUrl);
       } else if (/^bunker:\/\//i.test(text)) {
         throw new Error(t("bunker:// の接続文字列を読み取れませんでした。署名アプリの公開鍵（64 文字）と relay=wss://… が入っているか確かめてください"));
       } else {
@@ -607,6 +629,15 @@ export default function LoginScreen() {
                     <Txt tone="sub" className="text-[11.5px] leading-[17px]">
                       {t("パスワードで暗号化した鍵（ncryptsec）も入れられます")}
                     </Txt>
+                    {!nsec
+                      ? backups.map((b) => (
+                          <Pressable key={b.pubkey} accessibilityRole="button" hitSlop={6} onPress={() => setNsec(b.ncryptsec)}>
+                            <Txt className="text-[12px] underline">
+                              {t("このブラウザに保存した鍵を使う（{who}）", { who: `${nip19.npubEncode(b.pubkey).slice(0, 14)}…` })}
+                            </Txt>
+                          </Pressable>
+                        ))
+                      : null}
                     {/* 12 語の言葉（NIP-06）から鍵を作って、上の欄に入れる */}
                     <SeedWordsInput onNsec={setNsec} />
                     {isNcryptsec ? (

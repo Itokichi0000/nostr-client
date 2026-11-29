@@ -561,7 +561,8 @@ export function NoteActions({ event, name, hideCounts = false }: { event: NDKEve
         fluid={fluid}
         kind="zap"
         icon={s.zappedByMe ? "zap-filled" : "zap"}
-        count={!hideCounts && s.zapSats ? compactNumber(s.zapSats) : undefined}
+        // 確かめられない Zap だけのときは「?」（額は足さない。Zap のサーバーに聞けない・聞かない設定のとき。stats.ts）
+        count={hideCounts ? undefined : s.zapSats ? compactNumber(s.zapSats) : s.zapUnverified ? "?" : undefined}
         // 済んだ色は自分が送ったときだけ（ほかの人の Zap は数で示す。リポスト・リアクションと同じ意味にそろえる）
         active={s.zappedByMe}
         bump={s.zappedByMe && justReacted(event.id)}
@@ -633,6 +634,8 @@ function FocusStats({ event }: { event: NDKEvent }) {
     { n: s.reposts, label: t("リポスト"), unit: isEnglish() ? t("リポスト（数のあと）", { n: s.reposts }) : t("リポスト"), tab: "repost" as const },
     { n: s.likes, label: t("リアクション"), unit: isEnglish() ? t("リアクション（数のあと）", { n: s.likes }) : t("リアクション"), tab: "like" as const },
     { n: s.zapSats, label: "sats", unit: "sats", tab: "zap" as const },
+    // 確かめられない Zap（額は出さない）。sats が出ているときは出さない
+    ...(s.zapSats > 0 ? [] : [{ n: s.zapUnverified ?? 0, label: t("確かめられない Zap"), unit: t("確かめられない Zap"), tab: "zap" as const }]),
   ].filter((x) => x.n > 0);
   if (items.length === 0) return null;
   // 数は投稿の下のボタンと同じく、変わったときにふわっと入れ替わる（開いた投稿の操作の段は数を出さないので、ここで見せる）
@@ -826,7 +829,7 @@ function RepostedNote({ repost, reposters }: { repost: NDKEvent; reposters: stri
   const me = useAccount((s) => s.pubkey);
 
   useEffect(() => {
-    if (inner) watchStats([inner.id], me);
+    if (inner) watchStats([inner], me);
   }, [inner, me]);
 
   // 「読み込み中…」のあとに届いた元の投稿は、ふわっと入れ替える（Enter の fade）。はじめから手元にあったもの（行の使い回し・

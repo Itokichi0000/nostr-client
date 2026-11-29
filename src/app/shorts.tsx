@@ -165,12 +165,13 @@ export default function ShortsScreen() {
     if (first && typeof first.index === "number") setIndex(first.index);
   });
   // 反応の数は、見えている動画と前後の分だけ聞く（フィードには全部を聞かせない）
-  const windowIds = useMemo(() => items.slice(Math.max(0, index - 1), index + 3).map((i) => i.event.id), [items, index]);
+  const windowPosts = useMemo(() => items.slice(Math.max(0, index - 1), index + 3).map((i) => i.event), [items, index]);
+  const windowIds = useMemo(() => windowPosts.map((e) => e.id), [windowPosts]);
   const { statsByView } = feed;
   useEffect(() => statsByView(() => windowIds), [statsByView, windowIds]);
   useEffect(() => {
-    if (windowIds.length > 0) watchStats(windowIds, me ?? null);
-  }, [windowIds, me]);
+    if (windowPosts.length > 0) watchStats(windowPosts, me ?? null);
+  }, [windowPosts, me]);
 
   const renderItem = useCallback(
     ({ item, index: i }: { item: Item; index: number }) => <Page item={item} active={focused && i === index} height={height} width={width} />,

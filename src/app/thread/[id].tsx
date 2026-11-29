@@ -175,8 +175,9 @@ export default function ThreadScreen() {
   const me = useAccount((s) => s.pubkey);
   // 開いた投稿と根の投稿の反応の数（返信の分は一覧が数える）
   useEffect(() => {
-    const ids = [focus?.id, rootEvent?.id].filter((x): x is string => !!x);
-    if (ids.length > 0) watchStats(ids, me);
+    const posts = [focus, rootEvent].filter((x): x is NonNullable<typeof x> => !!x);
+    if (posts.length > 0) watchStats(posts, me);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 同じ id の写しが替わっても聞き直さない
   }, [focus?.id, rootEvent?.id, me]);
 
   // 返信は時刻でさかのぼる一覧ではないので、まとめて取って全部出す

@@ -7,7 +7,9 @@ export function pushConfigured(): boolean {
 export async function registerPush(_pubkey: string, _relays: string[]): Promise<PushStatus> {
   return "unconfigured";
 }
-export async function unregisterPush() {}
+export async function unregisterPush(): Promise<boolean> {
+  return true;
+}
 export function listenForTaps(): () => void {
   return () => {};
 }

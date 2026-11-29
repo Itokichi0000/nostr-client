@@ -5,9 +5,17 @@ export type DesktopBridge = {
   keys: {
     /** 秘密鍵をキーチェーンで守って保存する */
     save: (pubkey: string, nsec: string) => Promise<void>;
-    /** 取り出す（Touch ID で確かめる）。export は画面に出すため（Touch ID の文が変わる） */
-    load: (pubkey: string, purpose?: "export") => Promise<string>;
+    /** 控えるために nsec を取り出す（毎回、Touch ID か Mac の確認の画面で確かめる）。署名には使わない */
+    load: (pubkey: string) => Promise<string>;
     remove: (pubkey: string) => Promise<void>;
+    /** 鍵を開く（アプリを開いたあと 1 回、Touch ID で確かめる）。鍵はアプリ本体に置いたまま、画面には来ない */
+    unlock: (pubkey: string) => Promise<void>;
+    /** 開いた鍵を手放す */
+    lock: (pubkey: string) => Promise<void>;
+    /** 署名（sig だけを返す）。鍵が開いていなければ KEY_LOCKED で投げる */
+    sign: (pubkey: string, event: { kind?: number; created_at?: number; tags?: string[][]; content?: string; pubkey?: string }) => Promise<string>;
+    encrypt: (pubkey: string, peer: string, text: string, scheme: "nip04" | "nip44") => Promise<string>;
+    decrypt: (pubkey: string, peer: string, ciphertext: string, scheme: "nip04" | "nip44") => Promise<string>;
   };
   /** ログインの記録を、キーチェーンで暗号化して置く（キーチェーンが使えなければ ok: false。古い版の Mac アプリにはない） */
   session?: {
@@ -32,6 +40,11 @@ export type DesktopBridge = {
   blossomUpload?: (req: { base: string; auth: string; mime: string; hash: string; bytes: Uint8Array }) => Promise<{ status: number; reason: string; body: string }>;
   /** nsite のゲートウェイのページの先頭（HTML）。画面からは CORS で読めないので Mac アプリの本体が読む（古い Mac アプリにはない） */
   siteHead?: (url: string) => Promise<string | null>;
+  /**
+   * LNURL（Lightning アドレス）の GET を、アプリ本体が送る（画面からは CORS で読めないサーバーがある。古い Mac アプリにはない）。
+   * https の公開の場所だけ。つながらなかったときは status 0
+   */
+  lnurlGet?: (url: string) => Promise<{ status: number; body: string }>;
   /** プライバシーロックの Touch ID（古い Mac アプリにはない）。available は Touch ID を出せるか、prompt は確かめて、断られたら投げる */
   auth?: {
     available: () => Promise<boolean>;

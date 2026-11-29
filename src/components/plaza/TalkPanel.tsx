@@ -139,7 +139,7 @@ export function TalkPanel({ pubkey, posts, wide, onClose, onSay, onParticipants 
   useEffect(() => {
     if (!post) return;
     remember(post);
-    watchStats([post.id], me);
+    watchStats([post], me);
   }, [post, me]);
 
   // この投稿への返信（会話）。全部をまとめて取って、古い順に並べる

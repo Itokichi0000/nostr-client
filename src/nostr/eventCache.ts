@@ -57,6 +57,11 @@ ndk.on("event:invalid-sig", (event: NDKEvent) => {
   if (held && (held === event || held.sig === event.sig)) cache.delete(event.id);
 });
 
+/** 覚えている写し（確かめていないものも。使う側が中身と id が合うかを確かめる。stats.ts の Zap の受け取った人） */
+export function peekNote(id: string): NDKEvent | undefined {
+  return cache.get(id);
+}
+
 export function remember(event: NDKEvent) {
   const held = cache.get(event.id);
   if (held === event || !event.id || isForged(event.id, event.sig)) return;

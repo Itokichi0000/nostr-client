@@ -332,8 +332,8 @@ function check(event: NDKEvent, owner: string, item: AlertItem, wait: { sig: str
     failedIds.delete(event.id);
     if (useAlertsStore.getState().owner !== owner) return;
     if (event.kind === NDKKind.Text) remember(event);
-    if (item.type === "zap" && usePrefs.getState().relayMode !== "dev") {
-      // 受領を書いたのが自分の Lightning アドレスのサーバーか確かめてから出す（開発リレーではテスト用に確かめない）
+    if (item.type === "zap") {
+      // 受領を書いたのが自分の Lightning アドレスのサーバーか確かめてから出す（確かめられないときは出さない。開発リレーでも確かめる）
       void isOwnZapProvider(owner, event.pubkey).then((own) => {
         if (own && useAlertsStore.getState().owner === owner) deliver(item, event, owner);
       });

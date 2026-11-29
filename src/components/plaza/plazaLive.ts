@@ -8,6 +8,7 @@ import { subscribeRole } from "@/nostr/relayUse";
 import { verified } from "@/nostr/sigQueue";
 import { countLive } from "@/nostr/stats";
 import { readZapReceipt } from "@/nostr/zapReceipt";
+import { isGenuineZapReceipt } from "@/nostr/zapProvider";
 
 export type LiveHit =
   /** だれかがリアクションした（label は ♥・絵文字など。押した人は出さない＝確かめていないので） */
@@ -107,9 +108,14 @@ export function usePlazaLive(posts: ReadonlyMap<string, string>, active: boolean
           emit({ kind: "repost", author, postId });
           return;
         case NDKKind.Zap: {
-          // 中の Zap リクエストを確かめたものだけ（偽の受領で ⚡ を出さない）
+          // 中の Zap リクエストと、受領の署名・書いたのが受け取った人の Zap のサーバーかを確かめたものだけ
+          // （だれでも書ける偽の受領で、大きな額の ⚡ を出さない）。受け取った人は、この投稿を書いた人だけ
+          // （自分宛ての受領に、ほかの人の投稿の e タグを付けて ⚡ を出させない）
           const zap = readZapReceipt(event);
-          if (zap && zap.eventId === postId && zap.sender !== me) emit({ kind: "zap", author, postId, sats: zap.sats });
+          if (!zap || zap.eventId !== postId || zap.sender === me) return;
+          void isGenuineZapReceipt(event, [author]).then((ok) => {
+            if (ok) emit({ kind: "zap", author, postId, sats: zap.sats });
+          });
           return;
         }
         case NDKKind.Text:
@@ -125,7 +131,7 @@ export function usePlazaLive(posts: ReadonlyMap<string, string>, active: boolean
       {
         closeOnEose: false,
         groupable: false,
-        // 数えるだけ（演出に使う返信と Zap は、使う前に確かめる）。端末のキャッシュには残さない
+        // 数えるだけ（演出に使う返信と Zap は、使う前に確かめる。Zap の額は stats.ts が確かめてから足す）。端末のキャッシュには残さない
         skipVerification: true,
         dontSaveToCache: true,
         cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY,

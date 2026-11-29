@@ -490,10 +490,23 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
     }
     return out;
   });
+  /**
+   * 見えている行の id を、わかるものは投稿そのものにする（Zap の受領の受け取った人が作者かを確かめる。stats.ts）。
+   * リポストの中の投稿は、リポストの行（NoteRow）が投稿ごと渡す
+   */
+  const [windowPosts] = useState(() => (ids: string[]): (string | NDKEvent)[] => {
+    const want = new Set(ids);
+    const found = new Map<string, NDKEvent>();
+    for (const it of itemsRef.current) {
+      if (want.has(it.event.id)) found.set(it.event.id, it.event);
+      if (found.size === want.size) break;
+    }
+    return ids.map((id) => found.get(id) ?? id);
+  });
   /** 反応の数を聞き、次に出てくる行の画像を先に読む */
   const [lookAhead] = useState(() => () => {
     const ids = windowIds();
-    if (ids.length > 0) watchStats(ids, meRef.current, windowAuthors());
+    if (ids.length > 0) watchStats(windowPosts(ids), meRef.current, windowAuthors());
     const list = itemsRef.current;
     // 署名を確かめるのは、見えている行とその下 STATS_AHEAD 行だけ（verifyShown.ts。届いた投稿を全部は確かめない一覧のため。
     // 確かめ済みのものは何もしない）。リポストは、まとめた人の分も（名前を出すので）

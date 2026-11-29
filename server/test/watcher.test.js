@@ -3,6 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { normalizeRelayUrl } from "@nostr-dev-kit/ndk";
+
 import { Store } from "../src/store.js";
 import { cleanName, DM_DIGEST_MS, LIMIT, Watcher } from "../src/watcher.js";
 
@@ -238,4 +240,41 @@ test("グループチャット（Marmot）：登録したグループのメッ�
   clock.t += 3 * 60 * 1000 + 1;
   await watcher.handle(msg());
   assert.equal(sent.length, 2);
+});
+
+test("名前・引用・フォロー一覧・Zap の出どころは、サーバーの決めたリレーと、その人自身が足したリレーだけに聞く（ほかの人が足したリレーには聞かない）", async () => {
+  const relay = (url) => ({ url: normalizeRelayUrl(url) });
+  const def = relay("wss://nos.lol");
+  const own = relay("wss://own.example");
+  const added = relay("wss://attacker.example");
+  const OTHER = "d".repeat(64);
+  // NDKRelaySet が使う debug だけ持つ、NDK のまね
+  const debug = Object.assign(() => {}, { extend: () => debug });
+  const ndk = { debug, pool: { relays: new Map([def, own, added].map((r) => [r.url, r])) } };
+  const asked = [];
+  const fetchLatest = async (n, filter, opts) => {
+    asked.push({ filter, relays: [...(opts?.relaySet?.relays ?? [])] });
+    return null;
+  };
+  const { watcher } = setup({ ndk, defaultRelays: ["wss://nos.lol"], fetchLatest, zapProvider: undefined });
+  // own.example は ME が、attacker.example は OTHER が足したリレー
+  watcher.relayPubkeys = new Map([
+    [def.url, new Set([ME, OTHER])],
+    [own.url, new Set([ME])],
+    [added.url, new Set([OTHER])],
+  ]);
+  await watcher.name("b".repeat(64), ME);
+  await watcher.note(NOTE, ME);
+  await watcher.followsOf(ME);
+  assert.equal(await watcher.zapProvider(ME), null);
+  assert.equal(asked.length, 4);
+  for (const a of asked) assert.deepEqual(a.relays, [def, own], JSON.stringify(a.filter));
+  // だれあてか決まっていない読み込みは、サーバーの決めたリレーだけ
+  asked.length = 0;
+  await watcher.name("f".repeat(64));
+  assert.deepEqual(asked[0].relays, [def]);
+  // 読めるリレーがなければ、ほかの人が足したリレーに聞かずに読まない
+  const none = setup({ ndk: { debug, pool: { relays: new Map([[added.url, added]]) } }, defaultRelays: ["wss://nos.lol"], fetchLatest: async () => assert.fail("ほかの人が足したリレーだけのときは聞かない") });
+  none.watcher.relayPubkeys = new Map([[added.url, new Set([OTHER])]]);
+  assert.equal(await none.watcher.followsOf(ME), null);
 });

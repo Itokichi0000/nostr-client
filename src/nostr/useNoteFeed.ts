@@ -258,7 +258,7 @@ export function useNoteFeed(
   // アカウントを切り替えると反応の数は数え直しになるので、表示中の投稿の分を取り直す
   // （見えている行だけを聞く一覧は、一覧のほうが見えている分を聞き直す）
   useEffect(() => {
-    if (!statsWindowRef.current) watchStats([...mapRef.current.keys()], me);
+    if (!statsWindowRef.current) watchStats([...mapRef.current.values()], me);
   }, [me]);
 
   // 決まったリレーから読むフィードで、リレーが後からわかった（コミュニティの定義が届いた）・変わったときも取り直す
@@ -377,10 +377,7 @@ export function useNoteFeed(
       }
       // 見えている行だけを聞く一覧（NoteList）がつないでいるときは、そちらが聞く
       if (!same && !statsWindowRef.current)
-        watchStats(
-          events.map((e) => e.id),
-          meRef.current,
-        );
+        watchStats(events, meRef.current);
     };
     // いま一覧に出ている中で一番新しい時刻（これより新しいものだけを「新着」として溜める）。
     // 届くたびに全部を見直さないよう、覚えておいて、溜めた新着を出したときだけ数え直す
@@ -616,9 +613,10 @@ export function useNoteFeed(
     showPending();
     // 反応の数も取り直す（上のほうだけ・見えている行だけ。全部を一度に取り直すと、リレーに何百もの問い合わせが一度に行く）。
     // 前は忘れるだけで、次に新着が届くまで聞き直していなかった
-    const ids = statsWindowRef.current ? statsWindowRef.current() : stateRef.current.slice(0, REFRESH_STATS).map((e) => e.id);
+    const top = statsWindowRef.current ? null : stateRef.current.slice(0, REFRESH_STATS);
+    const ids = top ? top.map((e) => e.id) : statsWindowRef.current!();
     forgetWatched(ids);
-    watchStats(ids, meRef.current);
+    watchStats(top ?? ids, meRef.current);
     updateRef.current?.({ refreshing: true });
     setNonce((n) => n + 1);
   }, [showPending]);

@@ -1,7 +1,7 @@
 // 投げ銭の瓶（遊び機能 zapJar。初期オフ）：NIP-75 の Zap ゴール（kind 9041）。前に外した Zap ゴール（CLAUDE.md 10-34 章）の作り直し。
 // - 読む：その人のいちばん新しい、まだ締め切っていない瓶（署名を確かめたもの。消したもの（NIP-09）は出さない）。10 分おぼえる
 // - 集まった額：瓶への Zap の受領（kind 9735 の #e）を、readZapReceipt で確かめ、同じ Zap リクエストは 1 回だけ数える（reactMath.ts の sumGoalZaps）。
-//   受領を書いたのが瓶を置いた人の Lightning アドレスのサーバーかも確かめる（zapProvider.ts。開発のリレーでは確かめない）
+//   受領の署名と、受領を書いたのが瓶を置いた人の Lightning アドレスのサーバーかも確かめる（zapProvider.ts。開発のリレーでも確かめる）
 // - 作る：題・目標の額・締め切り（なくてもよい）。relays タグは、この瓶を送るリレー（受領を読む手がかり）
 // - Zap は瓶のイベントへ（いまの Zap の画面 /zap?event=<瓶の id>。払い方は作り直さない）
 import { NDKEvent, NDKKind, NDKSubscriptionCacheUsage } from "@nostr-dev-kit/ndk";
@@ -9,13 +9,13 @@ import { useEffect, useState } from "react";
 
 import { t } from "@/i18n";
 import { GOAL_KIND, goalOpen, goalTags, parseGoal, sumGoalZaps, type Goal } from "@/lib/play/reactMath";
-import { usePrefs } from "@/lib/prefs";
 import { deleteNote, useDeleted } from "./actions";
 import { genuineGate } from "./genuineCopies";
 import { ndk } from "./ndk";
 import { publishFast } from "./publishFast";
 import { publicTargetUrls } from "./publishTargets";
 import { subscribeRole } from "./relayUse";
+import { verified } from "./sigQueue";
 import { signEvent } from "./signers";
 import { readZapReceipt } from "./zapReceipt";
 import { isOwnZapProvider } from "./zapProvider";
@@ -91,7 +91,8 @@ export function useGoalRaised(goal: Goal | null): { sats: number; count: number 
     const accept = async (receipt: NDKEvent) => {
       const zap = readZapReceipt(receipt);
       if (!zap || zap.eventId !== id) return;
-      if (usePrefs.getState().relayMode !== "dev" && !(await isOwnZapProvider(owner, receipt.pubkey))) return;
+      // 受領の署名（購読は確かめずに渡してくる）と、書いたのが瓶の持ち主の Zap のサーバーかを確かめてから数える
+      if (!(await verified(receipt, false)) || !(await isOwnZapProvider(owner, receipt.pubkey))) return;
       if (stopped) return;
       zaps.push({ requestId: zap.requestId, sats: zap.sats, eventId: zap.eventId });
       if (!timer) timer = setTimeout(flush, 150);

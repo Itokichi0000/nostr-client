@@ -1,15 +1,17 @@
 // プロフィールの「Zap」タブ：その人がもらった Zap（その人宛ての受領 kind 9735）を新しい順に。
 // 受領はだれでも作れるので、受領の署名（verified）と、中の Zap リクエストの署名・宛先・金額（readZapReceipt）を確かめる。
 // 受領を書いたのがその人の Lightning アドレスのサーバー（LNURL の nostrPubkey）かも確かめる。ただしサーバーに問い合わせると、
-// 見ている人の IP がそのサーバーにわかるので、設定の「リンクのプレビュー」がオンのときだけ（10-69 章の Mastodon と同じ）
+// 見ている人の IP がそのサーバーにわかるので、設定の「リンクのプレビュー」がオンのときだけ（10-69 章の Mastodon と同じ）。
+// 確かめられないあいだ（checked が false）は、画面は額を出さない（だれでも書ける受領の額なので。2026-11-27）。
+// サーバーは、署名を確かめたいちばん新しい kind 0 の Lightning アドレス（lud16・lud06）から聞く（zapProvider.ts。前は
+// 確かめていないプロフィールの lud16 から聞き、偽のプロフィールの指すサーバーの受領を「確かめた」として出していた）
 import { NDKSubscriptionCacheUsage, type NDKEvent } from "@nostr-dev-kit/ndk";
-import { useProfileValue } from "@nostr-dev-kit/react";
 import { useEffect, useMemo, useState } from "react";
 
 import { usePrefs } from "@/lib/prefs";
 import { ndk } from "./ndk";
 import { verified } from "./sigQueue";
-import { zapProviderPubkey } from "./wallet";
+import { zapProviderOf } from "./zapProvider";
 import { readZapReceipt, type ZapInfo } from "./zapReceipt";
 
 export type ReceivedZap = ZapInfo & { id: string; at: number; signer: string };
@@ -20,22 +22,20 @@ const LIMIT = 300;
 const SLICE_MS = 8;
 
 export function useReceivedZaps(pubkey: string): { zaps: ReceivedZap[]; eose: boolean; checked: boolean } {
-  const profile = useProfileValue(pubkey);
   const previews = usePrefs((p) => p.linkPreviews);
-  const lud16 = typeof profile?.lud16 === "string" && profile.lud16.includes("@") ? profile.lud16.trim() : "";
   const [raw, setRaw] = useState<{ owner: string; list: ReceivedZap[]; eose: boolean }>({ owner: "", list: [], eose: false });
-  const [provider, setProvider] = useState<{ lud16: string; key: string | null | undefined } | null>(null);
+  const [provider, setProvider] = useState<{ owner: string; key: string | null | undefined } | null>(null);
 
   useEffect(() => {
-    if (!previews || !lud16) return;
+    if (!previews) return;
     let alive = true;
-    void zapProviderPubkey(lud16).then((key) => {
-      if (alive) setProvider({ lud16, key });
+    void zapProviderOf(pubkey).then((key) => {
+      if (alive) setProvider({ owner: pubkey, key });
     });
     return () => {
       alive = false;
     };
-  }, [previews, lud16]);
+  }, [previews, pubkey]);
 
   useEffect(() => {
     const found = new Map<string, ReceivedZap>();
@@ -104,7 +104,7 @@ export function useReceivedZaps(pubkey: string): { zaps: ReceivedZap[]; eose: bo
     };
   }, [pubkey]);
 
-  const key = provider && provider.lud16 === lud16 ? provider.key : undefined;
+  const key = previews && provider && provider.owner === pubkey ? provider.key : undefined;
   const zaps = useMemo(() => {
     if (raw.owner !== pubkey) return [];
     // 同じ Zap リクエストを包み直した受領は 1 回だけ（いちばん早いもの）

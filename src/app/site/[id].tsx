@@ -1,4 +1,6 @@
 // nsite（Nostr に置かれた Web サイト）を 1 つ開く。Web 版はこの画面の中に開き、iPhone 版はブラウザで開く。
+// Web 版でも、リンクを開いただけでは読み込まない（押してから。だれでもサイトを置けるので、
+// アプリの画面のふりをした「鍵を入れて」というページを、いきなり出さないように）。開いているあいだは、ほかの人のサイトだと出し続ける
 // id は「kind:公開鍵:名前」（名前はいちばん上のサイトなら空）
 import { useProfileValue } from "@nostr-dev-kit/react";
 import { router, useLocalSearchParams } from "expo-router";
@@ -39,6 +41,8 @@ export default function SiteScreen() {
   const profile = useProfileValue(pubkey);
   const author = displayName(profile, pubkey);
   const [showFiles, setShowFiles] = useState(!canEmbedSite);
+  /** 押して開いたサイトの URL（ほかのサイトに変わったら、また押してから開く） */
+  const [allowedUrl, setAllowedUrl] = useState<string | null>(null);
   const title = site ? siteName(site, author) : "Web";
 
   return (
@@ -103,9 +107,30 @@ export default function SiteScreen() {
                 ))}
               </ScrollView>
             ) : null}
-            {canEmbedSite ? (
+            {canEmbedSite && allowedUrl === site.url ? (
               <View className="flex-1">
+                <View accessibilityRole="alert" className="flex-row items-center gap-[8px] border-b border-line bg-chip px-[14px] py-[6px]">
+                  <Icon name="globe" size={14} tone="sub" />
+                  <Txt tone="hot" className="flex-1 text-[12px] font-bold leading-[17px]">
+                    {t("ほかの人のサイト（{host}）です。ここに秘密鍵（nsec）やパスワードを入れないでください", { host: site.url.replace(/^https:\/\//, "").replace(/\/.*$/, "") })}
+                  </Txt>
+                  <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setAllowedUrl(null)}>
+                    <Txt tone="accent" className="text-[12px] font-bold">
+                      {t("閉じる")}
+                    </Txt>
+                  </Pressable>
+                </View>
                 <SiteFrame url={site.url} title={title} />
+              </View>
+            ) : canEmbedSite ? (
+              <View className="items-center gap-[10px] p-[24px]">
+                <Txt tone="sub" className="text-center text-[13px] leading-[20px]">
+                  {site.url.replace(/^https:\/\//, "")}
+                </Txt>
+                <Txt tone="hot" className="text-center text-[12px] leading-[18px]">
+                  {t("ほかの人が作ったサイトです。Noroshi の画面ではないので、秘密鍵（nsec）やパスワードを入れないでください")}
+                </Txt>
+                <Button variant="primary" icon="globe" label={t("ここでサイトを表示")} onPress={() => setAllowedUrl(site.url)} />
               </View>
             ) : (
               <View className="items-center gap-[10px] p-[24px]">

@@ -19,7 +19,7 @@ import { parseUrl } from "@/lib/urlParts";
 import { createCacheAdapter, noteVerdict, type ForgetForged } from "./cache";
 import { hideForged, unhideForged } from "./hidden";
 import { isDeadRelay, isHeld, onRelayDeadChange, quarantineRelay } from "./relayUse";
-import { hasGenuine, markForged, setOnGenuine, verifyInSlices } from "./sigQueue";
+import { hasGenuine, markForged, setOnGenuine, verified, verifyInSlices } from "./sigQueue";
 // 保存したログインを起動時に作り直せるよう、署名者の種類を先に登録する
 import "./signers";
 
@@ -318,8 +318,11 @@ const RELAY_LIST_SUB_ID = "ndk-relay-list-fetch";
  * - kind 3（フォロー一覧）は取らない。kind 10002 のない人のための古い形の代わりにしか使わないのに、1 つ 20〜50KB あり、
  *   フォロー 300 人で数 MB を受け取って、iPhone（Hermes）では id の計算と署名の確かめだけで 1 つ 30ms ほど、合わせて 10 秒近く
  *   JS のスレッドが埋まっていた（起動のたび・30 分ごと・知らない人のプロフィールを読むたび）
- * - 署名を確かめない。NDK は確かめ終わる前に一覧を使う（asyncSigVerification）ので、確かめても後から気づくだけだった。
- *   使うのは読みに行くリレーを選ぶことだけ（そこから届く投稿は、出すときに確かめる）。確かめていないので端末のキャッシュにも入れない
+ * - NDK には署名を確かめさせない（NDK は確かめ終わる前に一覧を使う。asyncSigVerification）。代わりにここで、一覧（kind 10002）を
+ *   署名の確かめの列（verified）で確かめてから NDK に渡す（2026-11-27）。前は確かめずに渡していて、悪いリレーが
+ *   フォローの人の偽の一覧を返すと、その人の投稿を読みに行く先を、そのリレーの選んだリレーに変えられた（読ませない・
+ *   こちらの IP と、だれを読んでいるかを知られる）。EOSE は、届いた一覧の確かめが終わるまで NDK に渡さない。
+ *   遅れて確かめ終えたものは fillLateRelayLists で入れる。端末のキャッシュには入れない
  * - 端末のキャッシュの「いちばん新しい一覧の時刻より後だけ」をリレーに聞く（addSinceFromCache）のをやめる。
  *   1 人でも新しい一覧を持っていると、キャッシュにない人の一覧はリレーに聞かれず、その人の書き込みリレーがわからなかった。
  *   キャッシュとリレーの両方から読む（NDK はいちばん新しいものを使う）
@@ -344,22 +347,46 @@ function lightRelayListFetch(ndk: NDK) {
     // 公開リレー・携帯の回線では間に合わないことが多く、そのまま 30 分、その人たちの書き込みリレーがわからなかった。
     // 遅れて届いた一覧は、まだ書き込みリレーがわからない人にだけ、ここで入れる
     const newest = new Map<string, NDKEvent>();
+    /** 確かめている途中の一覧 */
+    const checking = new Set<Promise<void>>();
+    /** NDK に EOSE を渡したあと（そこから後に確かめ終えた一覧は、fillLateRelayLists で入れる） */
+    let ended = false;
+    let lateTimer: ReturnType<typeof setTimeout> | null = null;
+    const fillLate = () => {
+      try {
+        fillLateRelayLists(ndk, newest);
+      } catch (err) {
+        console.warn("[noroshi] 遅れて届いたリレー一覧を入れられませんでした", err);
+      }
+    };
     const wrapped = {
       ...handlers,
       onEvent: (e: NDKEvent) => {
-        if (e.kind === 10002) {
-          const prev = newest.get(e.pubkey);
-          if (!prev || (prev.created_at ?? 0) < (e.created_at ?? 0)) newest.set(e.pubkey, e);
-        }
-        handlers.onEvent?.(e);
+        if (e.kind !== 10002) return handlers.onEvent?.(e);
+        const job = verified(e)
+          .catch(() => false)
+          .then((ok) => {
+            checking.delete(job);
+            if (!ok) return;
+            const prev = newest.get(e.pubkey);
+            if (prev && (prev.created_at ?? 0) >= (e.created_at ?? 0)) return;
+            newest.set(e.pubkey, e);
+            if (!ended) return handlers.onEvent?.(e);
+            // EOSE のあとに確かめ終えたもの：まとめて入れる
+            lateTimer ??= setTimeout(() => {
+              lateTimer = null;
+              fillLate();
+            }, 300);
+          });
+        checking.add(job);
       },
       onEose: (sub: NDKSubscription) => {
-        handlers.onEose?.(sub);
-        try {
-          fillLateRelayLists(ndk, newest);
-        } catch (err) {
-          console.warn("[noroshi] 遅れて届いたリレー一覧を入れられませんでした", err);
-        }
+        // 届いた一覧の確かめが終わってから、NDK に EOSE を渡す（NDK は EOSE までに受け取った一覧だけを使う）
+        void Promise.all([...checking]).then(() => {
+          ended = true;
+          handlers.onEose?.(sub);
+          fillLate();
+        });
       },
     };
     return original(list, light, wrapped as never, ...(rest.slice(1) as [never]));

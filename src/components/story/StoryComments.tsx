@@ -166,10 +166,10 @@ function CommentRow({ c, depth, canHeart, onReply }: { c: StoryComment; depth: n
 /** コメントの一覧（返信は親の下）。onReply を渡すと「返信」が出る */
 export function CommentList({ comments, canHeart, onReply, empty }: { comments: StoryComment[]; canHeart: boolean; onReply?: (c: StoryComment) => void; empty: string }) {
   const me = useAccount((s) => s.pubkey);
-  const ids = useMemo(() => comments.filter((c) => !c.sealed && c.event.sig).map((c) => c.id), [comments]);
+  const posts = useMemo(() => comments.filter((c) => !c.sealed && c.event.sig).map((c) => c.event), [comments]);
   useEffect(() => {
-    if (canHeart && ids.length) watchStats(ids, me);
-  }, [ids, me, canHeart]);
+    if (canHeart && posts.length) watchStats(posts, me);
+  }, [posts, me, canHeart]);
   // 返信を親の下に並べる（親が見つからない返信は、いちばん上の段に）
   const rows = useMemo(() => {
     const byId = new Map(comments.map((c) => [c.id, c]));
