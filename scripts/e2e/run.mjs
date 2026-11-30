@@ -157,6 +157,12 @@ function serve() {
       res.end();
       return;
     }
+    // 見回りの宣伝用（TOUR_PROMO=1）：のろしくんのスタンプの絵をアイコンに使う
+    if (pathname.startsWith("/e2e-stamp/")) {
+      res.writeHead(200, { "content-type": "image/png" });
+      fs.createReadStream(path.join(ROOT, "assets/stamps", path.basename(pathname))).pipe(res);
+      return;
+    }
     // 投稿に入れる画像（アプリのアイコンを使う）
     if (pathname.startsWith("/e2e/")) {
       res.writeHead(200, { "content-type": "image/png" });
@@ -544,7 +550,7 @@ function payableInvoice(sats) {
 // play：はじめからオンにしておく遊び機能（{ 機能の id: true }。noroshi.play.v1 に入れる）。playOpts：機能ごとの細かい設定（noroshi.play.opts.v1）
 async function open(u, { width = 390, height = 844, prefs, clock = false, locale = "ja-JP", reducedMotion, play, playOpts, touch = false } = {}) {
   // touch：触る画面のまね（navigator.maxTouchPoints が 1 になる。一覧を横にはらう動き FeedSwipe は、触る画面のときだけ）
-  const ctx = await browser.newContext({ viewport: { width, height }, locale, ...(reducedMotion ? { reducedMotion } : {}), ...(touch ? { hasTouch: true } : {}) });
+  const ctx = await browser.newContext({ viewport: { width, height }, locale, ...(process.env.TOUR_SCALE ? { deviceScaleFactor: Number(process.env.TOUR_SCALE) } : {}), ...(reducedMotion ? { reducedMotion } : {}), ...(touch ? { hasTouch: true } : {}) });
   // clock：あとで時計を進められるようにする（予約送信の確認。時間はふつうに流れる）
   // clock に Date を渡すと、その時刻から始める（深夜の確認など。あとから時計を戻すと、ページのタイマーが止まって見えるため）
   if (clock) await ctx.clock.install(clock instanceof Date ? { time: clock } : undefined);
@@ -601,7 +607,7 @@ async function open(u, { width = 390, height = 844, prefs, clock = false, locale
 
 /** ブラウザ拡張なしで、ログイン画面を開く。terms: false で、利用規約にまだ同意していない端末にする */
 async function openFresh({ width = 390, height = 844, terms = true, locale = "ja-JP", prefs } = {}) {
-  const ctx = await browser.newContext({ viewport: { width, height }, locale });
+  const ctx = await browser.newContext({ viewport: { width, height }, locale, ...(process.env.TOUR_SCALE ? { deviceScaleFactor: Number(process.env.TOUR_SCALE) } : {}) });
   // prefs：はじめから入れておく設定（足あと・「見ました」のように、はじめはオフのものを確かめるとき）
   if (prefs) await ctx.addInitScript((p) => localStorage.getItem("sats-os-nostr.prefs") || localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: p, version: 1 })), prefs);
   if (terms) await ctx.addInitScript(() => localStorage.getItem("noroshi.terms") || localStorage.setItem("noroshi.terms", "1"));
@@ -7628,7 +7634,7 @@ test("Amethyst・通知と投稿：知らない種類は alt の文と「ほか�
   return page;
 });
 
-test("Amethyst・通知と投稿：橋渡しされた投稿（NIP-48）に「ActivityPub から」、件名（NIP-14）は太字で、スレッドの主役に「via ○○」。アプリの名前（client タグ）は設定でオンにしたときだけ付ける", async () => {
+test("Amethyst・通知と投稿：橋渡しされた投稿（NIP-48）に「ActivityPub から」、件名（NIP-14）は太字で、一覧にもスレッドにも「via ○○」。アプリの名前（client タグ）は初めから付け、設定でオフにすると付けない", async () => {
   const me = user("e2e-am-meta-me");
   const friend = user("e2e-am-meta-friend");
   for (const u of [me, friend]) await profile(u);
@@ -7638,12 +7644,12 @@ test("Amethyst・通知と投稿：橋渡しされた投稿（NIP-48）に「Act
   const page = await open(me);
   await until(async () => (await page.getByLabel("ActivityPub から橋渡しされた投稿。元の投稿を開く").count()) > 0, "橋渡しされた投稿に「ActivityPub から」の札が出ない", 15_000);
   await until(() => visible(page, "今日のお知らせ"), "件名（subject）が出ない", 15_000);
-  if (await visible(page, "via Amethyst")) throw new Error("一覧の行にまで「via ○○」を出した（スレッドの主役だけ）");
+  await until(() => visible(page, "via Amethyst"), "一覧の行に「via Amethyst」が出ない", 15_000);
   await page.goto(`${BASE}/thread/${subj.id}`);
   await until(() => visible(page, "via Amethyst"), "スレッドの主役に「via Amethyst」が出ない", 15_000);
   if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "am-meta-thread.png") });
 
-  // 自分の投稿：初めはアプリの名前を付けない。設定でオンにすると ["client","Noroshi"]
+  // 自分の投稿：初めから ["client","Noroshi"] を付ける。設定でオフにすると付けない
   const post = async (text) => {
     await page.goto(`${BASE}/compose`);
     await page.locator("textarea").first().fill(text);
@@ -7651,12 +7657,12 @@ test("Amethyst・通知と投稿：橋渡しされた投稿（NIP-48）に「Act
     await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === text), `「${text}」が上がらない`, 15_000);
     return (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content === text);
   };
-  const plain = await post("アプリの名前なしの投稿");
-  if (plain.tags.some((t) => t[0] === "client")) throw new Error("設定がオフなのに client タグを付けた");
+  const named = await post("アプリの名前つきの投稿");
+  if (!named.tags.some((t) => t[0] === "client" && t[1] === "Noroshi")) throw new Error("初めの設定で client タグが付かない");
   await page.goto(`${BASE}/settings?section=posting`);
   await page.getByRole("switch", { name: "アプリの名前を付ける" }).click();
-  const named = await post("アプリの名前つきの投稿");
-  if (!named.tags.some((t) => t[0] === "client" && t[1] === "Noroshi")) throw new Error("設定をオンにしても client タグが付かない");
+  const plain = await post("アプリの名前なしの投稿");
+  if (plain.tags.some((t) => t[0] === "client")) throw new Error("設定をオフにしても client タグを付けた");
   return page;
 });
 
@@ -12904,8 +12910,12 @@ if (process.env.TOUR) {
     fs.mkdirSync(dir, { recursive: true });
     const me = user("見回りの人");
     const friend = user("のろし友だち");
-    await publish(me, { kind: 0, content: JSON.stringify({ name: "のろし", about: "Nostr と Bitcoin が好き。Noroshi を作っています 🔥", website: "https://example.com", lud16: "me@example.com", nip05: "_@example.com", picture: `${BASE}/e2e/icon-192.png`, banner: `${BASE}/e2e/noroshi-art.png` }) });
-    await publish(friend, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: friend.name, picture: `${BASE}/e2e/icon-192.png`, banner: `${BASE}/e2e/noroshi-art.png` }) });
+    // 宣伝用の写真（TOUR_PROMO=1）：人ごとにアイコンを変え、マウスの位置で小窓が出ないようにし、友だちの DM 用リレーも出す
+    const PROMO = !!process.env.TOUR_PROMO;
+    const pic = (stamp) => (PROMO ? `${BASE}/e2e-stamp/${stamp}.png` : `${BASE}/e2e/icon-192.png`);
+    await publish(me, { kind: 0, content: JSON.stringify({ name: "のろし", about: "Nostr と Bitcoin が好き。Noroshi を作っています 🔥", website: "https://example.com", lud16: "me@example.com", nip05: "_@example.com", picture: pic("hodl"), banner: `${BASE}/e2e/noroshi-art.png` }) });
+    await publish(friend, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: friend.name, picture: pic("kanpai"), banner: `${BASE}/e2e/noroshi-art.png` }) });
+    if (PROMO) await dmRelays(friend, [RELAY]);
     await contacts(me, [friend]);
     // バッジ（NIP-58）が写るように：見回りの人が作ったバッジを友だちに贈り、友だちは飾っている。友だちからも 1 つもらっている
     const tourBadges = ["のろし会 参加", "丘の上の見張り番", "はじめての Zap", "朝の焚き火", "星座づくり", "連投の達人"];
@@ -12941,8 +12951,10 @@ if (process.env.TOUR) {
     await publish(friend, story("朝の焚き火"));
     await publish(friend, { kind: 30315, content: "☕ 休憩中", tags: [["d", "general"], ["expiration", String(now() + 3600)]] });
     const others = ["みか", "とむ", "サトコ"].map((n) => user(n));
-    for (const o of others) {
-      await profile(o);
+    const otherPics = ["ohayo", "zap", "suki"];
+    for (const [i, o] of others.entries()) {
+      if (PROMO) await publish(o, { kind: 0, created_at: now() - 3600, content: JSON.stringify({ name: o.name, picture: pic(otherPics[i]) }) });
+      else await profile(o);
       await publish(o, story(`${o.name} の Kemuri`));
     }
     // 広場の話の輪が写るように（TOUR_PLAZA=1 のとき）：同じタグ・同じことば・あいさつ・同じ投稿への返信と、話題のない人
@@ -12990,6 +13002,7 @@ if (process.env.TOUR) {
     const page = await open(me, { width: Number(process.env.TOUR_W ?? 390), height: Number(process.env.TOUR_H ?? 844), prefs: { ...(process.env.TOUR_ACCENT ? { accent: process.env.TOUR_ACCENT } : {}), ...JSON.parse(process.env.TOUR_PREFS || "{}") } });
     const routes = (process.env.TOUR_ROUTES ?? "/,/me,/alerts,/dm,/settings,/search,/discover,/communities,/groups,/constellation,/events,/live,/live-new,/scheduled,/drafts,/stamps,/saved,/footprints,/profile-edit,/compose,/highlights,/account-add,/home-feeds,/close-friends,/story-new,/user/ME,/user/FRIEND,/thread/NOTE,/dm/FRIEND").split(",").map((r) => r.replace("ME", me.pk).replace("FRIEND", friend.pk).replace("NOTE", first.id));
     for (const r of routes) {
+      if (PROMO) await page.mouse.move(2, 2);
       await page.goto(`${BASE}${r}`);
       await sleep(2500);
       const name = r === "/" ? "home" : r.replace(/^\//, "").replace(/[/[\]]/g, "_").slice(0, 40);
@@ -13106,6 +13119,70 @@ if (process.env.TOUR) {
       await page.mouse.up();
       await sleep(500);
       await page.screenshot({ path: path.join(dir, "media-draw.png") });
+    }
+    // 落書きで返信・手描きスタンプ（TOUR_DOODLE=1 のとき）：描いているところと、上げたあと
+    if (process.env.TOUR_DOODLE) {
+      const dp = await open(me, { width: Number(process.env.TOUR_W ?? 390), height: Number(process.env.TOUR_H ?? 844), prefs: { mediaServer: `${BASE}/blossom`, ...JSON.parse(process.env.TOUR_PREFS || "{}") } });
+      const shot = async (name) => {
+        await dp.mouse.move(2, 2);
+        await sleep(600);
+        await dp.screenshot({ path: path.join(dir, `${name}.png`) });
+      };
+      // 点の列を 1 本の線でなぞる（x, y は紙の中の割合）
+      const line = async (box, pts) => {
+        await dp.mouse.move(box.x + box.width * pts[0][0], box.y + box.height * pts[0][1]);
+        await dp.mouse.down();
+        for (const [x, y] of pts.slice(1)) await dp.mouse.move(box.x + box.width * x, box.y + box.height * y, { steps: 3 });
+        await dp.mouse.up();
+      };
+      const ring = (cx, cy, rx, ry, from = 0, to = Math.PI * 2, n = 28) => Array.from({ length: n + 1 }, (_, i) => from + ((to - from) * i) / n).map((a) => [cx + rx * Math.cos(a), cy + ry * Math.sin(a)]);
+      const heart = (cx, cy, s, ar = 1) => Array.from({ length: 41 }, (_, i) => (i / 40) * Math.PI * 2).map((t) => [cx + (s * 16 * Math.sin(t) ** 3) / 17, cy - (s * ar * (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t))) / 17]);
+      // 落書きで返信：友だちの「勉強会」の投稿に、にっこり顔とハートを描いて返す
+      const target = await publish(friend, { kind: 1, created_at: now() - 200, content: "今夜は駅前でハードウェアウォレットの勉強会。セルフカストディを始めたい人ぜひ来てください #bitcoin", tags: [["t", "bitcoin"]] });
+      await openDoodleReply(dp, target.id);
+      let box = await doodlePaper(dp);
+      await dp.getByLabel("筆の色：朱").click();
+      await dp.getByLabel("筆の太さ：太い").click();
+      await line(box, ring(0.8, 0.72, 0.09, 0.15));
+      await line(box, [[0.77, 0.66], [0.77, 0.69]]);
+      await line(box, [[0.83, 0.66], [0.83, 0.69]]);
+      await line(box, ring(0.8, 0.74, 0.05, 0.07, 0.15 * Math.PI, 0.85 * Math.PI, 12));
+      await line(box, heart(0.6, 0.78, 0.06, 1.6));
+      await line(box, [[0.08, 0.9], [0.3, 0.88], [0.5, 0.91]]);
+      await shot("doodle-reply-draw");
+      const reply = await attachAndReply(dp, me, "行きます！🔥");
+      await dp.goto(`${BASE}/thread/${target.id}`);
+      await sleep(6000);
+      await shot("doodle-reply-thread");
+      await dp.goto(`${BASE}/thread/${reply.id}`);
+      await sleep(6000);
+      await shot("doodle-reply-post");
+      // 手描きスタンプ：のろし（たき火と煙）を描いてスタンプにし、リアクションに使う
+      await dp.goto(`${BASE}/stamps`);
+      await dp.getByRole("button", { name: "描いて作る" }).click();
+      box = await doodlePaper(dp);
+      await dp.getByLabel("筆の色：朱").click();
+      await dp.getByLabel("筆の太さ：太い").click();
+      await line(box, [[0.5, 0.85], [0.38, 0.7], [0.42, 0.58], [0.48, 0.66], [0.5, 0.48], [0.6, 0.62], [0.62, 0.72], [0.5, 0.85]]);
+      await line(box, [[0.3, 0.88], [0.7, 0.88]]);
+      await line(box, [[0.52, 0.42], [0.46, 0.34], [0.54, 0.26], [0.46, 0.18], [0.52, 0.1]]);
+      await line(box, ring(0.78, 0.25, 0.08, 0.08));
+      await line(box, [[0.18, 0.3], [0.22, 0.22], [0.26, 0.3], [0.22, 0.38], [0.18, 0.3]]);
+      await shot("stamp-draw");
+      await dp.getByRole("button", { name: "スタンプにする" }).click();
+      await until(async () => (await dp.getByLabel("スタンプの画像を選び直す").count()) > 0, "描いた絵が、スタンプの画像に入らない");
+      await dp.getByLabel("スタンプの名前").fill("noroshi_fire");
+      await dp.getByText("スタンプを足す").click();
+      await until(async () => (await dp.getByLabel(":noroshi_fire: を外す").count()) > 0, "足したスタンプが一覧に出ない", 15_000);
+      await shot("stamp-list");
+      await dp.goto(`${BASE}/thread/${target.id}`);
+      await sleep(2500);
+      await dp.getByLabel(/^リアクション \d+件。押すと絵文字/).first().click();
+      await sleep(1200);
+      await shot("stamp-picker");
+      await dp.getByLabel(":noroshi_fire:").first().click();
+      await sleep(3000);
+      await shot("stamp-reaction");
     }
     // リアクションのピッカー（TOUR_PICKER=1 のとき）
     if (process.env.TOUR_PICKER) {

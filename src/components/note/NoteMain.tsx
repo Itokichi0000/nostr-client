@@ -2,7 +2,7 @@
 // - 件名（NIP-14 の subject）：本文の上に太字で
 // - 書き直し（kind 1010）：書いた本人のいちばん新しい版の中身で出し、「編集済み」の札（押すと前の版の一覧）
 // - ほかの SNS から橋渡しされた投稿（NIP-48 の proxy）：「ActivityPub から」などの札と、元の投稿へのリンク
-// - 投稿に使ったアプリ（NIP-89 の client）：スレッドの主役の下に小さく「via ○○」
+// - 投稿に使ったアプリ（NIP-89 の client）：本文の下に小さく「via ○○」（一覧でもスレッドでも）
 // - 本文をそのまま読む種類でないもの：KindCards.tsx のカード（コード・ファイル・Wiki・alt）
 import type { NDKEvent } from "@nostr-dev-kit/ndk";
 import { router } from "expo-router";
@@ -71,9 +71,9 @@ function Chip({ icon, label, a11y, onPress }: { icon: "edit" | "globe"; label: s
 }
 
 /** 本文の下の札（編集済み・橋渡し・via） */
-function Marks({ event, edited, focus }: { event: NDKEvent; edited: boolean; focus?: boolean }) {
+function Marks({ event, edited }: { event: NDKEvent; edited: boolean }) {
   const proxy = useMemo(() => proxyOf(event.tags), [event.tags]);
-  const client = focus ? clientOf(event.tags) : "";
+  const client = useMemo(() => clientOf(event.tags), [event.tags]);
   if (!edited && !proxy && !client) return null;
   return (
     <View className="flex-row flex-wrap items-center gap-[6px]">
@@ -124,7 +124,7 @@ export const NoteMain = memo(function NoteMain({ event, focus, ...rest }: Conten
       ) : (
         <NoteContent event={shown} lead={focus} {...rest} />
       )}
-      <Marks event={event} edited={!!edit} focus={focus} />
+      <Marks event={event} edited={!!edit} />
     </>
   );
 });

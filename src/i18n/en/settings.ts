@@ -3,7 +3,7 @@ import type { Dict } from "../index";
 import { plural } from "../plural";
 
 const settings: Dict = {
-  "アプリの名前を付けると、どのアプリを使っているかがほかの人にわかります（初めはオフ）。": "Adding the app name lets others see which app you use (off by default).",
+  "アプリの名前を付けると、どのアプリを使っているかがほかの人にわかります。": "Adding the app name lets others see which app you use.",
   "ほかの人のアプリに「via Noroshi」と出ます": "Other apps show \"via Noroshi\"",
   // ── 色と投稿の見た目（look.tsx）
   "人のプロフィールの形": "Profile layout for others",

@@ -9,7 +9,7 @@ import { kv } from "./kv";
 export type EditMode = "edit" | "rewrite";
 
 type PostOptions = {
-  /** 投稿にアプリの名前（Noroshi）を付ける（NIP-89 の client タグ）。どのアプリから書いたかがほかの人にわかるので、初めはオフ */
+  /** 投稿にアプリの名前（Noroshi）を付ける（NIP-89 の client タグ）。どのアプリから書いたかがほかの人にわかる。初めはオン（設定 → 投稿 で外せる） */
   clientTag: boolean;
   /** 書き直しの初めの出し方 */
   editMode: EditMode;
@@ -18,7 +18,7 @@ type PostOptions = {
   set: (p: Partial<Omit<PostOptions, "set">>) => void;
 };
 
-const DEFAULTS = { clientTag: false, editMode: "edit" as EditMode, syncDrafts: false };
+const DEFAULTS = { clientTag: true, editMode: "edit" as EditMode, syncDrafts: false };
 
 /** 他の版・壊れた値を初めの値に戻す */
 function clean(v: unknown): typeof DEFAULTS {
