@@ -1,0 +1,13 @@
+# Android APK の候補を手動で作る。Zapstore への公開はこのワークフローでは行わない。
+name: Zapstore APK candidate
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  build_android:
+    name: Build Android APK
+    type: build
+    params:
+      platform: android
+      profile: android-apk

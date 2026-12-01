@@ -28,8 +28,13 @@ yarn-error.*
 .e2e-out/
 .e2e-desktop-app/
 .soak-outbox-dist/
+/robotbattle/
+/zapstore-build/
 /desktop/
 /server/
+# ローカルで生成したネイティブの作業ファイル（iOS vendor は pod install 時に取得）
+/modules/*/android/build/
+/modules/moq-audio/ios/vendor/
 # nsyte の作業ファイル（署名者の情報など）と、作業用の写し
 site/.nsite/
 .claude/worktrees/

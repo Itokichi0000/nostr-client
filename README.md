@@ -4,10 +4,11 @@
 
 # Noroshi（のろし）
 
-自分専用の Nostr クライアント。iPhone・Android・Web・Mac で動きます。見た目は Misskey のような一般的な SNS の形を土台に、押せるのろしスタンプや Kemuri（ストーリー）、広場などの個性を足しています。
+日本語と英語で使える Nostr クライアント。iPhone・Android・Web・Mac で動きます。見た目は Misskey のような一般的な SNS の形を土台に、押せるのろしスタンプや Kemuri（ストーリー）、広場などの個性を足しています。
 
 名前は「狼煙（のろし）」から。丘から丘へ合図を中継していく狼煙を、中央サーバーを持たずにリレーが投稿を運ぶ Nostr になぞらえています。
 企画・仕様・作業ルールは [`CLAUDE.md`](./CLAUDE.md) にまとめてあります。
+コードは [MIT License](./LICENSE) で公開します。セキュリティの問題は [SECURITY.md](./SECURITY.md) の方法で非公開で知らせてください。
 
 ## できること
 
@@ -496,7 +497,6 @@ main に入る → 点検（型・Lint・iPhone だけの動き）
 6. **Android のパッケージ名**：`app.json` の `android.package` は `com.matthew.noroshi`（2026-11-26 に仮の `com.example.satsosnostr` から変えた）。Zapstore はこの名前でアプリを見分けるので、もう変えない（変えると別のアプリになり、更新が届かない）
 7. **暗号の輸出の申告**：`app.json` の `ios.config.usesNonExemptEncryption` は `false`。DM の暗号化（NIP-44・AES-GCM）は、ふつうのメッセージアプリと同じ「申告が要らない暗号」に当たる考えで `false` にしています。フランスなど一部の国に配るときは、App Store Connect の「輸出コンプライアンス」の案内を確かめる【要確認】
 8. **App のプライバシー**：開発者は集めていませんが、アプリの更新（expo-updates）は起動のたびに Expo に IP アドレスと端末ごとの番号を送ります（プライバシーポリシーの 3 に書いた）。Expo の案内（「App Store のプライバシーの質問」）を見て、「データを収集していない」でよいかを確かめる【要確認】
-9. **点検用の写し（`noroshi-review`）**：いまは**公開**になっています。点検の人だけに見せるなら、GitHub の Settings → General → Danger Zone →「Change visibility」で Private にしてから招待する（公開のままだと、見つかった弱いところを issue に書くと誰でも読めます）
 
 ### うまくいかないとき
 
@@ -646,6 +646,7 @@ Android 版は Nostr のアプリストア [Zapstore](https://zapstore.dev) で�
 - **パッケージ名と署名の鍵（EAS が預かっている `android-apk` の鍵）は、もう変えない**。変えると別のアプリになり、入れた人に更新が届かない
 - Zapstore に出すのは EAS の鍵で署名した APK だけ。`scripts/android.sh`（この Mac の鍵）で入れた端末には上書きできないので、自分の端末も Zapstore 版に入れ替える
 - 秘密のもの（キーストア・そのパスワード・`SIGN_WITH`）は、リポジトリにも、Claude などの道具にも渡さない。自分のターミナルで打つ
+- 公開前に、このソースのリポジトリ `https://github.com/Itokichi0000/nostr-client` が誰でも開けることを確かめる
 
 **最初の 1 回だけ**
 

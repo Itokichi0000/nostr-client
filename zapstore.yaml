@@ -2,8 +2,10 @@
 # 手順は README の「Zapstore に出す」。秘密の値（SIGN_WITH・キーストア）はこのファイルにも Git にも入れない。
 # パッケージ名（com.matthew.noroshi）と APK の署名の鍵は、出したあとは変えない（変えると別のアプリになり、更新が届かない）。
 
-# コードのリポジトリはまだ非公開なので、EAS で作った APK を手元から出す（zsp が Blossom に上げる）。
+# 公開前に、このソースのリポジトリを Public にしてリンクが開けることを確かめる。
+# APK は EAS で作り、手元から出す（zsp が Blossom に上げる）。
 # 置き場は .gitignore 済み。新しい版を出すたびに、この名前で置き直す。
+repository: https://github.com/Itokichi0000/nostr-client
 release_source: ./zapstore-build/noroshi.apk
 
 name: Noroshi
@@ -32,7 +34,6 @@ images:
   - ./docs/zapstore/04_profile.png
   - ./docs/zapstore/10_kemuri.png
   - ./docs/zapstore/06_compose.png
-  - ./docs/zapstore/09_live.png
   - ./docs/zapstore/08_constellation.png
 release_notes: ./docs/zapstore/release-notes.md
 supported_nips: ["01", "06", "17", "22", "23", "30", "37", "44", "46", "51", "52", "55", "57", "59", "62", "89"]
