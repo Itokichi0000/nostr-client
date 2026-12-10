@@ -601,6 +601,34 @@ async function open(u, { width = 390, height = 844, prefs, clock = false, locale
 }
 
 /**
+ * ログインの記録（NDK のセッション）を読む。Web 版は暗号化して置く（lib/atRest.ts：IndexedDB の鍵・AES-GCM・置き場の名前を
+ * 一緒に確かめる）ので、ページの中でその鍵で開いて読む。前の版の平文ならそのまま読む
+ */
+const readSessions = (page) =>
+  page.evaluate(async () => {
+    const raw = localStorage.getItem("ndk-saved-sessions");
+    if (!raw) return [];
+    if (!raw.startsWith("enc1:")) return JSON.parse(raw);
+    const db = await new Promise((res, rej) => {
+      const r = indexedDB.open("noroshi-keys", 1);
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+    const key = await new Promise((res, rej) => {
+      const q = db.transaction("keys", "readonly").objectStore("keys").get("at-rest-v1");
+      q.onsuccess = () => res(q.result);
+      q.onerror = () => rej(q.error);
+    });
+    db.close();
+    const bin = Uint8Array.from(atob(raw.slice(5)), (c) => c.charCodeAt(0));
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bin.subarray(0, 12), additionalData: new TextEncoder().encode("ndk-saved-sessions") }, key, bin.subarray(12));
+    return JSON.parse(new TextDecoder().decode(plain));
+  });
+
+/** ログインの記録を書き換える（前の版の平文の形で置く。アプリは次に開いたときに読んで、暗号化して置き直す） */
+const writeSessions = (page, list) => page.evaluate((l) => localStorage.setItem("ndk-saved-sessions", JSON.stringify(l)), list);
+
+/**
  * Web 版はログインの記録を暗号化してから置く（lib/sealedKv.ts。暗号化は少しあとで終わる）。
  * ログインした直後に読み込み直す（page.reload・page.goto）と、置き終わる前にページが消えてログインが残らないので、
  * 置き終わるまで待つ。わざと置き場を壊す確かめもあるので、置けなくても 5 秒で先へ進む
@@ -723,11 +751,9 @@ test("保存したログインを読み込めないときも、ボタンを隠�
   const me = user("e2e-lost-signer");
   const page = await open(me);
   // 保存した署名者を、作り直せない形にする（iPhone で起きていた「黙って読み取り専用になる」の再現）
-  await page.evaluate(() => {
-    const list = JSON.parse(localStorage.getItem("ndk-saved-sessions") ?? "[]");
-    for (const s of list) s.signerPayload = JSON.stringify({ type: "e2e-broken", payload: "" });
-    localStorage.setItem("ndk-saved-sessions", JSON.stringify(list));
-  });
+  const list = await readSessions(page);
+  for (const s of list) s.signerPayload = JSON.stringify({ type: "e2e-broken", payload: "" });
+  await writeSessions(page, list);
   await page.reload();
   await until(() => visible(page, "ログインを読み込めませんでした"), "署名者を読み込めなかったことを知らせない", 15_000);
   await page.goto(`${BASE}/profile`);
@@ -12732,16 +12758,14 @@ test("ブラウザ拡張のログイン：開き直したとき、拡張で別�
   const me = user("e2e-nip07-restore-me");
   const other = user("e2e-nip07-restore-other");
   const page = await open(me);
-  const sessions = () => page.evaluate(() => JSON.parse(localStorage.getItem("ndk-saved-sessions") ?? "[]"));
+  const sessions = () => readSessions(page);
   const payloadOf = (list) => JSON.parse(list.find((s) => s.pubkey === me.pk)?.signerPayload ?? "{}");
   await until(async () => payloadOf(await sessions()).payload === me.pk, "ブラウザ拡張のログインの記録に、公開鍵が入っていない");
   // 前の版の記録（公開鍵なし）にして、拡張で別のアカウントを選んだことにする
-  await page.evaluate(() => {
-    const list = JSON.parse(localStorage.getItem("ndk-saved-sessions") ?? "[]");
-    for (const s of list) s.signerPayload = JSON.stringify({ type: "nip07", payload: "" });
-    localStorage.setItem("ndk-saved-sessions", JSON.stringify(list));
-    localStorage.setItem("e2e-nip07-switched", "1");
-  });
+  const list = await readSessions(page);
+  for (const s of list) s.signerPayload = JSON.stringify({ type: "nip07", payload: "" });
+  await writeSessions(page, list);
+  await page.evaluate(() => localStorage.setItem("e2e-nip07-switched", "1"));
   await page.context().addInitScript((pk) => {
     if (localStorage.getItem("e2e-nip07-switched")) window.nostr.getPublicKey = async () => pk;
   }, other.pk);
