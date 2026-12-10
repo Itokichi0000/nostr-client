@@ -56,3 +56,6 @@ yarn-error.*
 site/.nsite/*
 !site/.nsite/config.json
 .claude/worktrees/
+
+# Tor の本体（iPhone）。prebuild のときに plugins/withTorFramework.js が取ってきて確かめる
+modules/noroshi-tor/ios/vendor/
