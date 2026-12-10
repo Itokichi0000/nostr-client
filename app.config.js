@@ -10,6 +10,8 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { withAndroidManifest, withAppDelegate, withFinalizedMod, withInfoPlist } = require("expo/config-plugins");
+// iPhone の Tor の本体（tor.xcframework）を prebuild のときに取ってきて確かめる（docs/notes/tor-native.md・CLAUDE.md 10-120 章）
+const withTorFramework = require("./plugins/withTorFramework");
 
 // 名刺の交換の NFC カード（satsosnostr://meet/…）にかざすと、Android が Noroshi を開くように（2026-11-19。lib/nfc.ts）。
 // app.json の intentFilters は action の頭に android.intent.action. を付けてしまうので、ここで足す
@@ -115,6 +117,6 @@ module.exports = ({ config }) => {
     ios: { ...config.ios, bundleIdentifier },
     android: { ...config.android, package: androidPackage },
     extra: { ...config.extra, buildId: buildId() },
-    plugins: [withUnusedPurposes, ...(config.plugins ?? []), withSceneDelegate, withNfcMeetIntent, ...(pushEnabled ? [] : [withoutPush])],
+    plugins: [withUnusedPurposes, ...(config.plugins ?? []), withSceneDelegate, withNfcMeetIntent, withTorFramework, ...(pushEnabled ? [] : [withoutPush])],
   };
 };
