@@ -53,6 +53,7 @@ import { forgetEmojiDex } from "@/lib/play/emojiDexStore";
 import { forgetOnThisDay } from "@/components/scene2/onThisDay";
 import { cancelDailyFireNotice } from "@/lib/play/dailyFire";
 import { cancelBackgroundPosts } from "@/components/compose/undoSend";
+import { forgetFeedSnapshots } from "@/nostr/useNoteFeed";
 
 const DRAFTS_KEY = "noroshi.drafts.v1";
 
@@ -96,6 +97,8 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   forgetOnThisDay(pubkey);
   // ホームの「おすすめ」の手がかり（フォローのフォローの数を端末に置いている）
   forgetForYou(pubkey);
+  // ホームのタブを切り替えたときに覚えた、離れたフィードの投稿（メモリの中だけ。nostr/useNoteFeed.ts）
+  forgetFeedSnapshots();
   forgetBlockedRelays(pubkey);
   forgetMuteSync(pubkey);
   forgetPrivateTags(pubkey);
