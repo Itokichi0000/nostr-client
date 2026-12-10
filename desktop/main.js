@@ -28,7 +28,8 @@ const {
 } = require("electron");
 
 const keyops = require("./keyops");
-const { isPublicHost, pinnedRequest } = require("./netguard");
+const { isPublicHost, pinnedRequest, socksHostAllowed } = require("./netguard");
+const { createTorManager } = require("./tor");
 
 const SCHEME = "app";
 const HOST = "noroshi";
@@ -75,6 +76,29 @@ const TESTING = !!testEnv("NOROSHI_USER_DATA");
 global.__noroshi = { badge: 0, notifications: [] };
 // 自動の確認では、毎回まっさらな保存先を使う
 if (TESTING) app.setPath("userData", path.resolve(testEnv("NOROSHI_USER_DATA")));
+
+// ─── Tor（第 1 段。desktop/tor.js） ───────────────────────────
+// オンにしたまま開いたときは、ready より前に Chromium の名前の問い合わせを止める（prepare）。画面を開く前に行き止まりのプロキシにする（boot）
+const tor = createTorManager({
+  app,
+  session,
+  baseDir: __dirname,
+  testEnv,
+  onStatus: (status) => {
+    if (win && !win.isDestroyed()) win.webContents.send("tor:status", status);
+  },
+  eachWebContents: (fn) => {
+    for (const wc of require("electron").webContents.getAllWebContents()) fn(wc);
+  },
+});
+tor.prepare();
+
+/** アプリ本体から外へ送るときの Tor の決まり：つながっていなければ送らない、つながっていれば Tor の socks で送る */
+function torRequestOptions() {
+  const mode = tor.netMode();
+  if (mode.kind === "blocked") throw new Error("Tor につながるまで、外への通信を止めています");
+  return mode.kind === "tor" ? { socks: mode.socks } : {};
+}
 
 protocol.registerSchemesAsPrivileged([
   { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
@@ -589,7 +613,9 @@ async function blossomBase(base) {
   // 自動の確認だけは、同じパソコンの http を許す（作ったアプリでは読まない）
   const local = testEnv("NOROSHI_ALLOW_LOCAL_BLOSSOM") === "1" && url.protocol === "http:" && /^(localhost|127\.0\.0\.1)$/.test(url.hostname);
   if (url.username || url.password || url.search || url.hash) return null;
-  if (!local && (url.protocol !== "https:" || !(await isPublicHost(url.hostname)))) return null;
+  // Tor を通すとき・Tor を待っているときは、このパソコンで名前を引かない（名前の問い合わせが Tor の外に漏れる）。形だけで確かめる
+  const viaTor = tor.netMode().kind !== "direct";
+  if (!local && (url.protocol !== "https:" || !(viaTor ? socksHostAllowed(url.hostname) : await isPublicHost(url.hostname)))) return null;
   return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
 }
 
@@ -603,6 +629,12 @@ ipcMain.handle("blossom:upload", guarded(async (_e, req) => {
   if (typeof hash !== "string" || !HEX64.test(hash) || crypto.createHash("sha256").update(bytes).digest("hex") !== hash) {
     throw new Error("ファイルのハッシュが合いません");
   }
+  let viaTor;
+  try {
+    viaTor = torRequestOptions();
+  } catch (e) {
+    return { status: 0, reason: String(e?.message ?? e).slice(0, 200), body: "" };
+  }
   try {
     // 確かめた番地に固定して送る（net.fetch は名前を引き直すので、そのあいだに家の中へ向け直されうる）。
     // 転送（redirect）は受けない（家の中の機械へ回されないように）。返事は先頭 64KB だけ読む
@@ -613,7 +645,8 @@ ipcMain.handle("blossom:upload", guarded(async (_e, req) => {
       timeoutMs: UPLOAD_TIMEOUT_MS,
       maxBytes: 65536,
       truncate: true,
-      allowLocalHttp: testEnv("NOROSHI_ALLOW_LOCAL_BLOSSOM") === "1",
+      allowLocalHttp: testEnv("NOROSHI_ALLOW_LOCAL_BLOSSOM") === "1" && !viaTor.socks,
+      ...viaTor,
     });
     const reason = res.headers["x-reason"];
     return { status: res.status, reason: String(Array.isArray(reason) ? reason[0] : (reason ?? "")).slice(0, 300), body: res.body.toString("utf8") };
@@ -636,7 +669,8 @@ ipcMain.handle("lnurl:get", guarded(async (_e, raw) => {
   }
   if (url.protocol !== "https:" || url.username || url.password || url.hash || url.href.length > 2048) return { status: 0, body: "" };
   try {
-    const res = await pinnedRequest(url.href, { headers: { Accept: "application/json" }, timeoutMs: 8000, maxBytes: LNURL_MAX_BYTES });
+    // Tor をオンにしているときは Tor を通す（つながっていなければ送らない）
+    const res = await pinnedRequest(url.href, { headers: { Accept: "application/json" }, timeoutMs: 8000, maxBytes: LNURL_MAX_BYTES, ...torRequestOptions() });
     return { status: res.status, body: res.body.toString("utf8") };
   } catch {
     return { status: 0, body: "" };
@@ -659,6 +693,8 @@ ipcMain.handle("site:head", guarded(async (_e, raw) => {
   const host = url.hostname.toLowerCase();
   if (url.protocol !== "https:" || url.username || url.password || url.port) return null;
   if (!host.endsWith(`.${SITE_GATEWAY}`) || !/^[a-z0-9-]+$/.test(host.slice(0, -SITE_GATEWAY.length - 1))) return null;
+  // net.fetch は画面と同じプロキシ（Tor）を通る。Tor を待っているあいだは送らない（行き止まりのプロキシでも止まるが、先に断る）
+  if (tor.netMode().kind === "blocked") return null;
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), 8000);
   try {
@@ -673,6 +709,18 @@ ipcMain.handle("site:head", guarded(async (_e, raw) => {
     clearTimeout(timer);
   }
 }));
+
+// ─── Tor の窓口（画面の設定から） ───────────────────────────────
+ipcMain.on("tor:status", (event) => {
+  event.returnValue = fromApp(event) ? tor.status() : null;
+});
+ipcMain.handle("tor:start", guarded(() => tor.start()));
+ipcMain.handle("tor:stop", guarded(() => tor.stop()));
+ipcMain.on("tor:relaunch", (event) => {
+  if (!fromApp(event)) return;
+  app.relaunch();
+  app.exit(0);
+});
 
 // ─── Dock の数と通知 ─────────────────────────────────────
 
@@ -708,6 +756,7 @@ ipcMain.on("scheduled", (e, count) => {
 app.on("before-quit", () => {
   quitting = true;
 });
+app.on("will-quit", () => tor.shutdown());
 
 ipcMain.on("notify", (e, payload) => {
   if (!fromApp(e)) return;
@@ -737,6 +786,8 @@ if (!app.requestSingleInstanceLock()) {
   app.on("second-instance", showWindow);
   // どの画面（あとから作られるものも）でも、webview を作らせず、ほかのサイトへ移らせず、新しいウィンドウを開かせない
   app.on("web-contents-created", (_e, contents) => {
+    // Tor をオンにしているあいだは、プロキシを通らない WebRTC の UDP を使わせない
+    tor.applyWebRtc(contents);
     contents.on("will-attach-webview", (event) => event.preventDefault());
     contents.on("will-navigate", (event, url) => {
       if (!url.startsWith(ORIGIN + "/")) event.preventDefault();
@@ -749,8 +800,10 @@ if (!app.requestSingleInstanceLock()) {
       return { action: "deny" };
     });
   });
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     serveApp();
+    // Tor をオンにしたまま開いたときは、画面を開く前に行き止まりのプロキシにしてから tor を起動する
+    await tor.boot();
     // Touch ID が使える Mac なら、いま印を置く（鍵を保存したあとに Touch ID を使えるようになった Mac も）
     touchIdAvailable();
     // 画面からの許可の求め：通知・クリップボードへの書き込みと、マイクの音声だけ（音声ルームで話すとき。10-107 章）を許す

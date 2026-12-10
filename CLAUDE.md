@@ -3544,7 +3544,7 @@ DM：
 
 - リポジトリを公開に切り替えるのは本人（GitHub の Settings → General → Danger Zone）。切り替える前に：main を守るルール・Private vulnerability reporting をオンにする・点検用の写し（noroshi-review）をアーカイブするか決める
 - 連絡先のアドレスのドメインは、受け取りのサーバー（MX）が使い捨てのメールアドレスの作成サービスと同じところを指している。ずっと受け取れるか（アカウントに保存してあるか）を本人が確かめる
-- イシュー #114・#115（アプリに Tor を内蔵）は見送り。ネイティブの部品（arti など）を iPhone・Android・Mac で入れ、WebSocket・画像・HTTP を全部 Tor に通す大きな作業になるため、本人の判断を待つ
+- イシュー #114・#115（アプリに Tor を内蔵）は見送り。ネイティブの部品（arti など）を iPhone・Android・Mac で入れ、WebSocket・画像・HTTP を全部 Tor に通す大きな作業になるため、本人の判断を待つ → 本人が計画を承認し、第 1 段（画面の関所と Mac アプリ）を 10-120 章で入れた
 - Ark（Second の Bark）の使い道は、この回のチャットで案を出した（本人の判断待ち）
 - App Store の審査（本人の決定、2026-12-10）：投稿への Zap はそのまま出して様子を見る（2023 年に Damus が 3.1.1 で投稿の Zap を外させられた例がある。言われたら iPhone 版だけ投稿の Zap を隠す）。Ark のウォレット・Bitcoin で払う AI 翻訳は App Store の版には入れず、Android・Web・日本の別のアプリストアの版で出す
 
@@ -3577,6 +3577,39 @@ DM：
 - iPhone・Android で、タブを切り替えたときの固まりが減ったか（確かめたのは Web 版の負荷テストだけ。iPhone は端末のキャッシュを読み直さなくなるぶん、Web 版より効くはず）。まだ固まるときは 設定 →「重さの記録」を送ってほしい
 - 初めて開くタブは、今までどおり読み込む（2 回目からが速い）。広場は、開くたびに広場を描く（地面の絵だけ覚えた）
 - 15 分より長く離れたフィードは、始めから読み直す
+
+### 10-120. Tor（第 1 段：画面の関所と Mac アプリ）（2026-12-10、ブランチ `tor-phase1`、GitHub issue #114・#115）
+
+本人の承認した計画の第 1 段。設定 → リレー → くわしい設定 →「Tor」（初めはオフ）。Mac アプリは同梱の Tor（tor expert bundle、BSD-3-Clause）を動かし、画面の通信をまるごと Electron のプロキシで Tor に通す。Android（第 2 段）・iPhone（第 3 段）は、同じ窓口の形（`src/nostr/tor/providerTypes.ts`）に足す。内容は HISTORY.md の「Mac アプリに Tor を入れた（第 1 段）」。足したライブラリはない（SOCKS5 は `desktop/netguard.js` に自分で書いた。暗号は書いていない。TLS は Node の tls）。
+
+- 部品：`src/nostr/tor/`。`torMath.ts`（決まり。画面・NDK なし、ユニットテスト `tests/unit/tor.test.ts`）・`gate.ts`（関所の状態と、開いている接続が通った道）・`guard.ts`（関所。WebSocket・fetch・XMLHttpRequest・WebTransport・RTCPeerConnection を包む）・`install.ts`（`index.ts` のいちばん上で読む）・`provider.web.ts`（Mac アプリ・自動の確認のまね）・`provider.native.ts`（iPhone・Android、まだ使えない）・`index.ts`（`torAvailable`・`startTor`・`stopTor`・`useTorState`）・`relays.ts`（つながったらつなぎ直す・待つあいだ切る）・`view.ts`（札の色）。設定は `components/settings/TorSettings.tsx`
+- Mac アプリ：`desktop/tor.js`（tor を動かす・プロキシ・`tor.json`）、`desktop/fetch-tor.mjs`（取ってきて確かめる。`desktop/tor/` は Git に入れない）、`preload.js` の `noroshiDesktop.tor`（status は sendSync）、`main.js` の `tor:*` の窓口
+
+同じ不具合を作らないための決まり：
+
+- **Tor をオンにしたら、Tor につながるまで外へ 1 つも出さない（閉じたほうに倒す）**。画面の側は関所（`guard.ts`）、Mac アプリは行き止まりのプロキシ（`tor.js` の `ensureBlackhole`。自分で持つ、つないだらすぐ切るだけの場所。ほかのアプリの番号に向けない）。失敗・Tor が止まったときも行き止まりに戻し、ふつうの道（DIRECT）には戻さない。ふつうの道に戻すのは本人がオフにしたときだけ
+- 外へ出る入口を足すときは関所を通す。画面の JavaScript の fetch・WebSocket は包んであるので、呼ぶ側に「Tor か」を書かない。**`fetch`・`WebSocket` を読み込みのときに覚えるライブラリは、`install.ts` より後に読ませる**（`index.ts` のいちばん上の import を動かさない）。関所を通らない道（画像・動画・iframe・アプリ本体の `net`・Node の https）を足したら、Mac アプリはプロキシか `torRequestOptions()`（Tor の SOCKS5、つながっていなければ投げる）を通す
+- **アプリ本体（`desktop/main.js`）から外へ送るときは `torRequestOptions()` を `pinnedRequest` に渡す**。Tor のときは `socks` を渡し、このパソコンで名前を引かない（`resolvePublic`・`isPublicHost` を呼ばない。名前の問い合わせが Tor の外に漏れる）。行き先の確かめは形だけ（`socksHostAllowed`）。`net.fetch` は画面と同じプロキシを通るが、Tor を待っているあいだは先に断る
+- 関所が NDK のつなぎ方に触るのは、つなぐ瞬間（`BlockedSocket`：すぐ error と close を出す。コンストラクタで投げない。NDK は投げると「2 日つながない」と覚えることがある）だけ。`relayConnectionFilter` で「待っているあいだ」を断らない（断ると NDK がプールにも人の書き込みリレーの一覧にも入れなくなる）。`.onion` を一覧に入れてよいかだけを `onionAllowed()`（オンかどうか）で決める
+- Tor を待っているあいだは、見張り番（`relayHealth.ts` の `connectNow`・`reviveRelays`）がつなぎにいかない（`torGateClosed()`）。空回りでつなぎ直しの待ち時間が延び、つながったあとが遅れる。つながったら `tor/relays.ts` が `reviveRelays(true)`
+- オンにした瞬間に開いていた接続・Tor が切れたあとの Tor の接続は、関所が閉じる（`closeDisallowedSockets`。Mac アプリは本体も `closeAllConnections`）。オフにするときは、画面がリレーを切ってから本体がプロキシを外す（`stopTor`）
+- `.onion`：`isSafeRelayUrl(url, allowed, { onion })`。オフのときは自分で設定したものでもつながない。`ws://` を許すのは `.onion` だけ（正しい v3 の名前）。Mac アプリの CSP は `build-web.mjs` が `ws://*.onion:*` を足す（公開の Web 版の CSP は変えない）
+- #115 の札：リレーのつながりは `RelayChip` だけが読む（10-113 章）。Tor のようすは `useTorChipTone()`（変わったときだけ描き直す）。開いている接続の道は `gate.ts` が覚え（まとめて知らせる）、漏れ（Tor をオンにしているのにふつうの道の接続）は `useTorLeak()`
+- Mac アプリでオンのまま開いたら、`tor.prepare()` が ready の前に `host-resolver-rules`（Chromium の名前の問い合わせを止める）を付け、`boot()` が画面を開く前に行き止まりにする。このときにオフにしたら、開き直すまで行き止まりのまま（`needsRestart`）
+- 自動の確認のまね：Web 版は `open(me, { torStub: { status: … } })` と `window.__noroshiTorStubSet(…)`（開発リレーで作ったときだけ読む）。読み込み直すと、まねははじめの形に戻るので、アプリの中で移る（`goInApp`）。Mac 版は `NOROSHI_TOR_BIN`（`testEnv`。作ったアプリでは読まない）に `scripts/e2e/fake-tor.mjs`。`npm run e2e:desktop` も `E2E_PORT_OFFSET` でポートをずらせる
+- Tor の版を上げるときは `fetch-tor.mjs` の `TOR_VERSION` と `SHA256` を、署名を確かめた `sha256sums-signed-build.txt` から書き換え、`node desktop/fetch-tor.mjs --require-signature` で確かめる
+
+- iPhone・Android では、第 2 段まで関所（fetch・WebSocket の包み）を付けない（`src/nostr/tor/guard.native.ts` は何もしない。2026-12-10 本人の決定：実機で確かめていない包みが、Tor をオフにしている人の通信に影響しないように）。第 2 段で `guard.ts` と同じ関所を付ける
+
+【要確認】（Mac の実機で確かめてほしいこと。作業環境は Linux で、本物の Tor のネットワークにはつながらない。tor のまねで確かめた）：
+
+- `npm run mac`（`fetch-tor.mjs` が Tor を取ってきて入れる）が通り、作ったアプリで Tor をオンにすると「Tor でつながっています」になるか（はじめては 1〜2 分かかることがある）。つながったら https://check.torproject.org/ をアプリの中から開けないので、リレーの札が青いこと・設定のようすで見る
+- 同梱の tor が開けるか：Tor Project の署名のある tor を、自分用の署名（ad-hoc）のアプリの中から起動している。Gatekeeper に止められたら知らせてほしい。`--universal` で `x64ArchFiles` の指定が要るかどうか（electron-builder が止まったら知らせてほしい）
+- 速さ：Tor を通すと、リレー・画像が遅くなる。重い・つながらないリレーが増えるか
+- `.onion` のリレー（`ws://…onion`）につながるか（作業環境では、まねで Mixed Content・CSP に止められないことまでを確かめた）
+- Tor をオンにしたまま開き直したとき、名前の問い合わせを止めても困らないか（音声ルームの声は WebTransport を使わず WebSocket で運ぶ。Nests の声のサーバーが Tor から届くか）
+- `npm run e2e:desktop` の「DM の写真を置いて送れる」「Marmot をはじめると」の 2 件は、この作業の前から落ちている（画面の文が変わった・ひとりでもグループを作れるようになった（10-109 章）のに、確認が古いまま）。Tor の確認とは関係ない
+- 入れていないもの：iPhone・Android（第 2・3 段）、ブリッジ（Tor が止められている回線のための obfs4・snowflake）、出口の国を選ぶ、Tor をオンにしたまま外のブラウザで開くリンク（Tor を通らない。注意を出すか）、アプリの更新（`update.sh`）を Tor に通す
 
 ---
 

@@ -9,8 +9,9 @@
     "web": "node build-web.mjs",
     "start": "node build-web.mjs && electron .",
     "dev": "electron .",
-    "mac": "node build-web.mjs && electron-builder --mac --universal",
-    "update": "bash update.sh"
+    "mac": "node build-web.mjs && node fetch-tor.mjs && electron-builder --mac --universal",
+    "update": "bash update.sh",
+    "tor": "node fetch-tor.mjs"
   },
   "dependencies": {
     "nostr-tools": "2.25.2"
@@ -32,6 +33,7 @@
       "preload.js",
       "keyops.js",
       "netguard.js",
+      "tor.js",
       "app/**/*",
       "icons/icon.png"
     ],
@@ -55,10 +57,20 @@
       "darkModeSupport": true,
       "extendInfo": {
         "NSMicrophoneUsageDescription": "音声ルームで話すときに、マイクの声を部屋の人に届けます。話す人になってマイクを入れたときだけ使います"
-      }
+      },
+      "x64ArchFiles": "Contents/Resources/tor/**"
     },
     "dmg": {
       "title": "Noroshi"
-    }
+    },
+    "extraResources": [
+      {
+        "from": "tor/",
+        "to": "tor/",
+        "filter": [
+          "darwin-*/**"
+        ]
+      }
+    ]
   }
 }

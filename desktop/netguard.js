@@ -8,6 +8,7 @@ const dns = require("node:dns");
 const http = require("node:http");
 const https = require("node:https");
 const netmod = require("node:net");
+const tls = require("node:tls");
 
 /** 家の中・このパソコンを指す名前（引くまでもなく断る） */
 const PRIVATE_NAME = /^(localhost|.*\.localhost|.*\.local|.*\.internal|.*\.lan|.*\.home\.arpa)$/i;
@@ -126,6 +127,82 @@ function pinnedLookup(address, family) {
 }
 
 /**
+ * SOCKS5 のプロキシ（Tor）を通して、host:port につないだ生の接続を返す。名前はこのパソコンで引かず、そのまま Tor に渡す
+ * （名前の問い合わせ（DNS）も Tor を通る）。認証なし（Tor の SocksPort）。
+ * @param {{ host: string, port: number }} proxy
+ * @param {string} host
+ * @param {number} port
+ * @param {{ timeoutMs?: number, signal?: AbortSignal }} [opts]
+ * @returns {Promise<import("node:net").Socket>}
+ */
+function socksConnect(proxy, host, port, opts = {}) {
+  const { timeoutMs = 30_000, signal } = opts;
+  const name = Buffer.from(String(host), "utf8");
+  if (name.length === 0 || name.length > 255) return Promise.reject(new Error("名前が長すぎます"));
+  return new Promise((resolve, reject) => {
+    const sock = netmod.connect({ host: proxy.host, port: proxy.port });
+    let stage = 0;
+    let buf = Buffer.alloc(0);
+    let done = false;
+    const finish = (err) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      signal?.removeEventListener?.("abort", onAbort);
+      sock.removeAllListeners("data");
+      if (err) {
+        sock.destroy();
+        reject(err);
+      } else {
+        sock.setTimeout(0);
+        resolve(sock);
+      }
+    };
+    const timer = setTimeout(() => finish(new Error("timeout")), timeoutMs);
+    const onAbort = () => finish(new Error("aborted"));
+    signal?.addEventListener?.("abort", onAbort);
+    sock.on("error", (e) => finish(e));
+    sock.on("close", () => finish(new Error("socks closed")));
+    sock.on("connect", () => sock.write(Buffer.from([5, 1, 0])));
+    sock.on("data", (chunk) => {
+      buf = Buffer.concat([buf, chunk]);
+      if (stage === 0) {
+        if (buf.length < 2) return;
+        if (buf[0] !== 5 || buf[1] !== 0) return finish(new Error("socks auth refused"));
+        buf = buf.subarray(2);
+        stage = 1;
+        // CONNECT・名前で（ATYP 3）
+        const req = Buffer.concat([Buffer.from([5, 1, 0, 3, name.length]), name, Buffer.from([(port >> 8) & 255, port & 255])]);
+        sock.write(req);
+      }
+      if (stage === 1) {
+        if (buf.length < 5) return;
+        if (buf[0] !== 5) return finish(new Error("socks bad reply"));
+        if (buf[1] !== 0) return finish(new Error(`socks refused (${buf[1]})`));
+        const atyp = buf[3];
+        const len = atyp === 1 ? 4 : atyp === 4 ? 16 : atyp === 3 ? 1 + buf[4] : -1;
+        if (len < 0) return finish(new Error("socks bad reply"));
+        if (buf.length < 4 + len + 2) return;
+        const rest = buf.subarray(4 + len + 2);
+        stage = 2;
+        finish(null);
+        if (rest.length > 0) sock.unshift(rest);
+      }
+    });
+  });
+}
+
+/** Tor を通すときの行き先の確かめ：名前を引かずに、名前・番地の形だけで家の中・このパソコンを断る（Tor も家の中宛てを断る） */
+function socksHostAllowed(host) {
+  if (typeof host !== "string" || !host) return false;
+  const h = host.replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (PRIVATE_NAME.test(h)) return false;
+  if (netmod.isIP(h)) return !isPrivateAddress(h);
+  // 点のない名前は家の中の名前
+  return h.includes(".");
+}
+
+/**
  * 確かめた番地に固定して送る（https の公開の場所だけ）。転送（3xx）は受けない（エラーにする）。
  * 返事の本文は maxBytes まで読む（truncate なら先頭だけを返し、でなければ超えたらエラー）。
  * allowLocalHttp は自動の確認のときだけ（同じパソコンの http の Blossom）
@@ -134,14 +211,29 @@ function pinnedLookup(address, family) {
  * @returns {Promise<{ status: number, headers: Record<string, string | string[] | undefined>, body: Buffer }>}
  */
 async function pinnedRequest(raw, opts = {}) {
-  const { method = "GET", headers = {}, body, timeoutMs = 10_000, maxBytes = 65536, truncate = false, signal, lookup, allowLocalHttp = false } = opts;
+  const { method = "GET", headers = {}, body, timeoutMs = 10_000, maxBytes = 65536, truncate = false, signal, lookup, allowLocalHttp = false, socks, tlsOptions } = opts;
   const url = new URL(raw);
   if (url.username || url.password) throw new Error("URL に名前・パスワードは入れられません");
   const host = url.hostname.replace(/^\[|\]$/g, "");
-  const local = allowLocalHttp && url.protocol === "http:" && /^(localhost|127\.0\.0\.1)$/.test(host);
+  // Tor を通すとき（socks）：このパソコンで名前を引かない（引くと、名前の問い合わせが Tor の外に漏れる）。https だけ
+  let socksSocket = null;
+  if (socks) {
+    if (url.protocol !== "https:") throw new Error("https の公開のサーバーだけにつなぎます");
+    if (!socksHostAllowed(host)) throw new Error("行き先が家の中・このパソコンを指しています");
+    const raw = await socksConnect(socks, host, Number(url.port) || 443, { timeoutMs, signal });
+    socksSocket = await new Promise((resolve, reject) => {
+      const t = tls.connect({ socket: raw, servername: netmod.isIP(host) ? undefined : host, ALPNProtocols: ["http/1.1"], ...(tlsOptions ?? {}) });
+      t.once("secureConnect", () => resolve(t));
+      t.once("error", (e) => {
+        raw.destroy();
+        reject(e);
+      });
+    });
+  }
+  const local = !socks && allowLocalHttp && url.protocol === "http:" && /^(localhost|127\.0\.0\.1)$/.test(host);
   if (!local && url.protocol !== "https:") throw new Error("https の公開のサーバーだけにつなぎます");
-  const target = local ? null : await resolvePublic(host, lookup);
-  if (!local && !target) throw new Error("行き先が家の中・このパソコンを指しているか、名前が引けません");
+  const target = local || socks ? null : await resolvePublic(host, lookup);
+  if (!local && !socks && !target) throw new Error("行き先が家の中・このパソコンを指しているか、名前が引けません");
   const mod = url.protocol === "https:" ? https : http;
   return new Promise((resolve, reject) => {
     let done = false;
@@ -161,6 +253,8 @@ async function pinnedRequest(raw, opts = {}) {
       headers,
       // 確かめた番地につなぐ。証明書は元の名前で確かめる（SNI も元の名前）
       ...(target ? { lookup: pinnedLookup(target.address, target.family), servername: netmod.isIP(host) ? undefined : host } : {}),
+      // Tor を通すときは、Tor を通してつないだ TLS の接続をそのまま使う
+      ...(socksSocket ? { createConnection: () => socksSocket } : {}),
       agent: false,
     });
     const timer = setTimeout(() => req.destroy(new Error("timeout")), timeoutMs);
@@ -192,4 +286,4 @@ async function pinnedRequest(raw, opts = {}) {
   });
 }
 
-module.exports = { isPrivateAddress, isPublicHost, resolvePublic, pinnedLookup, pinnedRequest };
+module.exports = { isPrivateAddress, isPublicHost, resolvePublic, pinnedLookup, pinnedRequest, socksConnect, socksHostAllowed };

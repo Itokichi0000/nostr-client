@@ -50,6 +50,17 @@ export type DesktopBridge = {
     available: () => Promise<boolean>;
     prompt: (reason: "app" | "dm" | "setup") => Promise<void>;
   };
+  /**
+   * Tor（古い Mac アプリにはない）。アプリ本体が同梱の tor を動かし、画面の通信をまるごと Tor に通す（Electron のプロキシ）。
+   * status は同期で返す（Tor をオンにしたまま開いたとき、リレーにつなぐより先に関所を閉じるため）
+   */
+  tor?: {
+    status: () => unknown;
+    start: () => Promise<unknown>;
+    stop: () => Promise<unknown>;
+    relaunch: () => void;
+    onStatus: (fn: (s: unknown) => void) => () => void;
+  };
 };
 
 export function desktop(): DesktopBridge | null {

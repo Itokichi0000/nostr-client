@@ -23,6 +23,11 @@ import { Diagnostics } from "@/components/settings/Diagnostics";
 import { CharacterSettings } from "@/components/settings/CharacterSettings";
 import { PlaySettings } from "@/components/settings/PlaySettings";
 import { PostingSettings } from "@/components/settings/PostingSettings";
+import { TorSettings } from "@/components/settings/TorSettings";
+import { useTorState } from "@/nostr/tor";
+import { torEnabledNow } from "@/nostr/tor/view";
+import { isOnionRelayUrl } from "@/lib/relayUrl";
+import { isOnionHost } from "@/nostr/tor/torMath";
 import { Block, ButtonRow, Card, ChoiceRow, Footnote, GroupTitle, isRelayUrl, RelayRow, Row, RowLine, SwitchRow, useIsConnected } from "@/components/settings/parts";
 import { RelayListEditor, type EditableRelay } from "@/components/settings/RelayListEditor";
 import { RelayPresetsCard } from "@/components/settings/RelayPresets";
@@ -73,7 +78,7 @@ import { UnlockDeclinedError } from "@/nostr/keyUnlock";
 import { SectionRow, SettingsSearch, type SettingsSectionInfo } from "@/components/settings/SettingsSearch";
 import { HapticChoice, TextSizeChoice, ZapPresetEditor } from "@/components/settings/UxSettings";
 import { useUxPrefs } from "@/lib/uxPrefs";
-import { stripTrailingSlashes } from "@/lib/urlParts";
+import { parseUrl, stripTrailingSlashes } from "@/lib/urlParts";
 
 /** 開発者の連絡先（利用規約の連絡先に書いた npub とメール）。npub はプロフィールを開いて DM を送ってもらう */
 const DEVELOPER_PUBKEY = pubkeyFromInput(legalText().contact.match(/npub1[02-9ac-hj-np-z]{58}/)?.[0] ?? "");
@@ -245,6 +250,7 @@ const SECTIONS: SectionDef[] = [
   { id: "nip65", title: tr("自分のリレー一覧"), icon: "globe", color: "#17a2b8", hint: tr("ほかのクライアントにも伝わる一覧（NIP-65）"), group: "hidden", parent: "relays" },
   { id: "dmRelays", title: tr("DM を受け取るリレー"), icon: "mail", color: "#5856d6", hint: tr("相手が DM を送る先（kind 10050）"), group: "hidden", parent: "relays" },
   { id: "searchRelays", title: tr("検索のリレー"), icon: "search", color: "#2f8cf0", hint: tr("さがす・キーワード通知に使うリレー（kind 10007）"), group: "hidden", parent: "relays" },
+  { id: "tor", title: tr("Tor"), icon: "onion", color: "#7d4698", hint: tr("リレー・サーバーに IP アドレスを伝えない・.onion のリレー"), group: "hidden", parent: "relays" },
   { id: "blockedRelays", title: tr("使わないリレー"), icon: "close", color: "#c2410c", hint: tr("これから新しくつながないリレー（NIP-51）"), group: "hidden", parent: "relays" },
   { id: "upload", title: tr("画像・動画のアップロード"), icon: "image", color: "#e85d75", hint: tr("写真・動画を置くサーバー（Blossom）"), group: "relay" },
   { id: "about", title: tr("アプリの情報"), icon: "article", color: "#8e8e93", hint: tr("版・動いている環境・利用規約・重さの記録"), group: "other" },
@@ -328,6 +334,10 @@ function RelaysValue({ section }: ValueProps) {
   const lit = useConnectedCount(relays);
   return <ValueRow section={section} text={relayMode === "dev" ? t("開発リレー") : `${lit} / ${relays.length}`} />;
 }
+function TorValue({ section }: ValueProps) {
+  const status = useTorState();
+  return <ValueRow section={section} text={!status.enabled ? null : status.phase === "connected" ? t("つながっています") : status.phase === "failed" ? t("つながりません") : t("つないでいます")} />;
+}
 function BlockedValue({ section }: ValueProps) {
   const n = useBlockedRelays((s) => s.urls.length);
   return <ValueRow section={section} text={n > 0 ? t("{n} 個", { n }) : null} />;
@@ -337,6 +347,7 @@ function AboutValue({ section }: ValueProps) {
 }
 
 const SECTION_VALUES: Record<string, (p: ValueProps) => ReactNode> = {
+  tor: TorValue,
   look: LookValue,
   alerts: AlertsValue,
   dm: DmValue,
@@ -457,9 +468,15 @@ function RelaysSection() {
       return;
     }
     const url = normalizeRelayUrl(newRelay.trim());
+    // .onion は正しい v3 の名前だけ。Tor をオンにしているときだけつなぐ（src/lib/relayUrl.ts）
+    if (isOnionHost(parseUrl(url)?.hostname ?? "") && !isOnionRelayUrl(url)) {
+      setRelayError(t(".onion のリレーの URL が正しくありません"));
+      return;
+    }
     // 接続のつけ外しは Services（applyRelays）がする
     prefs.addRelay(url);
     setNewRelay("");
+    if (isOnionRelayUrl(url) && !torEnabledNow()) toast(t(".onion のリレーは、Tor をオンにするとつなぎます"));
   };
 
   const removeRelay = (url: string) => {
@@ -1230,6 +1247,7 @@ export default function SettingsScreen() {
               </Card>
             ) : null}
 
+            {show("tor") ? <TorSettings /> : null}
             {show("blockedRelays") ? <BlockedRelaysSettings /> : null}
             {show("searchRelays") ? <SearchRelaySettings /> : null}
 

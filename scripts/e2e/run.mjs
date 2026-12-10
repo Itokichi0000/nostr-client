@@ -616,7 +616,7 @@ async function guardSeals(ctx, page) {
   }
 }
 
-async function open(u, { width = 390, height = 844, prefs, clock = false, locale = "ja-JP", reducedMotion, play, playOpts, touch = false } = {}) {
+async function open(u, { width = 390, height = 844, prefs, clock = false, locale = "ja-JP", reducedMotion, play, playOpts, touch = false, torStub } = {}) {
   // touch：触る画面のまね（navigator.maxTouchPoints が 1 になる。一覧を横にはらう動き FeedSwipe は、触る画面のときだけ）
   const ctx = await browser.newContext({ viewport: { width, height }, locale, ...(reducedMotion ? { reducedMotion } : {}), ...(touch ? { hasTouch: true } : {}) });
   // clock：あとで時計を進められるようにする（予約送信の確認。時間はふつうに流れる）
@@ -648,6 +648,8 @@ async function open(u, { width = 390, height = 844, prefs, clock = false, locale
     },
     [process.env.E2E_MARMOT_LOG === "2" ? { ...(prefs ?? {}), __marmotDebug: true } : (prefs ?? null), play ?? null, playOpts ?? null],
   );
+  // torStub：Tor の窓口のまね（開発リレーで作った Web 版だけが読む。src/nostr/tor/provider.web.ts）
+  if (torStub) await ctx.addInitScript((s) => (window.__noroshiTorStub = s), torStub);
   const page = await ctx.newPage();
   await guardSeals(ctx, page);
   await zapProviderRoute(ctx);
@@ -18068,6 +18070,67 @@ test("ホームのタブ：戻ったフィードは前の投稿から描き、1 
   await sleep(1500);
   const again = (await reqsFor(t, highlightKinds)).filter(isHighlights);
   if (again.some((f) => typeof f.since !== "number" || f.since < hour)) throw new Error(`ハイライトに戻ったら、始めから聞き直した：${JSON.stringify(again)}`);
+  return page;
+});
+
+test("Tor：オンにしてつながるまでは、リレーに 1 つも REQ を送らず、ホームの札は「Tor を待っています」。つながったら札が青くなり、リレーごとに Tor 経由と出る", async () => {
+  const me = user("e2e-tor");
+  const before = await reqCount();
+  const page = await open(me, { torStub: { status: { enabled: true, phase: "starting", progress: 20, routes: { websocket: true, fetch: true } } } });
+  await page.getByTestId("relay-chip-waiting").first().waitFor({ timeout: 10_000 });
+  await sleep(3000);
+  const waiting = await reqCount();
+  if (waiting !== before) throw new Error(`Tor につながる前に、リレーへ REQ を ${waiting - before} 回送った`);
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "tor-waiting.png") });
+  // 画面の fetch も止まる（外への通信）。同じ場所（このサーバー）は止めない
+  const blocked = await page.evaluate(() =>
+    fetch("https://example.com/x").then(
+      () => "通った",
+      (e) => e.name,
+    ),
+  );
+  if (blocked !== "TorBlockedError") throw new Error(`Tor につながる前の fetch が止まらない：${blocked}`);
+  const same = await page.evaluate(() => fetch("/").then((r) => r.status, (e) => e.name));
+  if (same !== 200) throw new Error(`同じサーバーの読み込みまで止めた：${same}`);
+  // つながった：リレーにつなぎ、札が青（Tor）になる
+  await page.evaluate(() => window.__noroshiTorStubSet({ phase: "connected", progress: 100 }));
+  await page.getByTestId("relay-chip-tor").first().waitFor({ timeout: 10_000 });
+  await until(async () => (await reqCount()) > before, "Tor につながったのに、リレーにつながない", 20_000);
+  await until(() => visible(page, /\d+\/\d+ リレー/), "札にリレーの数が出ない");
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "tor-connected.png") });
+  await page.getByTestId("relay-chip-tor").first().click();
+  await until(() => visible(page, "Tor でつながっています"), "リレーの一覧に Tor のようすが出ない");
+  await until(() => visible(page, /Tor 経由/), "リレーの一覧に「Tor 経由」が出ない");
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "tor-sheet.png") });
+  await page.keyboard.press("Escape");
+  // Tor が切れた（つないでいる途中に戻った）：また札が待つ形になり、リレーへの接続は閉じて、REQ は増えない
+  await page.evaluate(() => window.__noroshiTorStubSet({ phase: "starting", progress: 50 }));
+  await page.getByTestId("relay-chip-waiting").first().waitFor({ timeout: 10_000 });
+  await sleep(1500);
+  const dropped = await reqCount();
+  await sleep(3000);
+  if ((await reqCount()) !== dropped) throw new Error("Tor が切れたあとも、リレーへ REQ を送り続けた");
+  // 設定でオフにする：ふつうの道でつなぎ直す
+  await page.goto(`${BASE}/settings?section=tor`);
+  await until(() => visible(page, "Tor を使う"), "設定に Tor が出ない");
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "tor-settings.png") });
+  await page.getByRole("switch", { name: /Tor を使う/ }).first().click();
+  await until(() => visible(page, "使っていません"), "オフにならない");
+  // 読み込み直すと、まねの窓口がはじめの形（オン）に戻るので、アプリの中で移る
+  await goInApp(page, "/");
+  await page.getByTestId("relay-chip-off").first().waitFor({ timeout: 10_000 });
+  await until(async () => (await reqCount()) > dropped, "Tor をオフにしたのに、リレーにつながない", 20_000);
+  return page;
+});
+
+test("Tor：ブラウザの Web 版では使えないこと（Tor Browser で開くこと）を出し、札はいつもの形", async () => {
+  const me = user("e2e-tor-web");
+  const page = await open(me);
+  await page.getByTestId("relay-chip-off").first().waitFor({ timeout: 10_000 });
+  await page.goto(`${BASE}/settings?section=relays`);
+  await until(() => visible(page, "Tor"), "リレーのくわしい設定に Tor が出ない");
+  await page.goto(`${BASE}/settings?section=tor`);
+  await until(() => visible(page, /Tor Browser で Noroshi を開く/), "Web 版で使えないわけが出ない");
   return page;
 });
 
