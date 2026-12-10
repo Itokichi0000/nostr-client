@@ -41,7 +41,7 @@ import { toast } from "./overlay/Toast";
 import { EmptyState, SkeletonRows } from "./Placeholders";
 import { Txt } from "./Txt";
 import { expirationOf, foreignLangOf } from "./note/NoteExtras";
-import { autoTranslate, canTranslateOnDevice } from "@/lib/translate";
+import { autoTranslate, canAutoTranslate } from "@/lib/translate";
 import { useTranslatePrefs } from "@/lib/translatePrefs";
 import { useMinuteNow } from "@/lib/clock";
 import { ListGuard } from "@/components/ListGuard";
@@ -517,11 +517,12 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
       for (let i = Math.max(0, first); i < end; i++) shown.push(list[i].event, ...(list[i].reposts ?? []));
       verifyShown(shown);
     }
-    // 自動翻訳（設定でオンのとき）：見えている行だけ、端末の中で訳せるときだけ（外へは送らない。1 つの投稿は 1 回だけ）
+    // 自動翻訳（設定でオンのとき）：見えている行だけ。端末の中で訳せるとき、または翻訳サーバーで自動で訳すを
+    // 自分でオンにしたときだけ（lib/translate.ts の canAutoTranslate。1 つの投稿は 1 回だけ）
     {
       const tp = useTranslatePrefs.getState();
       const { first, last } = viewRef.current;
-      if (tp.auto && canTranslateOnDevice() && last >= 0) {
+      if (canAutoTranslate() && last >= 0) {
         for (let i = Math.max(0, first); i <= last && i < list.length; i++) {
           const e = list[i].event;
           const from = foreignLangOf(e, meRef.current, tp.never);
@@ -544,7 +545,7 @@ export function NoteList({ feed, header, emptyText, only, bottomInset = 0, empty
     }
   });
   // 自動翻訳をオンにしたら、いま見えている行から訳す
-  const autoTranslateOn = useTranslatePrefs((s) => s.auto);
+  const autoTranslateOn = useTranslatePrefs((s) => (s.backend === "device" ? s.auto : s.backend !== "external" && s.autoServer));
   useEffect(() => {
     if (autoTranslateOn) lookAhead();
   }, [autoTranslateOn, lookAhead]);

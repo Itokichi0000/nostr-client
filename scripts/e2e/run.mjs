@@ -12840,6 +12840,66 @@ test("翻訳：自動で訳す（設定）をオンにすると、端末の中�
   return page;
 });
 
+test("翻訳：翻訳のしかたに LibreTranslate を選ぶと、押したときだけ本文をそのサーバーへ送り、訳をその場に出す（秘密鍵の入った投稿は送らない）", async () => {
+  const me = user("e2e-tr-libre-me");
+  const friend = user("e2e-tr-libre-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  const english = await publish(friend, { kind: 1, content: "Good morning, friends. The river was calm and quiet today.", tags: [] });
+  // 秘密鍵らしい文字列（形だけ。チェックサムは見ない）
+  const secret = await publish(friend, { kind: 1, content: `Oops, here is my key for the river walk: nsec1${"q".repeat(58)} please ignore`, tags: [] });
+  const page = await open(me);
+  // 端末の中の翻訳は使わない（使えば、サーバーへ送らずに訳してしまう）
+  await stubTranslator(page, true);
+  // LibreTranslate のまね（https。CORS の下調べにも答える）。送られたものを数える
+  const sent = [];
+  const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "content-type, accept", "Access-Control-Allow-Methods": "POST, OPTIONS" };
+  await page.context().route("https://libre.e2e.test/**", async (r) => {
+    if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: cors });
+    sent.push({ url: r.request().url(), body: JSON.parse(r.request().postData() || "{}") });
+    await r.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ translatedText: "おはよう、友だち。今日の川は静かでした。", detectedLanguage: { confidence: 92, language: "en" } }) });
+  });
+  // 設定：翻訳のしかた → LibreTranslate、URL と API キー（Web 版のキーはメモリだけなので、このあとの画面は goInApp で移る）
+  await page.goto(`${BASE}/settings?section=look`);
+  await page.getByRole("radio", { name: "翻訳のしかた：LibreTranslate" }).click();
+  const urlField = page.getByLabel("LibreTranslate のサーバーの URL");
+  await urlField.fill("libre.e2e.test/translate/");
+  await urlField.press("Enter");
+  await until(() => visible(page, "「翻訳する」を押したときだけ、本文を libre.e2e.test に送ります"), "どこへ送るかの 1 行が出ない");
+  await page.getByLabel("LibreTranslate の API キー").fill("e2e-key-123");
+  await page.getByRole("button", { name: "キーを保存" }).click();
+  await until(() => visible(page, "保存してあります"), "API キーを保存できない");
+  const stored = await page.evaluate(() => localStorage.getItem("noroshi.translate.v1") ?? "");
+  if (!stored.includes("https://libre.e2e.test")) throw new Error(`URL が https にそろえて保存されていない：${stored}`);
+  if (stored.includes("e2e-key-123")) throw new Error("API キーを localStorage に書いた");
+  // 投稿を開いただけでは送らない
+  await goInApp(page, `/thread/${english.id}`);
+  await until(() => visible(page, "Good morning, friends."), "英語の投稿が出ない", 15_000);
+  const link = page.getByRole("button", { name: "翻訳する", exact: true }).filter({ visible: true });
+  await until(async () => (await link.count()) === 1, "英語の投稿の下に「翻訳する」が出ない");
+  await sleep(1200);
+  if (sent.length > 0) throw new Error(`押す前に翻訳サーバーへ送った：${sent.length} 件`);
+  await link.click();
+  await until(() => visible(page, "おはよう、友だち。今日の川は静かでした。"), "押しても訳が出ない");
+  if (!(await visible(page, "英語から訳しました（libre.e2e.test）"))) throw new Error("どのサーバーで訳したかが出ない");
+  if (sent.length !== 1) throw new Error(`1 回押して ${sent.length} 回送った`);
+  const { url, body } = sent[0];
+  if (url !== "https://libre.e2e.test/translate") throw new Error(`送り先が違う：${url}`);
+  if (body.target !== "ja" || body.source !== "en" || !body.q.startsWith("Good morning") || body.api_key !== "e2e-key-123" || body.format !== "text")
+    throw new Error(`頼みの中身が違う：${JSON.stringify({ ...body, api_key: body.api_key ? "(あり)" : "(なし)" })}`);
+  const pairs = await page.evaluate(() => window.__translated);
+  if (pairs.length > 0) throw new Error("LibreTranslate を選んだのに、端末の中で訳した");
+  // 秘密鍵の入った投稿は、押しても送らない
+  await goInApp(page, `/thread/${secret.id}`);
+  await until(() => visible(page, "Oops, here is my key"), "秘密鍵の入った投稿が出ない", 15_000);
+  await until(async () => (await link.count()) === 1, "秘密鍵の入った投稿の下に「翻訳する」が出ない");
+  await link.click();
+  await until(() => visible(page, "秘密鍵の入った投稿は、外の翻訳に送りません"), "秘密鍵の入った投稿を止めたことが出ない");
+  await sleep(500);
+  if (sent.length !== 1) throw new Error("秘密鍵の入った投稿を翻訳サーバーへ送った");
+  return page;
+});
+
 if (process.env.TOUR) {
   tests.length = 0;
   test("見回り", async () => {
