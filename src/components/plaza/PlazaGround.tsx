@@ -302,11 +302,27 @@ function paint(w: World, lit: boolean): Layer[] {
   return p.done();
 }
 
+/**
+ * 描いた地面を覚えておく（#111）。広場の世界は大きさと人数だけで決まる（makeWorld）ので、ホームのタブで広場に戻るたびに
+ * 地面のドットを描き直さない
+ */
+const painted = new Map<string, Layer[]>();
+function paintCached(w: World, lit: boolean): Layer[] {
+  const key = `${w.width}x${w.height}:${w.slots.length}:${lit ? 1 : 0}`;
+  let layers = painted.get(key);
+  if (!layers) {
+    layers = paint(w, lit);
+    if (painted.size >= 4) painted.delete(painted.keys().next().value!);
+    painted.set(key, layers);
+  }
+  return layers;
+}
+
 /** 広場の地面（人より下に描くもの） */
 export const PlazaGround = memo(function PlazaGround({ world, tod }: { world: World; tod: TimeOfDay }) {
   const id = useSvgId("plaza");
   const lit = tod === "evening" || tod === "night";
-  const layers = useMemo(() => paint(world, lit), [world, lit]);
+  const layers = useMemo(() => paintCached(world, lit), [world, lit]);
   const tint = TINT[tod];
   const { width: W, height: H, fire } = world;
   return (

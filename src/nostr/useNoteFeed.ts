@@ -8,7 +8,7 @@ import {
   type NDKSubscription,
   type NostrEvent,
 } from "@nostr-dev-kit/ndk";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 
 import { onMemoryPressure } from "@/lib/memoryTrim";
@@ -57,7 +57,64 @@ const LOAD_MORE_TIMEOUT_MS = 10_000;
 const RESUME_AFTER_MS = 20_000;
 let feedCount = 0;
 
-type FeedFilter = Omit<NDKFilter, "limit" | "until" | "since">;
+/**
+ * since は、さかのぼらない一覧（ハイライトの 24 時間など）が、はじめの読み込みの下限に使う（作り直しで、前に見た時刻からに変わる）
+ */
+type FeedFilter = Omit<NDKFilter, "limit" | "until">;
+
+// ─── 離れたフィードの写し（#111 ホームのタブを切り替えると固まる） ───
+// ホームのタブを切り替えると key が変わり、前のフィードの投稿を全部捨てていた。戻るたびに、全員の書き込みリレーへ 1 ページ目を
+// 聞き直し（フォロー 300 人・リレー 20 個で 1000 件ほど、ハイライトは 1 つのリレーから 500 件）、届くたびに一覧を描き直していた。
+// 離れるときに持っていた投稿を覚えておき、戻ったらそこから描いて、離れていたあいだの分だけを聞く（引っぱって更新・裏から戻ったときと同じ）
+
+/** 覚えておくフィードの数（ホームのタブの数くらい）と時間、1 つのフィードに覚える投稿の数 */
+const SNAPSHOT_FEEDS = 6;
+const SNAPSHOT_TTL_MS = 15 * 60_000;
+const SNAPSHOT_EVENTS = 1000;
+
+type FeedSnapshot = {
+  owner: string | null;
+  revision: string | undefined;
+  relaysKey: string;
+  map: Map<string, NDKEvent>;
+  events: NDKEvent[];
+  cursor: number | null;
+  exhausted: boolean;
+  at: number;
+};
+const snapshots = new Map<string, FeedSnapshot>();
+
+function saveSnapshot(key: string, snap: FeedSnapshot) {
+  if (snap.map.size === 0) return;
+  // 多すぎるときは新しいほうだけ（さかのぼる一覧は、下限もそこまで上げる）
+  if (snap.map.size > SNAPSHOT_EVENTS) {
+    const keep = [...snap.map.values()].sort(newestFirst).slice(0, SNAPSHOT_EVENTS);
+    snap.map = new Map(keep.map((e) => [e.id, e]));
+    const floor = keep[keep.length - 1]?.created_at;
+    if (snap.cursor !== null && floor !== undefined) snap.cursor = Math.max(snap.cursor, floor);
+    snap.events = snap.events.filter((e) => snap.map.has(e.id));
+  }
+  snapshots.delete(key);
+  snapshots.set(key, snap);
+  while (snapshots.size > SNAPSHOT_FEEDS) snapshots.delete(snapshots.keys().next().value!);
+}
+
+/** 戻ってきたフィードの写し（同じアカウント・同じリレー・新しいものだけ）。読んだだけでは消さない（描くたびに読む） */
+function peekSnapshot(key: string, owner: string | null, relaysKey: string): FeedSnapshot | null {
+  const snap = snapshots.get(key);
+  if (!snap) return null;
+  if (snap.owner !== owner || snap.relaysKey !== relaysKey || Date.now() - snap.at > SNAPSHOT_TTL_MS) {
+    snapshots.delete(key);
+    return null;
+  }
+  return snap;
+}
+
+/** ログアウト・アカウントを外すとき、メモリが足りないとき：覚えた写しを捨てる */
+export function forgetFeedSnapshots() {
+  snapshots.clear();
+}
+onMemoryPressure(() => forgetFeedSnapshots());
 
 /**
  * 画面に出すときに確かめる一覧（verifyOnShow）の購読：NDK に署名を確かめさせない・確かめていないものを端末のキャッシュに入れない
@@ -82,10 +139,13 @@ type FeedState = {
   trims: number;
 };
 
+/** 空の一覧（描くたびに新しい空の配列を作らない。中身が同じなら同じものを返すため） */
+const NO_EVENTS: NDKEvent[] = [];
+
 const initial = (key: string): FeedState => ({
   key,
-  events: [],
-  pending: [],
+  events: NO_EVENTS,
+  pending: NO_EVENTS,
   eose: false,
   loadingMore: false,
   exhausted: false,
@@ -94,6 +154,13 @@ const initial = (key: string): FeedState => ({
 });
 
 const newestFirst = (a: NDKEvent, b: NDKEvent) => (b.created_at ?? 0) - (a.created_at ?? 0);
+
+/** key の一覧のはじめの状態：前に見ていたフィードなら、そのとき出していた投稿から（読み込み中の影を出さず、一度に描く） */
+function initialFor(key: string, owner: string | null, relaysKey: string, reading: boolean): FeedState {
+  const snap = reading ? peekSnapshot(key, owner, relaysKey) : null;
+  if (!snap) return initial(key);
+  return { ...initial(key), events: snap.events, eose: true, exhausted: snap.exhausted };
+}
 
 /** リレーごとの、1 回の問い合わせで返ってきた数と、そのいちばん古い時刻 */
 type RelayPages = Map<string, { n: number; oldest: number }>;
@@ -149,9 +216,10 @@ export function useNoteFeed(
   }: { paged?: boolean; limit?: number; revision?: string; verifyOnShow?: boolean } = {},
 ) {
   const me = useAccount((s) => s.pubkey);
-  const [stored, setState] = useState<FeedState>(() => initial(key));
-  // key が変わった直後は、前の一覧を見せずに空から始める
-  const state = stored.key === key ? stored : initial(key);
+  const relaysKey = relayUrls?.join(" ") ?? "";
+  const [stored, setState] = useState<FeedState>(() => initialFor(key, me, relaysKey, !!filter));
+  // key が変わった直後は、前の一覧を見せない。前にこのフィードを見ていたら、そのとき持っていた投稿から描く（空から読み直さない）
+  const state = stored.key === key ? stored : initialFor(key, me, relaysKey, !!filter);
   // 引っぱって更新：同じ key のまま購読し直す（取得済みの投稿は残す）
   const [nonce, setNonce] = useState(0);
 
@@ -198,6 +266,12 @@ export function useNoteFeed(
   const pausedRef = useRef(false);
   /** メモリが足りないとき：次に書くときに、先頭を見ていれば KEEP_EVENTS 件まで減らす */
   const squeezeRef = useRef(false);
+  /** いまの一覧を読み始めたときのアカウント（写しは、同じアカウントのときだけ戻す） */
+  const mapOwnerRef = useRef<string | null>(null);
+  const exhaustedRef = useRef(false);
+  useEffect(() => {
+    exhaustedRef.current = stored.key === key && stored.exhausted;
+  });
   useEffect(
     () =>
       onMemoryPressure((level) => {
@@ -262,8 +336,23 @@ export function useNoteFeed(
   }, [me]);
 
   // 決まったリレーから読むフィードで、リレーが後からわかった（コミュニティの定義が届いた）・変わったときも取り直す
-  const relaysKey = relayUrls?.join(" ") ?? "";
   const relaysKeyRef = useRef(relaysKey);
+  /** いま持っている投稿を、key の写しとして覚える（別のフィードに切り替える・画面を閉じるとき） */
+  const keepSnapshot = useCallback(() => {
+    const k = mapKeyRef.current;
+    if (k === null || mapRef.current.size === 0) return;
+    saveSnapshot(k, {
+      owner: mapOwnerRef.current,
+      revision: revisionRef.current,
+      relaysKey: relaysKeyRef.current,
+      map: mapRef.current,
+      events: shownRef.current,
+      cursor: cursorRef.current,
+      exhausted: exhaustedRef.current,
+      at: Date.now(),
+    });
+  }, []);
+  useEffect(() => () => keepSnapshot(), [keepSnapshot]);
   const reading = !!filter;
 
   // ふだんつないでいないリレーは、このフィードを見ている間つないでおく（一時的なリレーとして使うと NDK が 30 秒で切り、新着が止まる）。
@@ -288,7 +377,11 @@ export function useNoteFeed(
   useEffect(() => {
     // 同じフィードのまま条件だけが変わった（フォローの追加・解除など）
     let refiltered = false;
+    /** 写しから戻したフィード：はじめの一覧で、全部の投稿の反応の数を聞き直す（覚えていた数を忘れていることがある） */
+    let restored = false;
     if (mapKeyRef.current !== key) {
+      // 離れるフィードの投稿を覚えておく（戻ったときに、聞き直さずに描く）
+      keepSnapshot();
       mapRef.current = new Map();
       shownRef.current = [];
       pendingShownRef.current = [];
@@ -297,6 +390,18 @@ export function useNoteFeed(
       cursorRef.current = null;
       // 別のフィードに切り替えたら先頭から見せる（下まで読んでいた状態を持ち越さない）
       frozenRef.current = false;
+      mapOwnerRef.current = meRef.current;
+      const snap = filterRef.current ? peekSnapshot(key, meRef.current, relaysKey) : null;
+      if (snap) {
+        // 写しは消さない（このあと戻すまでのあいだに描いても、写しから描けるように。離れるときに新しい写しで置き換わる）
+        // 写しの Map は使い回さない（同じ key の一覧がほかの画面にもあるとき、同じ Map を 2 つの購読で書き換えないように）
+        mapRef.current = new Map(snap.map);
+        shownRef.current = snap.events;
+        cursorRef.current = snap.cursor;
+        restored = true;
+        // 条件だけが変わっていたら（フォローを足した・外した）、下で外れた人を除いて 1 ページ取り直す
+        if (snap.revision !== revision) refiltered = true;
+      }
     } else if (revisionRef.current !== revision || relaysKeyRef.current !== relaysKey) {
       refiltered = true;
     }
@@ -319,13 +424,15 @@ export function useNoteFeed(
       }
     }
 
+    // 写しから戻したフィードは、読み終わった状態から始める（描いた一覧に、読み込み中の印を出し直さない）
+    const base: FeedState = restored ? { ...initial(key), events: shownRef.current, eose: true } : initial(key);
     // 前のフィード・前の購読の遅れて届いた結果で、いまの一覧を書き換えない。
     // 何も変わらないときは前の状態のまま（新しい状態を渡すと、一覧の画面ごと描き直していた）
     const update = (patch: Partial<FeedState>) => {
       if (!alive) return;
       setState((s) => {
         if (s.key === key && (Object.keys(patch) as (keyof FeedState)[]).every((k) => Object.is(s[k], patch[k]))) return s;
-        return { ...(s.key === key ? s : initial(key)), ...patch };
+        return { ...(s.key === key ? s : base), ...patch };
       });
     };
     /** 最初の EOSE が来たか（来るまでは、届いたものをすぐ一覧に出す） */
@@ -376,8 +483,8 @@ export function useNoteFeed(
         update({ events: shown, pending });
       }
       // 見えている行だけを聞く一覧（NoteList）がつないでいるときは、そちらが聞く
-      if (!same && !statsWindowRef.current)
-        watchStats(events, meRef.current);
+      if ((!same || restored) && !statsWindowRef.current) watchStats(events, meRef.current);
+      restored = false;
     };
     // いま一覧に出ている中で一番新しい時刻（これより新しいものだけを「新着」として溜める）。
     // 届くたびに全部を見直さないよう、覚えておいて、溜めた新着を出したときだけ数え直す
@@ -440,7 +547,11 @@ export function useNoteFeed(
     const cacheUsage =
       f.search || relayScoped ? NDKSubscriptionCacheUsage.ONLY_RELAY : NDKSubscriptionCacheUsage.PARALLEL;
     // つながらないリレー・断られたリレーがあると EOSE が来ないので、時間が来たら読み込み中の表示をやめる
-    const refreshTimer = setTimeout(() => update({ eose: true, refreshing: false }), REFRESH_TIMEOUT_MS);
+    // EOSE の来ないリレーがあるあいだも、届いたものを 0.08 秒ごとに描き直し続けない（ふだんの間にする）
+    const refreshTimer = setTimeout(() => {
+      eosed = true;
+      update({ eose: true, refreshing: false });
+    }, REFRESH_TIMEOUT_MS);
     // リレーから届いた投稿のうち一番古い時刻。ここから下はリレーから続けて読めている
     let relayOldest = Infinity;
     // リレーごとに返ってきた数と古さ（いっぱいに返したリレーより前は、まだ読めていない）
@@ -523,7 +634,7 @@ export function useNoteFeed(
       flushRef.current = null;
       pauseRef.current = null;
     };
-  }, [key, nonce, revision, relaysKey, instance]);
+  }, [key, nonce, revision, relaysKey, instance, keepSnapshot]);
 
   const { loadingMore, exhausted } = state;
   const stateRef = useRef<NDKEvent[]>(state.events);
@@ -632,19 +743,11 @@ export function useNoteFeed(
     };
   }, []);
 
-  return {
-    key,
-    events: state.events,
-    pending: state.pending,
-    eose: state.eose,
-    loadMore,
-    loadingMore,
-    exhausted,
-    refreshing: state.refreshing,
-    trims: state.trims,
-    refresh,
-    showPending,
-    setFrozen,
-    statsByView,
-  };
+  // 中身が変わらないときは同じものを返す（#111）。ホームは、ほかのフィード（おすすめの元の 2 本など）に届くたびに描き直されるので、
+  // 新しいものを渡すと、見ている一覧（NoteList は memo）まで描き直し、そのたびに FlashList が全部の行の大きさを測り直していた
+  const { events, pending, eose, refreshing, trims } = state;
+  return useMemo(
+    () => ({ key, events, pending, eose, loadMore, loadingMore, exhausted, refreshing, trims, refresh, showPending, setFrozen, statsByView }),
+    [key, events, pending, eose, loadMore, loadingMore, exhausted, refreshing, trims, refresh, showPending, setFrozen, statsByView],
+  );
 }

@@ -18020,6 +18020,57 @@ test("はらう手ざわり：境目の上で指がふるえても「コトッ�
   return page;
 });
 
+test("ホームのタブ：戻ったフィードは前の投稿から描き、1 ページ目を始めから聞き直さない（#111 タブを切り替えると固まる）", async () => {
+  // 前はタブを切り替えるたびに前のフィードの投稿を全部捨て、戻ると全員の書き込みリレーに 1 ページ目を聞き直し（ハイライトは 1 つのリレーから
+  // 500 件を何日分でも）、届くたびに一覧を描き直していた。戻ったら覚えていた投稿から描き、離れていたあいだの分（since）だけを聞く
+  const me = user("e2e-tabs");
+  const a = user("e2e-tabs-a");
+  await profile(a);
+  for (let i = 0; i < 6; i++) await note(a, `タブ切り替え：投稿 ${i}`, 600 + i * 30);
+  await contacts(me, [a]);
+  const page = await open(me);
+  await until(() => visible(page, "タブ切り替え：投稿 0"), "フォローのタイムラインが出ない", 15_000);
+  const tab = async (name) => {
+    await page.getByRole("tab", { name, exact: true }).click();
+    await until(async () => (await page.getByRole("tab", { name, exact: true }).getAttribute("aria-selected")) === "true", `「${name}」のタブが選ばれない`, 5000);
+  };
+  /** t より後に、a さんの投稿を読みにきた REQ の条件（kinds で、フォロー（リポストも読む）とハイライト（投稿だけ）を分ける） */
+  const reqsFor = async (t, kinds) =>
+    ((await statsAt(RELAY)).recent ?? [])
+      .filter((r) => r.at > t)
+      .flatMap((r) => r.filters)
+      .filter((f) => Array.isArray(f.authors) && f.authors.includes(a.pk) && Array.isArray(f.kinds) && kinds(f.kinds));
+  const followKinds = (k) => k.includes(1) && k.includes(6);
+  const highlightKinds = (k) => k.length === 1 && k[0] === 1;
+  // ハイライトの読み込みは 1 回に 500 件（Kemuri の写真の読み込みなど、ほかの投稿だけの読み込みと分ける）
+  const isHighlights = (f) => f.limit === 500;
+  const hour = now() - 3600;
+
+  // ハイライト（はじめて）：この 24 時間より前は聞かない
+  let t = Date.now();
+  await tab("ハイライト");
+  await sleep(1500);
+  const first = (await reqsFor(t, highlightKinds)).filter(isHighlights);
+  if (first.length === 0) throw new Error("ハイライトを開いても、投稿を読みにこない");
+  if (first.some((f) => typeof f.since !== "number" || f.since < now() - 25 * 3600)) throw new Error(`ハイライトが 24 時間より前まで聞いている：${JSON.stringify(first)}`);
+
+  // フォローに戻る：覚えていた投稿がすぐ出て、離れていたあいだの分だけを聞く
+  t = Date.now();
+  await tab("フォロー");
+  await until(() => visible(page, "タブ切り替え：投稿 0"), "フォローに戻ったら、前の投稿が出ない", 5000);
+  await sleep(800);
+  const back = await reqsFor(t, followKinds);
+  if (back.some((f) => typeof f.since !== "number" || f.since < hour)) throw new Error(`フォローに戻ったら、1 ページ目を始めから聞き直した：${JSON.stringify(back)}`);
+
+  // もう一度ハイライト：同じく、離れていたあいだの分だけ
+  t = Date.now();
+  await tab("ハイライト");
+  await sleep(1500);
+  const again = (await reqsFor(t, highlightKinds)).filter(isHighlights);
+  if (again.some((f) => typeof f.since !== "number" || f.since < hour)) throw new Error(`ハイライトに戻ったら、始めから聞き直した：${JSON.stringify(again)}`);
+  return page;
+});
+
 // ↑ ここより上に足す（遊び機能の確認）
 
 async function main() {
