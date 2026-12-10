@@ -36,7 +36,7 @@ a{color:var(--accent);font-weight:700}
 <p>Actions you take — posts, reactions, reposts, your profile, your follow list, reports and so on — are published to the Nostr relays you choose.</p>
 <p>DMs are encrypted with NIP-17 before they&#39;re sent. Relays cannot read the content, but they can see the recipient&#39;s public key and the approximate time.</p>
 <p>Footprints and Kemuri &quot;seen&quot; notices are encrypted and delivered only to the other person (you can turn them off in Settings → Display).</p>
-<p>Relays can see the IP address of the device that connects to them (when Tor is on in the Mac app, they see a Tor exit address instead).</p>
+<p>Relays can see the IP address of the device that connects to them (when Tor is on, they see a Tor exit address instead).</p>
 </section>
 <section>
 <h2>3. When connecting to other services</h2>
@@ -47,7 +47,7 @@ a{color:var(--accent);font-weight:700}
 <p>Translating posts: by default, posts are translated on your device and their text isn&#39;t sent anywhere (when your device can&#39;t translate, tapping &quot;Translate&quot; opens Google Translate, which receives the text). If you choose LibreTranslate (the server at the URL you entered) or DeepL in Settings, the text of a post and the API key you entered are sent to that server when you tap &quot;Translate&quot; (and the text of visible posts too, if you turn on auto-translate). Text containing a secret key is never sent.</p>
 <p>Other: block height (mempool.space), trends (nostr.band), websites (nsite.lol), wherever each image is hosted when it&#39;s displayed, name verification (NIP-05: the domain that person wrote), identity verification (the GitHub API and that person&#39;s Mastodon server), YouTube embeds (youtube-nocookie.com, only when you tap them), and fonts on the web version (Google Fonts).</p>
 <p>App updates (iPhone and Android): at launch, the app checks Expo&#39;s update server (u.expo.dev) for a new version. This sends your IP address, a per-install device number (assigned by Expo) and the app version to Expo. The developer does not use this to identify individuals.</p>
-<p>Tor (Mac app, only when you turn it on in Settings): the app&#39;s traffic (relays and the services above) goes through the Tor bundled with the app. Those services see a Tor exit address instead of your IP address. When connecting to the Tor network, the first Tor relay (guard) can see your IP address and that you use Tor. Links opened in your browser, wallet apps and app updates don&#39;t go through Tor.</p>
+<p>Tor (Mac app, iPhone and Android, only when you turn it on in Settings): the app&#39;s traffic (relays and the services above) goes through the Tor bundled with the app. Those services see a Tor exit address instead of your IP address. When connecting to the Tor network, the first Tor relay (guard) can see your IP address and that you use Tor. Links opened in your browser and wallet apps don&#39;t go through Tor. In the Mac app, app updates don&#39;t go through Tor either. On iPhone and Android, app updates go through Tor and push notifications don&#39;t. On iPhone, videos can&#39;t go through Tor, so they aren&#39;t loaded while Tor is on.</p>
 </section>
 <section>
 <h2>4. Push notifications</h2>
