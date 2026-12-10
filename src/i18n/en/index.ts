@@ -25,6 +25,7 @@ import group9 from "./group9";
 import playLive8 from "./playLive8";
 import dmReceipts from "./dmReceipts";
 import presence from "./presence";
+import nip55 from "./nip55";
 import collab from "./collab";
 import audioRooms from "./audioRooms";
 import forYou from "./forYou";
@@ -57,6 +58,7 @@ export const EN_PARTS: Record<string, Dict> = {
   playLive8,
   dmReceipts,
   presence,
+  nip55,
   collab,
   audioRooms,
   forYou,

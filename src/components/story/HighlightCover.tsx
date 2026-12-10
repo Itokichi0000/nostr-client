@@ -3,6 +3,7 @@
 // 中は、表紙の絵（image タグ）があればそれ、なければ 1 つ目の写真・動画の表紙、それもなければ色のグラデーションの地に絵文字か名前の頭文字。
 // count を渡すと右下に件数の札、fresh なら右上に「NEW」の札（一覧の行に並ぶので、動きは付けない）
 import { Image } from "expo-image";
+import { useMemo } from "react";
 import { View } from "react-native";
 import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
@@ -45,7 +46,8 @@ export function HighlightCover({
   const fillId = useSvgId("hlfill");
   // 表紙の絵がないときだけ、1 つ目を読む
   const first = useNote(image ? undefined : firstId);
-  const story = image ? null : highlightStory(first, owner);
+  // 描くたびに読み直さない（他人が書いたタグを毎回 parseStory に通さない）
+  const story = useMemo(() => (image ? null : highlightStory(first, owner)), [image, first, owner]);
   const pic = image ?? (story ? coverOf(story) : undefined);
   const stroke = size >= 80 ? 3.5 : 2.5;
   const inner = size - Math.round(stroke * 2 + 5);

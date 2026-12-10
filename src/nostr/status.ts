@@ -7,6 +7,7 @@ import { create } from "zustand";
 import { useMinuteNow } from "@/lib/clock";
 import { cleanName } from "@/lib/format";
 import { isHttpUrl } from "@/lib/openUrl";
+import { genuineGate } from "./genuineCopies";
 import { ndk } from "./ndk";
 import { CHAT_D, chatUntil, MAX_CHAT_TEXT, newerPresence, ONLINE_D, ONLINE_TTL_SEC, presenceAlive, readPresence, type ChatDuration, type Presence } from "./presenceMath";
 import { signAndPublishReplaceable } from "./signers";
@@ -124,6 +125,13 @@ export function useLiveStatuses(pubkeys: Set<string>, max = 4): Status[] {
 let sub: NDKSubscription | null = null;
 let watching = "";
 
+/**
+ * 人の名前の下に出す（今ひま・オンライン・合図・聴いている曲）ので、署名を確かめた本物だけを置く。
+ * NDK は署名の確かめを後回しにして先に渡すので、onEvent でそのまま置くと、偽の署名の合図が友だちの名前で出ていた。
+ * 同じ id の偽の写しが先に届いても、本物を通す（onEventDup）
+ */
+const statusGate = genuineGate((e) => put(e), 2000);
+
 /** フォローしている人と自分の合図を聞く（Services から。人が変わったら聞き直す） */
 export function watchStatuses(pubkeys: string[]) {
   const key = [...pubkeys].sort().join(",");
@@ -135,8 +143,15 @@ export function watchStatuses(pubkeys: string[]) {
   sub = ndk.subscribe(
     // 合図は数時間で消えるものなので、2 日より前のものは聞かない
     { kinds: [STATUS_KIND], authors: pubkeys, "#d": STATUS_DS, since: nowSec() - 2 * 86400 },
-    // 人の名前の下に出す言葉なので、署名を確かめる（数は少ない）
-    { closeOnEose: false, cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, onEvent: put },
+    // 人の名前の下に出す言葉なので、署名を確かめてから置く（statusGate）。確かめていないものを端末のキャッシュに入れない
+    {
+      closeOnEose: false,
+      cacheUsage: NDKSubscriptionCacheUsage.PARALLEL,
+      skipVerification: true,
+      dontSaveToCache: true,
+      onEvent: (e, relay) => statusGate.event(e, relay),
+      onEventDup: (e, relay) => statusGate.dup(e, relay),
+    },
   );
 }
 
@@ -150,9 +165,12 @@ export function stopStatuses() {
 /** 一人分だけ取りに行く（フォローしていない人のプロフィールを開いたとき） */
 export function fetchStatus(pubkey: string) {
   ndk
-    .fetchEvents({ kinds: [STATUS_KIND], authors: [pubkey], "#d": STATUS_DS }, { cacheUsage: NDKSubscriptionCacheUsage.PARALLEL })
+    .fetchEvents(
+      { kinds: [STATUS_KIND], authors: [pubkey], "#d": STATUS_DS },
+      { cacheUsage: NDKSubscriptionCacheUsage.PARALLEL, skipVerification: true, dontSaveToCache: true },
+    )
     .then((events) => {
-      for (const e of events) put(e);
+      for (const e of events) statusGate.event(e);
     })
     .catch(() => {});
 }

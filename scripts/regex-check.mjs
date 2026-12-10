@@ -19,7 +19,8 @@ const SRC = path.join(ROOT, "src");
 const LIMIT_MS = 60;
 const N = 20_000;
 const UNITS = [" ", "a", "#", ":", "1", "\n", ".", "/", "-", "_", "@", "&", "*", "~", "ー", "あ", "\t", "=", "[", "(", "!", "?", "%", "nostr:", "http://", "a ", " a", "\n\n", "**", "__", "# ", ":a", "a:", "\\", "'", '"', "<", ">", "|", ",", "0.", "[a", "![", "`a", "**a"];
-const WRAPS = [(x) => x, (x) => `a${x}!`, (x) => `${x}\u0000`, (x) => `#${x}`, (x) => `nostr:${x}`, (x) => `https://${x}`];
+// 長い繰り返しのあとに空白（`https://aaaa… x`）：同じ文字を取り合う量指定子が、最後の空白で全部やり直す形（Kemuri のリンクのステッカーで見逃した）
+const WRAPS = [(x) => x, (x) => `a${x}!`, (x) => `${x}\u0000`, (x) => `#${x}`, (x) => `nostr:${x}`, (x) => `https://${x}`, (x) => `https://${x} x`];
 
 function files(dir, out = []) {
   for (const f of fs.readdirSync(dir)) {

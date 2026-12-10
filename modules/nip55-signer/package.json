@@ -1,0 +1,7 @@
+{
+  "name": "nip55-signer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Noroshi の Android 署名アプリ（NIP-55）の窓口。Amber などに Intent・ContentResolver で署名を頼む",
+  "license": "UNLICENSED"
+}

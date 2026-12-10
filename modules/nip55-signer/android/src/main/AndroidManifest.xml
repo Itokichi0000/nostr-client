@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- NIP-55：この端末に入っている署名アプリ（nostrsigner: を受け取るアプリ）を探せるようにする（Android 11 からの決まり） -->
+  <queries>
+    <intent>
+      <action android:name="android.intent.action.VIEW" />
+      <category android:name="android.intent.category.BROWSABLE" />
+      <data android:scheme="nostrsigner" />
+    </intent>
+  </queries>
+</manifest>

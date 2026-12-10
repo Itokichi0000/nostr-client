@@ -1,5 +1,5 @@
 // Noroshi の使い方の解説サイト（nsite として Nostr に置く静的なページ）を、アプリの中と同じ文（src/help/guide.json）から作る。
-// 書き出す先は site/dist（index.html・icon.png）。上げるのは scripts/deploy-site.sh（nsyte で、自分の鍵で署名して Blossom とリレーに置く）
+// 書き出す先は site/dist（index.html・icon.png）。上げるときは nsyte などで、自分の鍵で署名して Blossom とリレーに置く
 //
 //   node scripts/make-help-site.mjs          書き出す
 //   node scripts/make-help-site.mjs --check  書き出したものが guide.json と合っているかだけを見る（合っていなければ 1 で終わる）
