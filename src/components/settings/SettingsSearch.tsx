@@ -45,6 +45,7 @@ export const SETTING_KEYWORDS: Record<string, string[]> = {
   nip65: ["NIP-65", "書き込み", "読み込み", "read", "write", "署名して公開"], // i18n-ignore
   dmRelays: ["kind 10050", "DM 用リレー", "おすすめの DM 用リレー", "NIP-17"], // i18n-ignore
   blockedRelays: ["使わないリレー", "NIP-51", "kind 10006"], // i18n-ignore
+  tor: ["Tor", "トーア", "オニオン", ".onion", "IP アドレス", "匿名", "プロキシ", "つながりを隠す"], // i18n-ignore
   searchRelays: ["検索のリレー", "kind 10007", "NIP-50"], // i18n-ignore
   upload: ["Blossom", "画像のアップロード先", "kind 10063", "サーバー"], // i18n-ignore
   perf: ["重さの記録", "記録をコピー", "重い"], // i18n-ignore
@@ -73,6 +74,7 @@ export const SETTING_KEYWORDS_EN: Record<string, string[]> = {
   nip65: ["relay list", "NIP-65", "write relays", "read relays", "outbox", "publish"],
   dmRelays: ["DM relays", "inbox relays", "kind 10050", "NIP-17"],
   blockedRelays: ["blocked relays", "block relay", "NIP-51", "kind 10006"],
+  tor: ["Tor", "onion", ".onion", "IP address", "anonymity", "proxy", "hide connection"],
   searchRelays: ["search relays", "kind 10007", "NIP-50"],
   upload: ["upload", "media server", "Blossom", "images", "videos", "kind 10063"],
   perf: ["performance log", "diagnostics", "slow", "lag", "copy log"],

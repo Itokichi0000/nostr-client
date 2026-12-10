@@ -8,6 +8,7 @@ import { AppState, Platform } from "react-native";
 import { kv } from "@/lib/kv";
 import { liveSubUses, ndk } from "./ndk";
 import { callSafely, isDeadRelay, isHeld, startDeadRelayTracking } from "./relayUse";
+import { torGateClosed } from "./tor/gate";
 
 /** 1 回の接続を待つ時間（電波の弱いところや遠いリレーでも間に合うように） */
 export const CONNECT_TIMEOUT_MS = 8000;
@@ -78,6 +79,8 @@ export function connectNow(relay: NDKRelay) {
   // つながないと決めたリレー（家の中・使わないリレー（kind 10006）・つながらないリレーなど。ndk.ts の relayConnectionFilter）は、
   // NDK が部品だけ返すことがある（pool.getRelay）。ここでつなぐと、その決まりを抜けてしまうので何もしない
   if (!connectAllowed(relay.url)) return;
+  // Tor をオンにしたのに Tor につながっていないあいだは、つなぎにいかない（関所が止める。空回りでつなぎ直しの間を延ばさない）
+  if (torGateClosed()) return;
   const status = relay.status;
   if (status !== NDKRelayStatus.DISCONNECTED && status !== NDKRelayStatus.FLAPPING) return;
   if (status === NDKRelayStatus.FLAPPING) clearFlapping(relay);
@@ -301,6 +304,8 @@ function revive(relay: NDKRelay, force: boolean, explicit: Set<string>) {
  * 切れているリレーをつなぎ直す。force なら、使うと決めたリレーは待ち時間を気にせず今すぐ（「つなぎ直す」ボタン・アプリに戻ったとき）
  */
 export function reviveRelays(force = false) {
+  // Tor につながるまでは試さない（試すたびに待ち時間が延び、つながったあとのつなぎ直しが遅れる。tor/relays.ts がつながったらすぐ呼ぶ）
+  if (torGateClosed()) return;
   const explicit = explicitSet();
   // タイマー・アプリに戻った知らせの中から呼ばれる。1 つのリレーで投げても、ほかのリレーは続け、外に出さない
   for (const relay of ndk.pool.relays.values()) callSafely(revive, relay, force, explicit);

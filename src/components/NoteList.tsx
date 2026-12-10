@@ -1,7 +1,7 @@
 import { NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { router, useFocusEffect, useScrollToTop } from "expo-router";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactElement, type ReactNode } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactElement, type ReactNode } from "react";
 import { AppState, Platform, Pressable, RefreshControl, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
 import { useAnyRelayConnected } from "@/hooks/useRelayCount";
@@ -332,7 +332,13 @@ function inFirstArrival(key: string): boolean {
   return now - at < ENTRANCE.initialWindowMs;
 }
 
-export function NoteList({ feed, header, emptyText, only, bottomInset = 0, emptyAction, emptySecondary, onScrolled, ignoreMute, readMarkId, showRepostsOf, rememberPosition, aboveRow: AboveRow }: Props) {
+/**
+ * 渡すものが同じなら描き直さない（#111）。ホームは、見ていないフィードに投稿が届くたびにも描き直されるので、そのたびに一覧を描き直すと、
+ * FlashList が描くたびに一覧と全部の行の大きさを測り直し（見た目の計算をその場でさせる）、タブを切り替えたあとの数秒が重かった
+ */
+export const NoteList = memo(NoteListView);
+
+function NoteListView({ feed, header, emptyText, only, bottomInset = 0, emptyAction, emptySecondary, onScrolled, ignoreMute, readMarkId, showRepostsOf, rememberPosition, aboveRow: AboveRow }: Props) {
   countRender("NoteList");
   const { colors } = useTheme();
   const frame = usePostLook().frame;

@@ -38,6 +38,7 @@ Noroshi 自体のライセンスは MIT（`LICENSE`）です。使っている�
 | [Playwright](https://github.com/microsoft/playwright)（開発用のみ） | 自動の確認（`npm run e2e`）でブラウザを動かす | Apache-2.0 |
 | [Electron](https://github.com/electron/electron)（`desktop/`） | Mac アプリの入れ物（Web 版を包む。鍵の保存は safeStorage でキーチェーンを使う） | MIT |
 | [electron-builder](https://github.com/electron-userland/electron-builder)（`desktop/`、作るときだけ） | `Noroshi.app` と `.dmg` を作る | MIT |
+| [Tor](https://www.torproject.org/)（tor expert bundle。`desktop/fetch-tor.mjs` が取ってきて Mac アプリに同梱。リポジトリには入れない） | Mac アプリの通信を Tor に通す（設定でオンにしたときだけ。10-120 章） | BSD-3-Clause（同梱の libevent・OpenSSL などのライセンスは、アプリの中の `LICENSE-tor.txt`） |
 
 ## アイコン・書体
 

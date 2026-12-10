@@ -2,3 +2,5 @@ node_modules/
 # 作るもの（npm run web・npm run mac）
 app/
 dist/
+# 同梱の Tor（node fetch-tor.mjs が取ってきて確かめる。Git には入れない）
+tor/

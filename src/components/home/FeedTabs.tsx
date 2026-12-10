@@ -93,21 +93,64 @@ function FeedTabsView<T extends string>({
 }) {
   const { colors } = useTheme();
   const reduced = useReducedMotion();
+  // 押したタブは、すぐ選んだ見た目にする（#111）。中身の切り替え（新しい一覧を描く）は、この見た目を一度描いてから呼ぶ。
+  // 前は押したその場で中身まで描き終えるまで、タブの色も線も変わらず、押せていないように見えた
+  const [picked, setPicked] = useState<{ id: string; from: string } | null>(null);
+  // 中身が切り替わった（または、はらってほかのタブへ移った）ら、押したタブの見た目はもう要らない
+  if (picked && picked.from !== current) setPicked(null);
+  const active = picked?.id ?? current;
+  const pendingSelect = useRef<{ frame: number; timer: ReturnType<typeof setTimeout> | null } | null>(null);
+  const cancelPending = () => {
+    const p = pendingSelect.current;
+    if (!p) return;
+    cancelAnimationFrame(p.frame);
+    if (p.timer) clearTimeout(p.timer);
+    pendingSelect.current = null;
+  };
+  useEffect(() => () => cancelPending(), []);
+  // 押してから切り替えるまでのあいだに、ほかの方法（はらう）で移っていたら、押したタブには切り替えない
+  const currentRef = useRef(current);
+  useEffect(() => {
+    currentRef.current = current;
+  }, [current]);
+  const select = (id: T) => {
+    cancelPending();
+    if (id === current) {
+      setPicked(null);
+      onSelect(id);
+      return;
+    }
+    const from = current;
+    setPicked({ id, from });
+    // 次の描画（押したタブの色と線）が画面に出てから切り替える。続けて押したときは、最後に押したタブだけ
+    const p: { frame: number; timer: ReturnType<typeof setTimeout> | null } = { frame: 0, timer: null };
+    p.frame = requestAnimationFrame(() => {
+      p.timer = setTimeout(() => {
+        if (pendingSelect.current !== p) return;
+        pendingSelect.current = null;
+        if (currentRef.current !== from) return;
+        onSelect(id);
+        // 切り替えを受け付けなかったとき（選べないフィードなど）は、いまのタブの見た目に戻す
+        setPicked(null);
+      }, 0);
+    });
+    pendingSelect.current = p;
+  };
   const layouts = useRef(new Map<string, { x: number; width: number }>());
   const [measured, setMeasured] = useState(0);
   const left = useSharedValue(0);
   const width = useSharedValue(0);
 
   useEffect(() => {
-    const at = layouts.current.get(current);
+    const at = layouts.current.get(active);
     if (!at) return;
     const go = (v: number) => (reduced || width.value === 0 ? v : withSpring(v, SPRING.slide));
     left.value = go(at.x + 10);
     width.value = go(Math.max(12, at.width - 20));
-  }, [current, measured, reduced, left, width]);
+  }, [active, measured, reduced, left, width]);
   const line = useAnimatedStyle(() => ({ left: left.value, width: width.value }));
   // はらってとなりへ移ったとき、選んだタブが画面の外に出たままにならないように
-  const { attach: attachChips, onLayout: onChipsLayout, place: placeChip } = useChipScroll(current);
+  const { attach: attachChips, onLayout: onChipsLayout, place: placeChip } = useChipScroll(active);
 
   return (
     <View className="flex-row items-center border-b border-line">
@@ -126,15 +169,15 @@ function FeedTabsView<T extends string>({
             <FeedTabButton
               key={tab.id}
               tab={tab}
-              active={tab.id === current}
+              active={tab.id === active}
               onMeasure={(layout) => {
                 layouts.current.set(tab.id, layout);
                 setMeasured((n) => n + 1);
                 placeChip(tab.id, layout.x, layout.width);
               }}
               onSelect={() => {
-                if (tab.id !== current) feedback.tap();
-                onSelect(tab.id as T);
+                if (tab.id !== active) feedback.tap();
+                select(tab.id as T);
               }}
               onLongPress={homeFeeds ? () => router.push("/home-feeds") : undefined}
             />

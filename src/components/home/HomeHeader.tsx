@@ -24,8 +24,10 @@ import { useBlockWatcher } from "@/lib/blocks";
 import { pulseStyle } from "@/lib/cssLoop";
 import { openHelp } from "@/lib/help";
 import { countRender } from "@/nostr/diagnostics";
+import { TOR_BLUE, TOR_BLUE_BG, useTorChipTone } from "@/nostr/tor/view";
 import { ACTION_COLORS } from "@/theme/postLook";
 import { useTheme } from "@/theme/ThemeProvider";
+import { withAlpha } from "@/theme/themes";
 import { StoriesBar, STORIES_ROW_HEIGHT, useStoryRow } from "./StoriesBar";
 import { useFortressLeft } from "../settings/SafetySettings";
 import { t } from "@/i18n";
@@ -123,20 +125,40 @@ function FortressPill({ rest }: { rest: number }) {
 const RelayChip = memo(function RelayChip() {
   const { colors } = useTheme();
   const relays = useActiveRelayCount();
+  // Tor のようす（変わったときだけ描き直す）：オフ・Tor で守っている（青）・Tor を待っている・Tor を通らない接続が残っている（注意の色）
+  const tone = useTorChipTone();
   const lit = relays.lit;
   const total = Math.max(relays.total, 1);
+  const base = t("リレー {total} 個中 {lit} 個につながっています。押すとリレーごとの状態", { total, lit });
+  const label =
+    tone === "tor"
+      ? t("Tor でつながっています。{base}", { base })
+      : tone === "waiting"
+        ? t("Tor につながるのを待っています。リレーにはまだつないでいません。{base}", { base })
+        : tone === "leak"
+          ? t("Tor を通らない接続があります。{base}", { base })
+          : base;
+  const bg = tone === "tor" ? TOR_BLUE_BG : tone === "leak" ? withAlpha(colors.hot, 0.16) : colors.chip;
+  const fg = tone === "tor" ? TOR_BLUE : tone === "leak" ? colors.hot : undefined;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={t("リレー {total} 個中 {lit} 個につながっています。押すとリレーごとの状態", { total, lit })}
+      accessibilityLabel={label}
       hitSlop={8}
       onPress={openRelayStatus}
+      testID={`relay-chip-${tone}`}
       className="h-[30px] flex-row items-center gap-[5px] rounded-full px-[10px]"
-      style={{ backgroundColor: colors.chip }}
+      style={{ backgroundColor: bg }}
     >
-      <RelayDot state={lit === 0 ? "none" : lit < total ? "some" : "all"} />
-      <Txt tone="sub" className="text-[12px] font-bold" numberOfLines={1} maxFontSizeMultiplier={1.15}>
-        {t("{lit}/{total} リレー", { lit, total })}
+      {tone === "off" ? (
+        <RelayDot state={lit === 0 ? "none" : lit < total ? "some" : "all"} />
+      ) : (
+        <View>
+          <Icon name="onion" size={14} color={fg ?? colors.sub} weight={2.2} />
+        </View>
+      )}
+      <Txt tone="sub" className="text-[12px] font-bold" numberOfLines={1} maxFontSizeMultiplier={1.15} style={fg ? { color: fg } : undefined}>
+        {tone === "waiting" ? t("Tor を待っています") : t("{lit}/{total} リレー", { lit, total })}
       </Txt>
     </Pressable>
   );

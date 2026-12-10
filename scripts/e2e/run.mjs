@@ -616,7 +616,7 @@ async function guardSeals(ctx, page) {
   }
 }
 
-async function open(u, { width = 390, height = 844, prefs, clock = false, locale = "ja-JP", reducedMotion, play, playOpts, touch = false } = {}) {
+async function open(u, { width = 390, height = 844, prefs, clock = false, locale = "ja-JP", reducedMotion, play, playOpts, touch = false, torStub } = {}) {
   // touch：触る画面のまね（navigator.maxTouchPoints が 1 になる。一覧を横にはらう動き FeedSwipe は、触る画面のときだけ）
   const ctx = await browser.newContext({ viewport: { width, height }, locale, ...(reducedMotion ? { reducedMotion } : {}), ...(touch ? { hasTouch: true } : {}) });
   // clock：あとで時計を進められるようにする（予約送信の確認。時間はふつうに流れる）
@@ -648,6 +648,8 @@ async function open(u, { width = 390, height = 844, prefs, clock = false, locale
     },
     [process.env.E2E_MARMOT_LOG === "2" ? { ...(prefs ?? {}), __marmotDebug: true } : (prefs ?? null), play ?? null, playOpts ?? null],
   );
+  // torStub：Tor の窓口のまね（開発リレーで作った Web 版だけが読む。src/nostr/tor/provider.web.ts）
+  if (torStub) await ctx.addInitScript((s) => (window.__noroshiTorStub = s), torStub);
   const page = await ctx.newPage();
   await guardSeals(ctx, page);
   await zapProviderRoute(ctx);
@@ -1257,6 +1259,8 @@ test("秘密鍵を控えるときは、鍵を開いたあとでも必ずパス�
   const page = await openFresh();
   await createAccount(page, "e2e-控える人", "correct horse");
   await until(() => visible(page, "フォロー"), "作ったあとホームが出ない", 15_000);
+  // ログインの記録は暗号化して置き終わるまで少しかかる（10-118 章）。置き終わる前に読み込み直すと、ログイン画面に戻る
+  await waitLoginSaved(page);
   // 作ったばかりで、鍵は開いたまま。それでも画面に出す前に、パスワードで本人を確かめる（開いたままのパソコンでほかの人が写せないように）
   await page.goto(`${BASE}/settings?section=account`);
   await page.getByRole("button", { name: "秘密鍵を控える" }).click();
@@ -2413,7 +2417,9 @@ test("今日のハイライト：反応の多い投稿から並ぶ", async () =>
   await until(() => visible(page, "ハイライト：反応なし"), "フォローのタイムラインが出ない", 15_000);
   if ((await page.getByLabel("今日のハイライト").count()) > 0) throw new Error("ホームの上に、タブと重なる「今日のハイライト」のボタンが残っている");
   await page.getByRole("tab", { name: "ハイライト", exact: true }).click();
-  await until(() => visible(page, "ハイライト：少し反応"), "ハイライトが出ない", 15_000);
+  // タブを押してから一覧が替わるのは次のフレーム（#111）。替わる前のフォローの一覧にも同じ投稿があるので、
+  // 反応のない投稿（ハイライトには出ない）が消えて、反応のある 2 つが出るまで待つ
+  await until(async () => (await visible(page, "ハイライト：少し反応")) && (await visible(page, "ハイライト：大人気")) && !(await visible(page, "ハイライト：反応なし")), "ハイライトが出ない", 15_000);
   const order = await page.evaluate(() => {
     const t = document.body.innerText;
     return [t.indexOf("ハイライト：大人気"), t.indexOf("ハイライト：少し反応"), t.indexOf("ハイライト：反応なし")];
@@ -5468,7 +5474,15 @@ test("Web：左のメニューから開くと、フォローの人の nsite が�
   await until(() => visible(page, "丘の上の日記"), "サイトの画面が開かない");
   const b36 = BigInt(`0x${friend.pk}`).toString(36).padStart(50, "0");
   const frame = page.locator("iframe");
+  // 開いただけでは読み込まない（だれでもサイトを置けるので、アプリの画面のふりをしたページをいきなり出さない。#109）。
+  // ほかの人のサイトであることを伝え、押してから開く
+  await until(() => visible(page, /ほかの人が作ったサイトです/), "サイトを開く前に、ほかの人のサイトであることを伝えない");
+  await sleep(800);
+  if ((await frame.count()) > 0) throw new Error("押す前に、サイトの枠（iframe）を読み込んだ");
+  await page.getByRole("button", { name: "ここでサイトを表示" }).click();
   await until(async () => (await frame.count()) > 0, "サイトの枠（iframe）が出ない");
+  // 開いているあいだも、ほかの人のサイトだと出し続ける
+  if (!(await visible(page, /ほかの人のサイト（.*nsite\.lol）です/))) throw new Error("開いているあいだ、ほかの人のサイトであることを出していない");
   const src = await frame.first().getAttribute("src");
   if (src !== `https://${b36}blog.nsite.lol/`) throw new Error(`名前つきサイトの URL が違う：${src}`);
   await until(async () => (await page.frameLocator("iframe").getByText("nsite の中身").count()) > 0, "サイトの中身が出ない（CSP で止められている？）");
@@ -12812,6 +12826,8 @@ test("プライバシーロック：Touch ID の画面が出ているあいだ�
     };
   });
   await goInApp(page, "/settings");
+  // 設定が開ききってから移る（2 つの移動を続けて送ると、あとの ?section=privacy が届かず一覧のままになる）
+  await until(async () => (await page.getByRole("button", { name: "プライバシーロックの設定" }).filter({ visible: true }).count()) > 0, "設定が開かない");
   await goInApp(page, "/settings?section=privacy");
   const appLock = page.getByRole("radio", { name: "プライバシーロック：アプリを開くときに Touch ID で確かめる" });
   await appLock.click();
@@ -18017,6 +18033,118 @@ test("はらう手ざわり：境目の上で指がふるえても「コトッ�
   await until(async () => !(await visible(page, "1/2")), "境目を越えて離したのに閉じない", 3000);
   const m = await snaps();
   if (m !== 1) throw new Error(`越えて離したときの「コトッ」が ${m} 回（1 回だけのはず）`);
+  return page;
+});
+
+test("ホームのタブ：戻ったフィードは前の投稿から描き、1 ページ目を始めから聞き直さない（#111 タブを切り替えると固まる）", async () => {
+  // 前はタブを切り替えるたびに前のフィードの投稿を全部捨て、戻ると全員の書き込みリレーに 1 ページ目を聞き直し（ハイライトは 1 つのリレーから
+  // 500 件を何日分でも）、届くたびに一覧を描き直していた。戻ったら覚えていた投稿から描き、離れていたあいだの分（since）だけを聞く
+  const me = user("e2e-tabs");
+  const a = user("e2e-tabs-a");
+  await profile(a);
+  for (let i = 0; i < 6; i++) await note(a, `タブ切り替え：投稿 ${i}`, 600 + i * 30);
+  await contacts(me, [a]);
+  const page = await open(me);
+  await until(() => visible(page, "タブ切り替え：投稿 0"), "フォローのタイムラインが出ない", 15_000);
+  const tab = async (name) => {
+    await page.getByRole("tab", { name, exact: true }).click();
+    await until(async () => (await page.getByRole("tab", { name, exact: true }).getAttribute("aria-selected")) === "true", `「${name}」のタブが選ばれない`, 5000);
+  };
+  /** t より後に、a さんの投稿を読みにきた REQ の条件（kinds で、フォロー（リポストも読む）とハイライト（投稿だけ）を分ける） */
+  const reqsFor = async (t, kinds) =>
+    ((await statsAt(RELAY)).recent ?? [])
+      .filter((r) => r.at > t)
+      .flatMap((r) => r.filters)
+      .filter((f) => Array.isArray(f.authors) && f.authors.includes(a.pk) && Array.isArray(f.kinds) && kinds(f.kinds));
+  const followKinds = (k) => k.includes(1) && k.includes(6);
+  const highlightKinds = (k) => k.length === 1 && k[0] === 1;
+  // ハイライトの読み込みは 1 回に 500 件（Kemuri の写真の読み込みなど、ほかの投稿だけの読み込みと分ける）
+  const isHighlights = (f) => f.limit === 500;
+  const hour = now() - 3600;
+
+  // ハイライト（はじめて）：この 24 時間より前は聞かない
+  let t = Date.now();
+  await tab("ハイライト");
+  await sleep(1500);
+  const first = (await reqsFor(t, highlightKinds)).filter(isHighlights);
+  if (first.length === 0) throw new Error("ハイライトを開いても、投稿を読みにこない");
+  if (first.some((f) => typeof f.since !== "number" || f.since < now() - 25 * 3600)) throw new Error(`ハイライトが 24 時間より前まで聞いている：${JSON.stringify(first)}`);
+
+  // フォローに戻る：覚えていた投稿がすぐ出て、離れていたあいだの分だけを聞く
+  t = Date.now();
+  await tab("フォロー");
+  await until(() => visible(page, "タブ切り替え：投稿 0"), "フォローに戻ったら、前の投稿が出ない", 5000);
+  await sleep(800);
+  const back = await reqsFor(t, followKinds);
+  if (back.some((f) => typeof f.since !== "number" || f.since < hour)) throw new Error(`フォローに戻ったら、1 ページ目を始めから聞き直した：${JSON.stringify(back)}`);
+
+  // もう一度ハイライト：同じく、離れていたあいだの分だけ
+  t = Date.now();
+  await tab("ハイライト");
+  await sleep(1500);
+  const again = (await reqsFor(t, highlightKinds)).filter(isHighlights);
+  if (again.some((f) => typeof f.since !== "number" || f.since < hour)) throw new Error(`ハイライトに戻ったら、始めから聞き直した：${JSON.stringify(again)}`);
+  return page;
+});
+
+test("Tor：オンにしてつながるまでは、リレーに 1 つも REQ を送らず、ホームの札は「Tor を待っています」。つながったら札が青くなり、リレーごとに Tor 経由と出る", async () => {
+  const me = user("e2e-tor");
+  const before = await reqCount();
+  const page = await open(me, { torStub: { status: { enabled: true, phase: "starting", progress: 20, routes: { websocket: true, fetch: true } } } });
+  await page.getByTestId("relay-chip-waiting").first().waitFor({ timeout: 10_000 });
+  await sleep(3000);
+  const waiting = await reqCount();
+  if (waiting !== before) throw new Error(`Tor につながる前に、リレーへ REQ を ${waiting - before} 回送った`);
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "tor-waiting.png") });
+  // 画面の fetch も止まる（外への通信）。同じ場所（このサーバー）は止めない
+  const blocked = await page.evaluate(() =>
+    fetch("https://example.com/x").then(
+      () => "通った",
+      (e) => e.name,
+    ),
+  );
+  if (blocked !== "TorBlockedError") throw new Error(`Tor につながる前の fetch が止まらない：${blocked}`);
+  const same = await page.evaluate(() => fetch("/").then((r) => r.status, (e) => e.name));
+  if (same !== 200) throw new Error(`同じサーバーの読み込みまで止めた：${same}`);
+  // つながった：リレーにつなぎ、札が青（Tor）になる
+  await page.evaluate(() => window.__noroshiTorStubSet({ phase: "connected", progress: 100 }));
+  await page.getByTestId("relay-chip-tor").first().waitFor({ timeout: 10_000 });
+  await until(async () => (await reqCount()) > before, "Tor につながったのに、リレーにつながない", 20_000);
+  await until(() => visible(page, /\d+\/\d+ リレー/), "札にリレーの数が出ない");
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "tor-connected.png") });
+  await page.getByTestId("relay-chip-tor").first().click();
+  await until(() => visible(page, "Tor でつながっています"), "リレーの一覧に Tor のようすが出ない");
+  await until(() => visible(page, /Tor 経由/), "リレーの一覧に「Tor 経由」が出ない");
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "tor-sheet.png") });
+  await page.keyboard.press("Escape");
+  // Tor が切れた（つないでいる途中に戻った）：また札が待つ形になり、リレーへの接続は閉じて、REQ は増えない
+  await page.evaluate(() => window.__noroshiTorStubSet({ phase: "starting", progress: 50 }));
+  await page.getByTestId("relay-chip-waiting").first().waitFor({ timeout: 10_000 });
+  await sleep(1500);
+  const dropped = await reqCount();
+  await sleep(3000);
+  if ((await reqCount()) !== dropped) throw new Error("Tor が切れたあとも、リレーへ REQ を送り続けた");
+  // 設定でオフにする：ふつうの道でつなぎ直す
+  await page.goto(`${BASE}/settings?section=tor`);
+  await until(() => visible(page, "Tor を使う"), "設定に Tor が出ない");
+  if (process.env.SHOT) await page.screenshot({ path: path.join(process.env.SHOT, "tor-settings.png") });
+  await page.getByRole("switch", { name: /Tor を使う/ }).first().click();
+  await until(() => visible(page, "使っていません"), "オフにならない");
+  // 読み込み直すと、まねの窓口がはじめの形（オン）に戻るので、アプリの中で移る
+  await goInApp(page, "/");
+  await page.getByTestId("relay-chip-off").first().waitFor({ timeout: 10_000 });
+  await until(async () => (await reqCount()) > dropped, "Tor をオフにしたのに、リレーにつながない", 20_000);
+  return page;
+});
+
+test("Tor：ブラウザの Web 版では使えないこと（Tor Browser で開くこと）を出し、札はいつもの形", async () => {
+  const me = user("e2e-tor-web");
+  const page = await open(me);
+  await page.getByTestId("relay-chip-off").first().waitFor({ timeout: 10_000 });
+  await page.goto(`${BASE}/settings?section=relays`);
+  await until(() => visible(page, "Tor"), "リレーのくわしい設定に Tor が出ない");
+  await page.goto(`${BASE}/settings?section=tor`);
+  await until(() => visible(page, /Tor Browser で Noroshi を開く/), "Web 版で使えないわけが出ない");
   return page;
 });
 

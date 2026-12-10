@@ -38,6 +38,9 @@ export const HIGHLIGHTS_LIMIT = 500;
 /** 人気：1 つのリレーから読む数（大きなリレー 6 つから読むので、ハイライトより少なく） */
 const POPULAR_LIMIT = 100;
 
+/** この 24 時間の下限（秒） */
+const daySince = () => Math.floor(Date.now() / 1000) - DAY;
+
 /** ほかの人への返信はハイライトに出さない（自分への返信＝連投は残す） */
 const isRoot = (e: NDKEvent) => {
   if (!getReplyTag(e)) return true;
@@ -64,8 +67,11 @@ export function useHighlightsFeed(enabled = true): NoteFeed {
   const me = useAccount((s) => s.pubkey);
   const follows = useFollows();
   const authors = useMemo(() => [...new Set([...(me ? [me] : []), ...follows])].sort(), [me, follows]);
+  // 出すのはこの 24 時間の投稿だけなので、それより前は聞かない（前は 1 つのリレーから 500 件を、何日分でも受け取っていた）。
+  // 下限は読み始めるときに決める（時計を読むと、ホームが 1 分ごとに描き直される）。読み始めたあとは聞き直さない
+  const since = useMemo(() => (enabled ? daySince() : 0), [enabled]);
   return useNoteFeed(
-    enabled && authors.length > 0 ? { kinds: [NDKKind.Text], authors } : null,
+    enabled && authors.length > 0 ? { kinds: [NDKKind.Text], authors, since } : null,
     // 使わないあいだは別の key（同じ key のまま null から条件に替わっても、読み始めない）
     enabled ? `highlights:${me ?? ""}` : "highlights:off",
     undefined,

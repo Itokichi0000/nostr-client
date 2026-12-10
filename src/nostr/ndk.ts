@@ -20,6 +20,7 @@ import { createCacheAdapter, noteVerdict, type ForgetForged } from "./cache";
 import { hideForged, unhideForged } from "./hidden";
 import { isDeadRelay, isHeld, onRelayDeadChange, quarantineRelay } from "./relayUse";
 import { hasGenuine, markForged, setOnGenuine, verified, verifyInSlices } from "./sigQueue";
+import { onionAllowed } from "./tor/gate";
 // 保存したログインを起動時に作り直せるよう、署名者の種類を先に登録する
 import "./signers";
 
@@ -46,7 +47,8 @@ const ALLOW_LOCAL_FOR_TEST = process.env.EXPO_PUBLIC_ALLOW_LOCAL_RELAYS === "1";
  */
 function isAllowedPublicRelay(url: string): boolean {
   if (ALLOW_LOCAL_FOR_TEST && /^wss?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/i.test(url)) return notDeadOutbox(url);
-  return isSafeRelayUrl(url, usePrefs.getState().relays) && notDeadOutbox(url);
+  // .onion のリレーは Tor をオンにしているときだけ（つなぐのは Tor につながってから。tor/guard.ts）
+  return isSafeRelayUrl(url, usePrefs.getState().relays, { onion: onionAllowed() }) && notDeadOutbox(url);
 }
 
 /**
