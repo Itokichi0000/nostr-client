@@ -388,6 +388,10 @@ The developer collects no data, and the app does not send data to any server run
 | 悪質な人をブロックできる | 投稿・プロフィールの「⋯」→「ミュート」。言葉のミュート、閲覧注意の投稿を隠す |
 | 開発者の連絡先 | 利用規約・プライバシーポリシーの連絡先（`contact`） |
 
+### App Store に出す
+
+App Store に公開するための準備（載せる説明文・キーワード・スクリーンショット・年齢制限・暗号の輸出の申告・App のプライバシー・審査メモ・断られやすいところ）は [`docs/app-store.md`](docs/app-store.md) にまとめています。
+
 ### 新しい版を送る
 
 コードを直したらコミットして、もう一度 `npm run testflight` を実行します。

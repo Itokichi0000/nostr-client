@@ -3643,6 +3643,20 @@ DM：
 - **App Store の暗号の申告**（app.json の `usesNonExemptEncryption: false`）を、Tor を入れたいまも同じでよいか、審査の前に決める
 - アプリの大きさ：Android は CPU の種類ごとに約 7MB、iPhone は libtor.a が 66MB（削る前）
 
+### 10-122. App Store の審査の準備（2026-12-10、ブランチ `claude/affectionate-meitner-isu19z`）
+
+本人の依頼「（ビルドを）待ってる間に App Store の審査の準備を進めて」。審査に出すための文書を `docs/app-store.md` にまとめた（載せる説明文・キーワード（日本語と英語）・スクリーンショットの撮り方・年齢制限の答え・暗号の輸出の申告・App のプライバシー・英語の画面のボタン名で書いた審査メモ・断られやすいところ）。コードは変えていない。
+
+同じことを起こさないための決まり：
+
+- 画面のボタン名・設定の場所を変えたら、`docs/app-store.md` の審査メモ（英語）も直す（審査の人は英語の画面でたどる。英語の名前は `src/i18n/en/` の訳）
+- Tor・DM の暗号など、OS の外の暗号を足した・外したら、暗号の輸出の申告（`app.json` の `ios.config.usesNonExemptEncryption`）を見直す
+
+【要確認】：
+
+- 暗号の輸出の申告：Tor を入れたので、`usesNonExemptEncryption: false` のままでは正しくない可能性が高い。フランスを外して `true` にするか（おすすめ）、フランスの申告書を出すか、いまのままか（`docs/app-store.md` の 4）
+- 版の番号（いまは 0.1.0。App Store では 1.0.0 から始めるのがふつう）・年齢制限（18+ の見込み）・App のプライバシー（「収集していない」でよいか）
+
 ---
 
 ## 付録A 画面の見本（HTML）
