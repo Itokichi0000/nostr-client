@@ -2415,7 +2415,9 @@ test("今日のハイライト：反応の多い投稿から並ぶ", async () =>
   await until(() => visible(page, "ハイライト：反応なし"), "フォローのタイムラインが出ない", 15_000);
   if ((await page.getByLabel("今日のハイライト").count()) > 0) throw new Error("ホームの上に、タブと重なる「今日のハイライト」のボタンが残っている");
   await page.getByRole("tab", { name: "ハイライト", exact: true }).click();
-  await until(() => visible(page, "ハイライト：少し反応"), "ハイライトが出ない", 15_000);
+  // タブを押してから一覧が替わるのは次のフレーム（#111）。替わる前のフォローの一覧にも同じ投稿があるので、
+  // 反応のない投稿（ハイライトには出ない）が消えて、反応のある 2 つが出るまで待つ
+  await until(async () => (await visible(page, "ハイライト：少し反応")) && (await visible(page, "ハイライト：大人気")) && !(await visible(page, "ハイライト：反応なし")), "ハイライトが出ない", 15_000);
   const order = await page.evaluate(() => {
     const t = document.body.innerText;
     return [t.indexOf("ハイライト：大人気"), t.indexOf("ハイライト：少し反応"), t.indexOf("ハイライト：反応なし")];
