@@ -10,6 +10,7 @@ import { useEffect } from "react";
 import { AppState } from "react-native";
 import { create } from "zustand";
 
+import { flushOnHide } from "@/lib/flushOnHide";
 import { kv } from "@/lib/kv";
 import { usePrefs } from "@/lib/prefs";
 import { t } from "@/i18n";
@@ -103,14 +104,19 @@ function trim<V>(map: Record<string, V>, at?: (v: V) => number): Record<string, 
 }
 
 // DM をまとめて開くときは続けて届くので、書き込みはまとめる
+// ページを閉じる・裏に回るときは待たずに書く（封筒は「処理済み」として残るので、書く前に消えると既読の位置だけが消える）
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+function saveNow() {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  const { owner, readBy, support, sent } = useReceipts.getState();
+  if (owner) kv.setItem(keyOf(owner), JSON.stringify({ readBy: trim(readBy, (v) => v.at), support: trim(support, (v) => v.at), sent: trim(sent) }));
+}
 function scheduleSave() {
   if (saveTimer) return;
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
-    const { owner, readBy, support, sent } = useReceipts.getState();
-    if (owner) kv.setItem(keyOf(owner), JSON.stringify({ readBy: trim(readBy, (v) => v.at), support: trim(support, (v) => v.at), sent: trim(sent) }));
-  }, 500);
+  flushOnHide(saveNow);
+  saveTimer = setTimeout(saveNow, 500);
 }
 
 /** 自分の DM の rumor に付ける、対応している印（設定がどちらもオフなら付けない） */

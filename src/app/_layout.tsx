@@ -2,7 +2,7 @@ import "@/global.css";
 
 import { MPLUSRounded1c_700Bold, MPLUSRounded1c_800ExtraBold } from "@expo-google-fonts/m-plus-rounded-1c";
 import { NDKKind } from "@nostr-dev-kit/ndk";
-import { useNDK, useNDKInit, useNDKSessionMonitor } from "@nostr-dev-kit/react";
+import { useNDK, useNDKInit } from "@nostr-dev-kit/react";
 import { useFonts } from "expo-font";
 import { Stack, type ErrorBoundaryProps } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
@@ -31,6 +31,7 @@ import { accountReady, useAccount } from "@/nostr/account";
 import { ndk } from "@/nostr/ndk";
 import { CONNECT_TIMEOUT_MS, startRelayWatchdog } from "@/nostr/relayHealth";
 import { Services } from "@/nostr/Services";
+import { useSessionMonitor } from "@/nostr/sessionMonitor";
 import { sessionStorage } from "@/nostr/sessionStorage";
 import { ThemeProvider, useTheme } from "@/theme/ThemeProvider";
 import { THEMES } from "@/theme/themes";
@@ -53,7 +54,8 @@ const FONT_TIMEOUT_MS = 4000;
  * DM 用リレー（kind 10050）・ミュート一覧（kind 10000）を購読し続ける
  */
 function NostrSession() {
-  useNDKSessionMonitor(sessionStorage, {
+  // 元の useNDKSessionMonitor と同じ見張り。_layout ごと作り直されても、保存したログインを読み直さない（nostr/sessionMonitor.ts）
+  useSessionMonitor(sessionStorage, {
     profile: true,
     follows: true,
     monitor: [NDKKind.Contacts, NDKKind.RelayList, NDKKind.DirectMessageReceiveRelayList, NDKKind.MuteList],

@@ -8,6 +8,7 @@ import { NDKEvent, NDKPrivateKeySigner } from "@nostr-dev-kit/ndk";
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 
+import { flushOnHide } from "@/lib/flushOnHide";
 import { kv } from "@/lib/kv";
 import { usePrefs } from "@/lib/prefs";
 import { NDKBiometricKeySigner } from "./biometricSigner";
@@ -61,15 +62,20 @@ function ensure(owner: string) {
   if (useFootprints.getState().owner !== owner) useFootprints.setState({ owner, ...load(owner) });
 }
 
-// DM をまとめて開くときは足あとも続けて届くので、書き込みはまとめる
+// DM をまとめて開くときは足あとも続けて届くので、書き込みはまとめる。
+// ページを閉じる・アプリが裏に回るときは待たずに書く（封筒は「処理済み」として残るので、書く前に消えると足あとだけが消える）
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+function saveNow() {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  const { owner, list, ids, seenAt } = useFootprints.getState();
+  if (owner) kv.setItem(keyOf(owner), JSON.stringify({ list, ids, seenAt }));
+}
 function scheduleSave() {
   if (saveTimer) return;
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
-    const { owner, list, ids, seenAt } = useFootprints.getState();
-    if (owner) kv.setItem(keyOf(owner), JSON.stringify({ list, ids, seenAt }));
-  }, 500);
+  flushOnHide(saveNow);
+  saveTimer = setTimeout(saveNow, 500);
 }
 
 /** 届いた足あと（dm/store.ts の decryptOne が、開いた rumor を渡す）。id は中身から計算したもの */
