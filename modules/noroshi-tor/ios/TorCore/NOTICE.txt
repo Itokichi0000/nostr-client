@@ -1,0 +1,12 @@
+このフォルダの ObjC（TORController・TORConfiguration・TORCircuit・TORNode・NSCharacterSet+PredefinedSets・TORThread）は、
+iCepa/Tor.framework 409.17.1（https://github.com/iCepa/Tor.framework、MIT ライセンス、LICENSE-iCepa.txt）の
+Sources/TorCore と Sources/CTor/TORThread.m を写したもの。
+
+変えたところ：
+- TORThread.m：TORLogging.h を読まない・tor_api.h を引用の形で読む・argv の終わりの NULL を配列の中に書く
+- TORController.m：connect: がつながらなかったとき、ソケットを閉じる（元は閉じずに残っていた）
+- 使わないもの（TORAuthKey・TOROnionAuth・TORLogging・TORX25519KeyPair・Arti）は写していない
+
+tor の本体（tor.xcframework。tor 0.4.9.17、BSD-3-Clause。中に OpenSSL・libevent・liblzma を含む）はリポジトリに入れず、
+expo prebuild のときに plugins/withTorFramework.js が取ってきて SHA-256 を確かめ、../vendor/ に置く。
+版を上げるときは、写した ObjC と plugins/withTorFramework.js の版・SHA-256 を一緒にそろえる。
