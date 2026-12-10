@@ -3475,7 +3475,7 @@ DM：
 - Android で、Amber を入れた端末の「この端末の署名アプリ」→ ログイン → 投稿・いいね・DM・削除 → 開き直してもログインが残るか（作業環境では Android を動かせず、型・自動でつながること・JavaScript の形だけを確かめた。Kotlin をコンパイルしていない）
 - Amber で断ったとき「署名アプリで拒否されました」と出て落ちないか。「いつも許可」にすると Amber の画面が出なくなるか
 - 見送ったもの：CSP の `script-src blob:`（音声ルームの AudioWorklet に要る。いまのところ HTML を差し込める場所はない）・共同投稿の偽の写しが先に届くと、その投稿の承認をその回は数えない（とても小さい）・ハイライトの置き場の上限
-- ライセンス（イシュー #3）は未定。決まったら `LICENSE` を置く
+- ライセンス（イシュー #3）は MIT に決まった（`LICENSE`。2026-12-10 に main へ入れた。10-118 章）
 
 
 ### 10-116. 落書きの描く過程を、ほかのクライアントでも見られるように（2026-11-21、ブランチ `claude/magical-heisenberg-3w3gog`）
@@ -3524,6 +3524,27 @@ DM：
 - DeepL は、Web 版・Mac アプリではブラウザからの通信（CORS）を受け付けず使えないことがある（画面に書いた）。Mac アプリだけアプリの本体を通して送る窓口を足すか
 - 端末の中で訳す（iPhone の Apple の翻訳・Android の ML Kit）は、ネイティブの部品が要るので入れていない
 - 自動で訳すの 1 分 20 件でよいか
+
+### 10-118. オープンソースにする準備・イシューと PR の片づけ（2026-12-10、ブランチ `claude/affectionate-meitner-isu19z`）
+
+本人の依頼「とっととオープンソースにして公開していきたい」「イシューも確認して、問題なければマージして全部解消して。競合しているものも中身を見て解決して」。#108（MIT の LICENSE・NIP-55・点検用の写しの文書）・#92（落書きの GIF）を main に合わせて取り込み、イシュー #110・#112・#113 を直し、#111 を作業者に直させた。内容は HISTORY.md の「オープンソースにする準備・イシューの片づけ」。
+
+- 連絡先は `src/legal/legal.json` の `contact` 1 か所（「メール / Nostr npub」の形）。設定 → アプリの情報 は、ここから npub とメールを形で読み出して「開発者に連絡する（Nostr）」「（メール）」を出す（`settings.tsx` の `DEVELOPER_PUBKEY`・`DEVELOPER_MAIL`）。変えたら `node scripts/make-legal-pages.mjs`、INSTALL.md・`docs/review/SECURITY.md` もそろえる
+- ライセンスは MIT（`LICENSE`、`package.json` の license）。素材・ライブラリのライセンスは `docs/review/THIRD_PARTY.md`。ライブラリを足したらここにも足す
+
+同じ不具合を作らないための決まり：
+
+- **Web 版のログインの記録は、暗号化して置き終わるまで少しかかる**（`lib/sealedKv.ts`）。e2e でログインした直後に読み込み直す（`page.reload`・`page.goto`）ときは `waitLoginSaved(page)` を先に呼ぶ（`open()`・`loginWithNsec` は呼んである）。呼ばないと、ログイン画面に戻って「ホームが出ない」「投稿が出ない」で落ちる（#109 のあと、main で 26 件ほど落ちていた）
+- `check:native` は `expo-sqlite/kv-store` をはじめからメモリーでまねる（`@/lib/kv` を読むファイルが増えても落ちないように）。写真の確かめのにせの写真は、メタデータを消す処理（`stripMeta.ts`）が読める JPEG・GIF の形にする（`fakeImage`）
+- 写真の位置情報を取り除けない形（種類の情報のない写真・AVIF・読み方の珍しい JPEG など）は、iPhone・Android では `upload.ts` の `reencodeOnDevice` で JPEG に描き直してから、もう一度取り除く。描き直せないもの・動く GIF・動画は、今までどおりわけを出して送らない（取り除かずに送る道を作らない）
+- Zapstore に出す手順は `docs/zapstore.md`。**はじめて出す前に Android のパッケージ名を本番の名前にする**（いまは仮の `com.example.satsosnostr`）
+
+【要確認】：
+
+- リポジトリを公開に切り替えるのは本人（GitHub の Settings → General → Danger Zone）。切り替える前に：main を守るルール・Private vulnerability reporting をオンにする・点検用の写し（noroshi-review）をアーカイブするか決める
+- 連絡先のアドレスのドメインは、受け取りのサーバー（MX）が使い捨てのメールアドレスの作成サービスと同じところを指している。ずっと受け取れるか（アカウントに保存してあるか）を本人が確かめる
+- イシュー #114・#115（アプリに Tor を内蔵）は見送り。ネイティブの部品（arti など）を iPhone・Android・Mac で入れ、WebSocket・画像・HTTP を全部 Tor に通す大きな作業になるため、本人の判断を待つ
+- Ark（Second の Bark）の使い道は、この回のチャットで案を出した（本人の判断待ち）
 
 ---
 

@@ -842,6 +842,7 @@ test("npub だけでログインしたら、読み取り専用だと知らせる
   await page.getByLabel("npub または NIP-05").fill(nip19.npubEncode(me.pk));
   await page.getByRole("button", { name: "ログイン", exact: true }).click();
   await until(() => visible(page, "読み取り専用でログインしています"), "読み取り専用だと知らせない", 15_000);
+  await waitLoginSaved(page);
   await page.goto(`${BASE}/me`);
   // 開き直した直後は、まだ描いていないことがある（待たずに数えると、ときどき 0 になっていた）
   await until(async () => (await page.getByRole("button", { name: "ブックマーク", exact: true }).filter({ visible: true }).count()) > 0, "メニューに「ブックマーク」が出ていない");
