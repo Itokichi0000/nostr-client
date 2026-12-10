@@ -1,5 +1,5 @@
 // Noroshi の使い方の解説サイト（nsite として Nostr に置く静的なページ）を、アプリの中と同じ文（src/help/guide.json）から作る。
-// 書き出す先は site/dist（index.html・icon.png）。上げるときは nsyte などで、自分の鍵で署名して Blossom とリレーに置く
+// 書き出す先は site/dist/help（index.html・icon.png）。いちばん上（site/dist）には紹介のページ（原本は site/intro/）を写す。上げるのは scripts/deploy-site.sh（nsyte で、自分の鍵で署名して Blossom とリレーに置く）
 //
 //   node scripts/make-help-site.mjs          書き出す
 //   node scripts/make-help-site.mjs --check  書き出したものが guide.json と合っているかだけを見る（合っていなければ 1 で終わる）
@@ -8,7 +8,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const OUT = path.join(ROOT, "site/dist");
+const DIST = path.join(ROOT, "site/dist");
+const OUT = path.join(DIST, "help");
+const INTRO = path.join(ROOT, "site/intro");
 const guide = JSON.parse(fs.readFileSync(path.join(ROOT, "src/help/guide.json"), "utf8"));
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -92,7 +94,8 @@ ${steps}
 <h3>よくある質問</h3>
 ${faq}
 <div class="cta">
-<a href="https://github.com/nostr-protocol/nips">Nostr のしくみ（NIPs）</a>
+<a href="../">Noroshi のトップへ</a>
+<a class="ghost" href="https://github.com/nostr-protocol/nips">Nostr のしくみ（NIPs）</a>
 <a class="ghost" href="https://nostr.how/">Nostr とは</a>
 </div>
 </main>
@@ -111,14 +114,21 @@ if (process.argv.includes("--check")) {
     const p = path.join(OUT, name);
     if (!fs.existsSync(p) || fs.readFileSync(p, "utf8") !== text) ok = false;
   }
+  for (const name of fs.readdirSync(INTRO, { recursive: true })) {
+    const src = path.join(INTRO, name);
+    if (fs.statSync(src).isDirectory()) continue;
+    const dst = path.join(DIST, name);
+    if (!fs.existsSync(dst) || !fs.readFileSync(dst).equals(fs.readFileSync(src))) ok = false;
+  }
   if (!ok) {
-    console.error("site/dist が src/help/guide.json と合っていません。node scripts/make-help-site.mjs で作り直してください");
+    console.error("site/dist が site/intro・ src/help/guide.json と合っていません。node scripts/make-help-site.mjs で作り直してください");
     process.exit(1);
   }
-  console.log("site/dist は guide.json と合っています");
+  console.log("site/dist は site/intro・guide.json と合っています");
 } else {
   fs.mkdirSync(OUT, { recursive: true });
   for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(OUT, name), text);
   fs.writeFileSync(path.join(OUT, "icon.png"), icon192);
-  console.log(`書き出しました：${path.relative(ROOT, OUT)}/（${Object.keys(files).join("・")}・icon.png）`);
+  fs.cpSync(INTRO, DIST, { recursive: true });
+  console.log(`書き出しました：${path.relative(ROOT, DIST)}/（紹介のページ）と ${path.relative(ROOT, OUT)}/（${Object.keys(files).join("・")}・icon.png）`);
 }

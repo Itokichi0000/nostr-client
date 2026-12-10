@@ -33,9 +33,9 @@ export function helpSitePubkey(): string | null {
   }
 }
 
-/** 解説サイトの URL（ゲートウェイで見る。いちばん上のサイトは <npub>.nsite.lol） */
+/** 解説サイトの URL（ゲートウェイで見る。いちばん上のサイト <npub>.nsite.lol は紹介のページで、使い方は /help/） */
 export function helpSiteUrl(): string | null {
-  return helpSitePubkey() ? `https://${site.npub}.${NSITE_GATEWAY}/` : null;
+  return helpSitePubkey() ? `https://${site.npub}.${NSITE_GATEWAY}/help/` : null;
 }
 
 /** 左上の Noroshi を押したとき：解説サイトを上げてあればそれを開き、まだならアプリの中の「使い方」 */

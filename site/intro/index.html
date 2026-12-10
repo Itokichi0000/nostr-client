@@ -1,0 +1,372 @@
+<!doctype html>
+<!-- Noroshi の紹介サイト（nsite のいちばん上）。原本は site/intro/。使い方は /help/（scripts/make-help-site.mjs が作る） -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Noroshi（のろし）— 日本語で気持ちよく使える Nostr クライアント</title>
+<meta name="description" content="Noroshi は日本語と英語で使える Nostr クライアント。タイムライン、Kemuri（ストーリー）、暗号化 DM、Zap、歩ける広場。会社のサーバーを持たず、リレーが投稿を丘から丘へ運びます。">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Noroshi（のろし）— 丘から丘へ、合図をつなぐ。">
+<meta property="og:description" content="日本語で気持ちよく使える Nostr クライアント。iPhone・Android・Web・Mac。">
+<meta property="og:image" content="img/01_home.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#4dd6ff">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="img/icon-512.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --sky:#4dd6ff; --sky-deep:#1fb8e8; --ink:#17131f; --ink-soft:#4a4458;
+  --pink:#ff5fa2; --orange:#ff7a2f; --cream:#fff7ee; --paper:#ffffff;
+  --line:#17131f; --radius:22px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--cream);color:var(--ink);
+  font-family:"M PLUS Rounded 1c","Hiragino Maru Gothic ProN","Hiragino Sans","Noto Sans JP",sans-serif;
+  font-weight:500;font-size:1rem;line-height:1.85;font-synthesis:none}
+img{max-width:100%;display:block}
+a{color:inherit}
+h1,h2,h3{font-weight:800;line-height:1.3;font-feature-settings:"palt" 1;margin:0}
+h1,h2,h3,.lead,.sub,.rail figcaption{word-break:auto-phrase}
+.wrap{width:min(1120px,100% - 40px);margin-inline:auto}
+.skip{position:absolute;left:-999px}.skip:focus{left:12px;top:12px;background:#fff;padding:8px 12px;border-radius:10px;z-index:9}
+
+/* マーカー（アプリの広告と同じ、ピンクの帯） */
+.mark{background:linear-gradient(transparent 52%,var(--pink) 52%,var(--pink) 92%,transparent 92%);
+  -webkit-box-decoration-break:clone;box-decoration-break:clone;padding:0 .08em}
+.mark.o{background:linear-gradient(transparent 52%,#ffb347 52%,#ffb347 92%,transparent 92%)}
+.mark.b{background:linear-gradient(transparent 52%,var(--sky) 52%,var(--sky) 92%,transparent 92%)}
+
+/* ---------- 上：空 ---------- */
+.hero{position:relative;overflow:hidden;background:var(--sky);
+  background-image:radial-gradient(rgba(23,19,31,.13) 1.2px,transparent 1.4px);background-size:22px 22px;
+  padding:20px 0 0}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;font-weight:800;font-size:1.35rem}
+.brand img{width:44px;height:44px;border-radius:12px;border:2.5px solid var(--ink)}
+.top nav{display:flex;gap:6px}
+.top nav a{text-decoration:none;font-weight:800;font-size:.9rem;padding:8px 14px;border-radius:999px;background:rgba(255,255,255,.55)}
+.top nav a:hover{background:#fff}
+.hero-body{display:grid;gap:28px;padding:48px 0 0}
+.hero h1{font-size:clamp(2.6rem,11vw,5.6rem);letter-spacing:-.02em;line-height:1.18}
+.hero h1 .l{display:block}
+.lead{font-size:clamp(1.05rem,3.6vw,1.3rem);max-width:30em;margin:22px 0 0}
+.lead small{display:block;font-size:.85rem;color:var(--ink-soft);margin-top:6px}
+.cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
+.btn{display:inline-flex;align-items:center;gap:10px;text-decoration:none;font-weight:800;font-size:1rem;
+  padding:14px 22px;border:2.5px solid var(--ink);border-radius:18px 18px 18px 6px;background:#fff;
+  box-shadow:4px 4px 0 var(--ink);transition:transform .15s,box-shadow .15s}
+.btn:hover{transform:translate(-2px,-2px);box-shadow:6px 6px 0 var(--ink)}
+.btn:active{transform:translate(3px,3px);box-shadow:1px 1px 0 var(--ink)}
+.btn.primary{background:var(--orange);color:#fff}
+.btn svg{width:20px;height:20px;flex:none}
+
+/* 丘と狼煙（いちばんの見せ場） */
+.hills{position:relative;margin-top:36px;height:clamp(190px,34vw,320px)}
+.hills svg{position:absolute;inset:auto 0 0 0;width:100%;height:100%;overflow:visible}
+.puff{transform-box:fill-box;transform-origin:center;opacity:0}
+.relay .puff{animation:rise 6s infinite}
+@keyframes rise{
+  0%{opacity:0;transform:translateY(0) scale(.4)}
+  10%{opacity:.95}
+  55%{opacity:.75}
+  100%{opacity:0;transform:translateY(-95px) scale(1.7)}
+}
+.spark{animation:flick 1.2s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:bottom center}
+@keyframes flick{from{transform:scaleY(.85)}to{transform:scaleY(1.12)}}
+.signal{stroke-dasharray:6 10;animation:dash 6s linear infinite}
+@keyframes dash{to{stroke-dashoffset:-160}}
+
+/* ---------- 区切りの見出し ---------- */
+section{padding:88px 0}
+.kicker{display:inline-block;font-weight:800;font-size:.85rem;letter-spacing:.08em;color:var(--orange);margin-bottom:10px}
+.h2{font-size:clamp(1.9rem,6.4vw,3rem)}
+.sub{color:var(--ink-soft);max-width:34em;margin:16px 0 0}
+
+/* ---------- Nostr のしくみ ---------- */
+.how{background:var(--ink);color:#fff}
+.how .sub{color:#c9c3d6}
+.how .kicker{color:#ffb347}
+.chain{list-style:none;padding:0;margin:48px 0 0;display:grid;gap:34px;position:relative}
+.chain li{position:relative;padding-left:72px}
+.chain .n{position:absolute;left:0;top:-2px;width:52px;height:52px;border-radius:50%;
+  display:grid;place-items:center;font-weight:800;font-size:1.3rem;color:var(--ink);background:var(--sky);border:2.5px solid #fff}
+.chain li:nth-child(2) .n{background:#ffb347}.chain li:nth-child(3) .n{background:var(--pink)}
+.chain li:not(:last-child)::after{content:"";position:absolute;left:25px;top:56px;bottom:-30px;border-left:2.5px dashed rgba(255,255,255,.35)}
+.chain h3{font-size:1.3rem}
+.chain p{margin:6px 0 0;color:#d7d1e3;max-width:32em}
+
+/* ---------- 画面（横にすべる） ---------- */
+.shots{background:var(--cream);overflow:hidden}
+.shots-head{display:flex;justify-content:space-between;align-items:end;gap:16px;flex-wrap:wrap}
+.arrows{display:none;gap:10px}
+.arrows button{width:48px;height:48px;border-radius:50%;border:2.5px solid var(--ink);background:#fff;cursor:pointer;
+  font:800 1.2rem/1 inherit;box-shadow:3px 3px 0 var(--ink)}
+.arrows button:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--ink)}
+.rail{display:flex;gap:18px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-inline:20px;
+  padding:36px 20px 28px;margin-top:4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.rail::-webkit-scrollbar{display:none}
+.rail figure{flex:0 0 min(78vw,330px);margin:0;scroll-snap-align:start}
+.rail img{width:100%;height:auto;aspect-ratio:4/5;object-fit:cover;border-radius:var(--radius);border:2.5px solid var(--ink);
+  box-shadow:6px 6px 0 var(--ink);background:#ddd}
+.rail figure:nth-child(odd) img{transform:rotate(-1.2deg)}
+.rail figure:nth-child(even) img{transform:rotate(1deg)}
+.rail figcaption{font-size:.9rem;color:var(--ink-soft);margin-top:14px;padding:0 4px}
+
+/* ---------- できること ---------- */
+.feats{background:#fff;border-block:2.5px solid var(--ink)}
+.flist{display:grid;gap:0;margin:40px 0 0;border-top:2px solid var(--ink)}
+.flist div{display:grid;gap:4px;padding:20px 0;border-bottom:2px solid var(--ink)}
+.flist dt{font-weight:800;font-size:1.15rem;display:flex;align-items:center;gap:10px}
+.flist dt i{width:14px;height:14px;border-radius:50%;border:2px solid var(--ink);flex:none}
+.flist dd{margin:0;color:var(--ink-soft)}
+
+/* ---------- 安心 ---------- */
+.safe{background:var(--pink);background-image:radial-gradient(rgba(23,19,31,.12) 1.2px,transparent 1.4px);background-size:22px 22px}
+.safe .kicker{color:var(--ink)}
+.safe .sub{color:var(--ink)}
+.points{display:grid;gap:18px;margin-top:40px}
+.point{background:#fff;border:2.5px solid var(--ink);border-radius:var(--radius);padding:22px 22px 20px;box-shadow:5px 5px 0 var(--ink)}
+.point h3{font-size:1.2rem}
+.point p{margin:8px 0 0;color:var(--ink-soft)}
+
+/* ---------- 入れる ---------- */
+.get{background:var(--sky)}
+.stores{display:grid;gap:18px;margin-top:40px}
+.store{background:#fff;border:2.5px solid var(--ink);border-radius:var(--radius);padding:24px;box-shadow:5px 5px 0 var(--ink)}
+.store h3{font-size:1.35rem;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tag{font-size:.75rem;font-weight:800;padding:2px 10px;border-radius:999px;background:var(--ink);color:#fff}
+.tag.wait{background:#ffe0b3;color:var(--ink)}
+.store ol{margin:14px 0 0;padding-left:1.3em}
+.store li{margin:4px 0}
+.store .btn{margin-top:16px}
+.en{margin-top:34px;font-size:.95rem;color:var(--ink);max-width:40em}
+
+/* ---------- 下 ---------- */
+footer{background:var(--ink);color:#d7d1e3;padding:56px 0 calc(48px + env(safe-area-inset-bottom))}
+.foot{display:grid;gap:28px}
+footer .brand{color:#fff}
+footer a{color:#fff}
+.npub{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.npub code{font-family:ui-monospace,Menlo,monospace;font-size:.82rem;background:#2a2536;padding:6px 10px;border-radius:10px;overflow-wrap:anywhere}
+.npub button{font:800 .85rem/1 inherit;padding:8px 12px;border-radius:10px;border:0;background:var(--sky);color:var(--ink);cursor:pointer}
+.fine{font-size:.85rem;color:#a39cb3}
+
+:focus-visible{outline:3px solid var(--orange);outline-offset:3px}
+
+@media (min-width:760px){
+  .hero-body{grid-template-columns:1.25fr .75fr;align-items:end}
+  .chain{grid-template-columns:repeat(3,1fr);gap:28px}
+  .chain li{padding-left:0;padding-top:72px}
+  .chain li:not(:last-child)::after{left:60px;right:-28px;top:25px;bottom:auto;border-left:0;border-top:2.5px dashed rgba(255,255,255,.35)}
+  .arrows{display:flex}
+  .rail{padding-inline:max(20px,(100vw - 1120px)/2);scroll-padding-inline:max(20px,(100vw - 1120px)/2)}
+  .flist{grid-template-columns:1fr 1fr;column-gap:48px}
+  .points,.stores{grid-template-columns:repeat(3,1fr)}
+  .stores{grid-template-columns:repeat(2,1fr)}
+  .foot{grid-template-columns:1fr 1fr}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  .relay .puff,.spark,.signal{animation:none}
+  .relay .puff{opacity:.8}
+  .btn,.btn:hover{transition:none;transform:none}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">本文へ</a>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="top">
+      <a class="brand" href="./"><img src="img/icon-512.png" alt="" width="44" height="44">Noroshi</a>
+      <nav aria-label="サイト内">
+        <a href="#get">入れる</a>
+        <a href="help/">使い方</a>
+      </nav>
+    </div>
+
+    <div class="hero-body">
+      <div>
+        <h1><span class="l"><span class="mark">丘から丘へ、</span></span><span class="l"><span class="mark">合図をつなぐ。</span></span></h1>
+        <p class="lead">日本語で気持ちよく使える Nostr クライアント。
+          <small>A friendly Nostr client in Japanese &amp; English — iPhone, Android, Web and Mac.</small></p>
+        <div class="cta">
+          <a class="btn primary" href="#get">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 20h14"/></svg>
+            Noroshi を入れる</a>
+          <a class="btn" href="help/">はじめての使い方</a>
+        </div>
+      </div>
+      <p class="sub" style="margin:0">名前は「狼煙（のろし）」から。丘の上の煙が次の丘へ合図を渡していくように、あなたの投稿はたくさんの「リレー」が世界中へ運びます。真ん中に会社のサーバーはありません。</p>
+    </div>
+  </div>
+
+  <div class="hills" aria-hidden="true">
+    <svg viewBox="0 0 1200 320" preserveAspectRatio="xMidYMax slice" class="relay">
+      <!-- 合図の線 -->
+      <path class="signal" d="M200 130 Q 420 30 600 110 T 1000 120" fill="none" stroke="#17131f" stroke-width="3" stroke-linecap="round" opacity=".35"/>
+      <!-- 遠い丘 -->
+      <path d="M0 250 Q 180 120 360 220 T 760 210 T 1200 200 V320 H0Z" fill="#9be8ff"/>
+      <!-- 丘3つ -->
+      <path d="M-40 320 Q 200 140 430 320Z" fill="#7fd36b" stroke="#17131f" stroke-width="3"/>
+      <path d="M360 320 Q 600 120 860 320Z" fill="#5cbf55" stroke="#17131f" stroke-width="3"/>
+      <path d="M770 320 Q 1010 150 1260 320Z" fill="#7fd36b" stroke="#17131f" stroke-width="3"/>
+      <!-- 焚き火とけむり：左 → 真ん中 → 右へ順に上がる -->
+      <g transform="translate(195 232)">
+        <path class="spark" d="M0 0 C -14 -6 -10 -24 0 -36 C 10 -24 14 -6 0 0Z" fill="#ff7a2f" stroke="#17131f" stroke-width="2.5"/>
+        <circle class="puff" cx="0" cy="-48" r="14" fill="#fff" stroke="#17131f" stroke-width="2.5" style="animation-delay:0s"/>
+        <circle class="puff" cx="-8" cy="-48" r="10" fill="#fff" stroke="#17131f" stroke-width="2.5" style="animation-delay:.7s"/>
+      </g>
+      <g transform="translate(610 222)">
+        <path class="spark" d="M0 0 C -14 -6 -10 -24 0 -36 C 10 -24 14 -6 0 0Z" fill="#ff5fa2" stroke="#17131f" stroke-width="2.5"/>
+        <circle class="puff" cx="0" cy="-48" r="14" fill="#fff" stroke="#17131f" stroke-width="2.5" style="animation-delay:2s"/>
+        <circle class="puff" cx="8" cy="-48" r="10" fill="#fff" stroke="#17131f" stroke-width="2.5" style="animation-delay:2.7s"/>
+      </g>
+      <g transform="translate(1015 237)">
+        <path class="spark" d="M0 0 C -14 -6 -10 -24 0 -36 C 10 -24 14 -6 0 0Z" fill="#ffb347" stroke="#17131f" stroke-width="2.5"/>
+        <circle class="puff" cx="0" cy="-48" r="14" fill="#fff" stroke="#17131f" stroke-width="2.5" style="animation-delay:4s"/>
+        <circle class="puff" cx="-8" cy="-48" r="10" fill="#fff" stroke="#17131f" stroke-width="2.5" style="animation-delay:4.7s"/>
+      </g>
+    </svg>
+  </div>
+</header>
+
+<main id="main">
+
+  <section class="how" aria-labelledby="how-h">
+    <div class="wrap">
+      <span class="kicker">NOSTR って？</span>
+      <h2 class="h2" id="how-h">だれのものでもない、<br>みんなの SNS。</h2>
+      <p class="sub">Nostr（ノストル）は、特定の会社に頼らずに動く SNS のしくみです。Noroshi はその上で動くアプリのひとつ。</p>
+      <ol class="chain">
+        <li><span class="n">1</span><h3>アカウントは「鍵」</h3><p>アカウントは鍵の組そのもの。ほかの Nostr アプリでも同じアカウントで、同じフォローのまま使えます。</p></li>
+        <li><span class="n">2</span><h3>リレーが運ぶ</h3><p>投稿は、世界中のたくさんの「リレー」に届けられます。ひとつが止まっても、ほかのリレーが合図をつなぎます。</p></li>
+        <li><span class="n">3</span><h3>アプリは選べる</h3><p>どのアプリで読むかは自由。Noroshi は、日本語で毎日ここちよく使えることを大事にしています。</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="shots" aria-labelledby="shots-h">
+    <div class="wrap shots-head">
+      <div>
+        <span class="kicker">SCREENS</span>
+        <h2 class="h2" id="shots-h">ひらくと、<span class="mark o">ちょっと楽しい。</span></h2>
+      </div>
+      <div class="arrows">
+        <button type="button" data-dir="-1" aria-label="前の画面">←</button>
+        <button type="button" data-dir="1" aria-label="次の画面">→</button>
+      </div>
+    </div>
+    <div class="rail" id="rail" tabindex="0" aria-label="アプリの画面（横にすべらせて見る）">
+      <figure><img src="img/01_home.jpg" alt="ホーム：Kemuri の列とタイムライン" width="720" height="900" loading="lazy"><figcaption>ホーム。上に Kemuri の列、下にフォローのタイムライン。</figcaption></figure>
+      <figure><img src="img/02_plaza.jpg" alt="広場：アバターが焚き火のまわりに集まる" width="720" height="900" loading="lazy"><figcaption>広場。同じ話題の人が焚き火のまわりに集まって話します。</figcaption></figure>
+      <figure><img src="img/03_dm.jpg" alt="暗号化された DM の会話" width="720" height="900" loading="lazy"><figcaption>DM は NIP-17 で暗号化。写真や動画も送れます。</figcaption></figure>
+      <figure><img src="img/04_profile.jpg" alt="名刺のようなプロフィール" width="720" height="900" loading="lazy"><figcaption>プロフィールは名刺みたいに。形も 4 つから選べます。</figcaption></figure>
+      <figure><img src="img/10_kemuri.jpg" alt="Kemuri（ストーリー）を作る画面" width="720" height="900" loading="lazy"><figcaption>24 時間で消える Kemuri。写真・文字・手描きで。</figcaption></figure>
+      <figure><img src="img/06_compose.jpg" alt="投稿画面：予約・消える投稿・投票" width="720" height="900" loading="lazy"><figcaption>予約送信、消える投稿、投票も書く画面から。</figcaption></figure>
+      <figure><img src="img/08_constellation.jpg" alt="よく話す人が星座になる画面" width="720" height="900" loading="lazy"><figcaption>よく話す人が、夜空の星座になります。</figcaption></figure>
+      <figure><img src="img/09_live.jpg" alt="ライブ配信とチャット" width="720" height="900" loading="lazy"><figcaption>ライブ配信を見ながら、みんなでチャット。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="feats" aria-labelledby="feats-h">
+    <div class="wrap">
+      <span class="kicker">FEATURES</span>
+      <h2 class="h2" id="feats-h">毎日のことは、<span class="mark b">これひとつで。</span></h2>
+      <dl class="flist">
+        <div><dt><i style="background:var(--sky)"></i>見る</dt><dd>フォロー・日本語・English・人気・ハッシュタグのタブ。スレッド、画像と動画、長い記事、ライブ配信。</dd></div>
+        <div><dt><i style="background:var(--orange)"></i>書く</dt><dd>投稿・返信・引用・連投。写真と動画、落書き、予約送信、送信の取り消し、下書き、投票。</dd></div>
+        <div><dt><i style="background:var(--pink)"></i>反応する</dt><dd>絵文字やのろしスタンプをいくつでも。リポスト、そして Zap（ビットコインの投げ銭）。</dd></div>
+        <div><dt><i style="background:#ffb347"></i>話す</dt><dd>暗号化 DM（NIP-17）とグループ。Marmot（MLS）のグループチャットにも対応。</dd></div>
+        <div><dt><i style="background:#7fd36b"></i>知らせる</dt><dd>いいね・返信・Zap・DM の通知。キーワード通知、期間つきミュート、おやすみ時間。</dd></div>
+        <div><dt><i style="background:#b9a3ff"></i>どこでも</dt><dd>iPhone・Android・Web・Mac が同じコード。日本語と英語の画面、投稿の翻訳も。</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="safe" aria-labelledby="safe-h">
+    <div class="wrap">
+      <span class="kicker">SAFETY</span>
+      <h2 class="h2" id="safe-h">鍵は、あなたの手の中に。</h2>
+      <p class="sub">中央の管理者がいない Nostr だからこそ、自分で守れるしくみを入れています。</p>
+      <div class="points">
+        <div class="point"><h3>署名アプリにおまかせ</h3><p>Amber（Android）や Clave（iPhone）などの署名アプリとつなげば、秘密鍵を Noroshi に渡さずに使えます。</p></div>
+        <div class="point"><h3>知らない人はたたむ</h3><p>知らない人の返信・通知・DM のリクエストをたたんで、スパムらしい投稿も控えめに。籠城モードもあります。</p></div>
+        <div class="point"><h3>コードは公開</h3><p>MIT ライセンス。セキュリティの問題は非公開で知らせてもらえるようにしています。</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="get" id="get" aria-labelledby="get-h">
+    <div class="wrap">
+      <span class="kicker" style="color:var(--ink)">GET NOROSHI</span>
+      <h2 class="h2" id="get-h">さあ、<span class="mark">のろしを上げよう。</span></h2>
+      <div class="stores">
+        <div class="store">
+          <h3>Android <span class="tag">Zapstore</span></h3>
+          <ol>
+            <li>Android で Zapstore（Nostr のアプリストア）を入れる</li>
+            <li>Zapstore で「Noroshi」をさがして Install</li>
+            <li>Noroshi を開いて、アカウントを作るかログイン</li>
+          </ol>
+          <a class="btn primary" href="https://zapstore.dev" rel="noopener">Zapstore をひらく</a>
+        </div>
+        <div class="store">
+          <h3>iPhone <span class="tag wait">TestFlight・準備中</span></h3>
+          <ol>
+            <li>App Store で TestFlight を入れる</li>
+            <li>公開の招待リンクを開く（リンクはこのページに載せます）</li>
+            <li>「インストール」して Noroshi を開く</li>
+          </ol>
+          <a class="btn" href="help/">先に使い方を読む</a>
+        </div>
+      </div>
+      <p class="en"><b>English:</b> On Android, install Zapstore and search for “Noroshi”. The iPhone build is coming soon via TestFlight. Sign in with a remote signer (NIP-46) or a signer app such as Amber so Noroshi never holds your private key.</p>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <div>
+      <a class="brand" href="./"><img src="img/icon-512.png" alt="" width="44" height="44">Noroshi</a>
+      <p style="margin:14px 0 0">日本語で気持ちよく使える Nostr クライアント。<br>このサイトも Nostr の上（nsite）に置いています。</p>
+    </div>
+    <div>
+      <p style="margin:0"><a href="help/">使い方</a> ・ <a href="#get">入れる</a></p>
+      <p style="margin:14px 0 0">Nostr での連絡先</p>
+      <div class="npub">
+        <code id="npub">npub1p0fxutfpzsvxs0wc7gl5nt4p29j8wmkjrzaag4zx2yx0daljntdsrjkxzq</code>
+        <button type="button" id="copy">コピー</button>
+      </div>
+      <p class="fine" style="margin-top:18px">© Noroshi ・ MIT License</p>
+    </div>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var rail=document.getElementById('rail');
+  document.querySelectorAll('.arrows button').forEach(function(b){
+    b.addEventListener('click',function(){
+      var step=rail.querySelector('figure').offsetWidth+18;
+      var smooth=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+      rail.scrollBy({left:step*Number(b.dataset.dir),behavior:smooth?'smooth':'auto'});
+    });
+  });
+  var copy=document.getElementById('copy');
+  copy.addEventListener('click',function(){
+    var t=document.getElementById('npub').textContent;
+    if(navigator.clipboard){navigator.clipboard.writeText(t).then(function(){copy.textContent='コピーしました';setTimeout(function(){copy.textContent='コピー'},1800)})}
+  });
+})();
+</script>
+</body>
+</html>
