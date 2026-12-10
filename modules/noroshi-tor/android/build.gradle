@@ -1,0 +1,32 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.itokichi.noroshi'
+version = '0.1.0'
+
+android {
+  namespace "expo.modules.noroshitor"
+  defaultConfig {
+    versionCode 1
+    versionName '0.1.0'
+    // アプリで R8 を使うときも、TorService（JNI が名前で触る）と jtorctl の名前を変えない
+    consumerProguardFiles 'proguard-rules.pro'
+  }
+}
+
+dependencies {
+  // OkHttpClientProvider（React Native の fetch・WebSocket・画像の OkHttp）と OkHttp（react-android が api で連れてくる）。
+  // expo-updates と同じく、版は React Native の Gradle が決める
+  implementation "com.facebook.react:react-android"
+  // tor 0.4.9.17（Guardian Project、BSD-3-Clause）。TorService と libtor.so（armeabi-v7a・arm64-v8a・x86_64。32 ビットの x86 はない）。
+  // サービスの宣言は AAR の AndroidManifest.xml にある（intent-filter なし＝ほかのアプリからは使えない）。
+  // AAR は kotlin-stdlib 2.2.10 を連れてくるが、中身は Java だけなので外す（アプリの Kotlin（2.1）を勝手に上げない）
+  implementation("info.guardianproject:tor-android:0.4.9.17") {
+    exclude group: "org.jetbrains.kotlin"
+  }
+  // tor-android が連れてくるもの。TorService の API の型（TorControlConnection）と状態の知らせに使うので、版を書いておく
+  implementation "info.guardianproject:jtorctl:0.4.5.7"
+  implementation "androidx.localbroadcastmanager:localbroadcastmanager:1.1.0"
+}
