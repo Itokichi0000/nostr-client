@@ -35,5 +35,9 @@ const csp = vercel.headers
   .flatMap((h) => h.headers)
   .find((h) => h.key.toLowerCase() === "content-security-policy")?.value;
 if (!csp) throw new Error("vercel.json に CSP が見つかりません");
-fs.writeFileSync(path.join(OUT, "csp.txt"), csp);
+// Mac アプリだけ：Tor をオンにしたときの .onion のリレー（ws://。Tor が中身を暗号化する）。
+// つなぐかどうかは画面の関所（src/nostr/tor/guard.ts）が決め、Tor がオフのときは .onion につながない
+const desktopCsp = csp.replace(/connect-src ([^;]*)/, (_m, list) => `connect-src ${list} ws://*.onion:*`);
+if (desktopCsp === csp) throw new Error("CSP に connect-src が見つかりません");
+fs.writeFileSync(path.join(OUT, "csp.txt"), desktopCsp);
 console.log(`Mac 版に入れる Web 版を ${path.relative(ROOT, OUT)} に作りました`);

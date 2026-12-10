@@ -85,15 +85,42 @@ function isPrivateV4([a, b]: number[]): boolean {
 
 const normalize = (url: string) => stripTrailingSlashes(url.trim()).toLowerCase();
 
+/** .onion で終わる名前か（src/nostr/tor/torMath.ts の isOnionHost と同じ） */
+const isOnion = (host: string) => {
+  const h = host.toLowerCase().replace(/\.$/, "");
+  return h === "onion" || h.endsWith(".onion");
+};
+/** 正しい v3 の .onion（base32 の 56 文字。サブドメインがついていてもよい） */
+const ONION_V3 = /^(?:[a-z0-9-]{1,63}\.)*[a-z2-7]{56}\.onion$/;
+
+export type RelayUrlOptions = {
+  /**
+   * Tor をオンにしているか。.onion のリレーは、Tor をオンにしているときだけつなぐ（ws:// でもよい。Tor が中身を暗号化する）。
+   * オフのときは、自分で設定したリレーでもつながない（ふつうの名前の問い合わせ（DNS）に .onion の名前が漏れる）。
+   * Tor につながるまで実際につながないのは、src/nostr/tor/guard.ts の役目
+   */
+  onion?: boolean;
+};
+
+/** .onion のリレーとしてつないでよいか（Tor をオンにしているとき。ws:// でも wss:// でも、正しい v3 の名前だけ） */
+export function isOnionRelayUrl(url: string): boolean {
+  const parsed = typeof url === "string" && url.length <= 512 ? parseUrl(url) : null;
+  if (!parsed || (parsed.protocol !== "wss:" && parsed.protocol !== "ws:")) return false;
+  if (parsed.username || parsed.password) return false;
+  return ONION_V3.test(parsed.hostname.replace(/\.$/, ""));
+}
+
 /**
  * 公開のリレーとしてつないでよいか。allowed は自分で設定したリレー（それは ws:// や家の中でもよい）
  */
-export function isSafeRelayUrl(url: string, allowed: readonly string[] = []): boolean {
+export function isSafeRelayUrl(url: string, allowed: readonly string[] = [], opts: RelayUrlOptions = {}): boolean {
   if (typeof url !== "string" || url.length > 512) return false;
-  const n = normalize(url);
-  if (allowed.some((a) => normalize(a) === n)) return true;
   // new URL は使わない（iPhone・Android の URL は wss:// のホスト名を読めず、全部が「家の中」になっていた。urlParts.ts）
   const parsed = parseUrl(url);
+  // .onion は、自分で設定したものでも Tor をオンにしているときだけ（先に決める）
+  if (parsed && isOnion(parsed.hostname)) return opts.onion === true && isOnionRelayUrl(url);
+  const n = normalize(url);
+  if (allowed.some((a) => normalize(a) === n)) return true;
   if (!parsed || parsed.protocol !== "wss:") return false;
   if (parsed.username || parsed.password) return false;
   return !isPrivateHost(parsed.hostname);

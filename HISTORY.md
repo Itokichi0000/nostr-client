@@ -1977,3 +1977,17 @@ GitHub の issue #110（外の人からの要望）「端末の中で訳せな�
 - Zapstore に出す手順をまとめた（#112、`docs/zapstore.md`）
 - 落書きの描く過程を動く GIF に（#92）・翻訳のしかたを選べるように（#110）を取り込んだ
 - 自動の確認：ログインの記録を暗号化して置き終わる前に読み込み直していて、#109 のあと main で 26 件ほど落ちていたのを直した。ネイティブの点検の、端末の置き場のまねとにせの写真も直した
+
+## Mac アプリに Tor を入れた（第 1 段）（2026-12-10）
+
+GitHub の issue #114（アプリに Tor を内蔵）・#115（Tor を通っているかをはっきり見せる）。本人の承認した計画の第 1 段（JavaScript の側と Mac アプリ）。Android（第 2 段）・iPhone（第 3 段）はあとで、同じ窓口の形に足す。
+
+- 設定 → リレー → くわしい設定 →「Tor」（初めはオフ）。オンにすると、Mac アプリが同梱の Tor（Tor Project の tor expert bundle 16.0.4、BSD-3-Clause）を動かし、アプリの中の通信（リレー・画像・リンクのプレビュー・写真のアップロード・Zap の問い合わせ・nsite）をまるごと Tor に通す（Electron のプロキシ、socks5。名前の問い合わせも Tor が行う）
+- 漏れ止め（閉じたほうに倒す）：オンにしてから Tor につながるまで・Tor が止まったあとは、外への通信を一切しない。画面の側は関所（`src/nostr/tor/guard.ts`。WebSocket・fetch・XMLHttpRequest を包む）、Mac アプリの本体は行き止まりのプロキシ。WebTransport・WebRTC（Tor に通せない UDP）はオンのあいだ作らせない。アプリの本体から外へ送るもの（Blossom・LNURL）も Tor の SOCKS5 で送り、名前をこのパソコンで引かない
+- Tor をオンにしたまま開き直すと、Chromium の名前の問い合わせ（DNS）そのものも止める（`host-resolver-rules`）。そのあとオフにしたら、ふつうの接続に戻すには開き直す（設定に「開き直す」）
+- `.onion` のリレー（`ws://` でもよい）は、Tor をオンにしているときだけつなぐ。オフのときは、自分で設定したものでもつながない（ふつうの DNS に .onion の名前が漏れるため）
+- #115：ホームの「N/M リレー」の札が、Tor でつながっているあいだは青く玉ねぎの印、Tor を待っているあいだは「Tor を待っています」、Tor をオンにしているのに Tor を通らない接続が残っていれば注意の色。札を押すと、リレーごとに「Tor 経由」「.onion（Tor の中）」「ふつうの接続」が出る
+- Tor の本体はリポジトリに入れない。`npm run mac` が `desktop/fetch-tor.mjs` で取ってきて、ここに書いた SHA-256 と、Tor Browser の開発者の鍵（EF6E 286D DA85 EA2A 4BA7 DE68 4E2C 6E87 9329 8290）で署名した一覧で確かめてから入れる
+- ブラウザの Web 版は「Tor Browser で開いてください」、iPhone・Android は「準備中」と出す
+- プライバシーポリシーの「ほかのサービスにつなぐとき」に Tor の行を足した
+- 自動の確認：`npm run test:unit`（関所の決まり・.onion の URL・SOCKS5）、`npm run e2e -- --only=Tor`（まねの窓口で、つながるまでリレーに REQ を送らない・札の色・リレーごとの道）、`npm run e2e:desktop -- --only=Tor`（tor のまね `scripts/e2e/fake-tor.mjs` で、行き止まりのプロキシ・SOCKS5 に名前のまま渡す・.onion のリレー・開き直し・本体がないとき）

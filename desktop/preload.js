@@ -50,6 +50,21 @@ contextBridge.exposeInMainWorld("noroshiDesktop", {
     available: () => call("auth:available"),
     prompt: (reason) => call("auth:prompt", reason),
   },
+  /**
+   * Tor：アプリ本体が同梱の tor を動かし、画面の通信をまるごと Tor に通す（つながるまでは行き止まりのプロキシで止める）。
+   * status は同期（起動のいちばん初めに読む）
+   */
+  tor: {
+    status: () => ipcRenderer.sendSync("tor:status"),
+    start: () => call("tor:start"),
+    stop: () => call("tor:stop"),
+    relaunch: () => ipcRenderer.send("tor:relaunch"),
+    onStatus: (fn) => {
+      const listener = (_e, status) => fn(status);
+      ipcRenderer.on("tor:status", listener);
+      return () => ipcRenderer.removeListener("tor:status", listener);
+    },
+  },
   /** 通知を押したときなど、開く画面を知らせてもらう */
   onNavigate: (fn) => {
     const listener = (_e, route) => fn(route);

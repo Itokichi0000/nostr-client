@@ -38,6 +38,8 @@ import { useOnlineHeartbeat } from "./presence";
 import { stopStatuses, watchStatuses } from "./status";
 import { verified } from "./sigQueue";
 import { applyRelays } from "./userRelays";
+import { useTorStore } from "./tor";
+import { startTorRelayWatch } from "./tor/relays";
 import { onSignerAuthUrl } from "./nip46";
 // Amethyst・リスト：ミュート一覧（kind 10000）をそろえる・一覧の非公開の項目・人のリスト（kind 30000）
 import { startMuteSync } from "./muteSync";
@@ -57,6 +59,8 @@ export function Services() {
   useEffect(() => startDiagnostics(), []);
   // 予約送信：時刻の来たものを送る（開いているあいだ。Mac アプリは閉じても裏で）
   useEffect(() => startScheduler(), []);
+  // Tor のようすが変わったら、リレーを切る・つなぎ直す（src/nostr/tor/relays.ts）
+  useEffect(() => startTorRelayWatch(), []);
   const me = useAccount((s) => s.pubkey);
   const canSign = useCanSign();
   const relayList = useNDKSessionEvent(NDKKind.RelayList);
@@ -66,6 +70,8 @@ export function Services() {
   const appRelays = usePrefs((s) => s.relays);
   const notify = usePrefs((s) => s.notify);
   const useNip65 = usePrefs((s) => s.useNip65Relays);
+  // .onion のリレーは Tor をオンにしているときだけ使うので、オン・オフで一覧を作り直す（userRelays.ts）
+  const torOn = useTorStore((s) => s.status.enabled);
   /** 前に確かめた自分のリレー一覧（あとから偽の新しい一覧が届いても、こちらを使う） */
   const goodRelayList = useRef<{ owner: string; list: NDKEvent } | null>(null);
   // 切り替えメニュー・投稿するアカウントの選択で名前とアイコンを出せるよう、ほかのアカウントのプロフィールも読んでおく
@@ -93,7 +99,7 @@ export function Services() {
     return () => {
       live = false;
     };
-  }, [relayMode, appRelays, relayList, useNip65, me]);
+  }, [relayMode, appRelays, relayList, useNip65, me, torOn]);
 
   // ミュート一覧（kind 10000）の持ち主（そろえる設定・前に見た一覧はアカウントごと。muteSync.ts）。届いた一覧を入れるより先に
   useEffect(() => startMuteSync(me ?? null), [me]);

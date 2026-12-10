@@ -21,7 +21,9 @@ import WebSocket from "ws";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const DESKTOP = path.join(ROOT, "desktop");
 const APP_DIR = path.join(ROOT, ".e2e-desktop-app");
-const RELAY_PORT = 7781;
+/** E2E_PORT_OFFSET=100 などで、ポートをまとめてずらす（同じパソコンで、ほかの確認と同時に動かすとき） */
+const PORT_OFFSET = Number(process.env.E2E_PORT_OFFSET ?? 0) || 0;
+const RELAY_PORT = 7781 + PORT_OFFSET;
 const RELAY = `ws://localhost:${RELAY_PORT}`;
 const ORIGIN = "app://noroshi";
 const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7);
@@ -102,7 +104,7 @@ async function until(check, label, ms = 15_000) {
 const visible = async (page, text) => (await page.getByText(text).filter({ visible: true }).count().catch(() => 0)) > 0;
 
 /** Mac 版を起動する。userData を同じにすると、前の起動の続きになる */
-async function launch(userData) {
+async function launch(userData, extraEnv = {}) {
   const app = await electron.launch({
     executablePath: path.join(DESKTOP, "node_modules/electron/dist/electron"),
     // root で動かす作業環境では Chromium の sandbox が使えない。鍵の暗号化は、キーチェーンのない Linux では basic で代わりをする
@@ -114,6 +116,7 @@ async function launch(userData) {
       ELECTRON_DISABLE_SECURITY_WARNINGS: "1",
       NOROSHI_ALLOW_LOCAL_BLOSSOM: "1",
       ...(process.platform === "linux" ? { NOROSHI_TEST_BASIC_KEYS: "1" } : {}),
+      ...extraEnv,
     },
   });
   const page = await app.firstWindow();
@@ -121,7 +124,7 @@ async function launch(userData) {
   page.dialogs = [];
   page.on("pageerror", (e) => page.errors.push(String(e)));
   page.on("console", (m) => {
-    if (m.type() === "error" && /Content Security Policy|EvalError/i.test(m.text()) && !/fonts\.g/.test(m.text())) page.errors.push(m.text());
+    if (m.type() === "error" && /Content Security Policy|EvalError|Mixed Content/i.test(m.text()) && !/fonts\.g/.test(m.text())) page.errors.push(m.text());
   });
   page.on("dialog", (d) => (page.dialogs.push(d.message()), d.accept()));
   await page.waitForLoadState("domcontentloaded");
@@ -157,7 +160,7 @@ async function post(page, text) {
 // ─── テスト ───────────────────────────────────────────────
 
 const tests = [];
-const test = (name, fn) => tests.push({ name, fn });
+const test = (name, fn, env) => tests.push({ name, fn, env });
 
 test("Mac 版：ログイン画面にブラウザ拡張を出さず、キーチェーンに保存する方式を出す", async ({ page }) => {
   await until(() => visible(page, "Mac に保存"), "「Mac に保存」が出ない");
@@ -239,7 +242,7 @@ test("Mac 版：見ていないあいだに届いた DM を Mac の通知で知�
  * ブラウザ向けの許可（CORS）を出さず、暗号化したファイルの種類（application/octet-stream）を 415 で断る Blossom サーバーのまね
  * （2026-10-27 本人の報告：blossom.band は 415、blossom.primal.net は「つながりませんでした」）
  */
-const BLOSSOM_PORT = 8790;
+const BLOSSOM_PORT = 8790 + PORT_OFFSET;
 const blossomFiles = new Map();
 const blossomTypes = [];
 function startBlossom() {
@@ -349,6 +352,100 @@ test("Mac 版：音声ルームのため、このアプリの画面からのマ�
   return { page };
 });
 
+// ─── Tor（第 1 段。desktop/tor.js）：本物の tor の代わりに、tor のまね（scripts/e2e/fake-tor.mjs）を使う ─────
+
+const FAKE_TOR = path.join(ROOT, "scripts/e2e/fake-tor.mjs");
+const torLog = path.join(os.tmpdir(), `noroshi-fake-tor-${process.pid}.log`);
+const ONION = "2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion";
+const torAsked = () => (fs.existsSync(torLog) ? fs.readFileSync(torLog, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+const proxyOf = (app) => app.evaluate(({ session }) => session.defaultSession.resolveProxy("wss://relay.example/"));
+
+async function turnOnTor(page) {
+  await page.goto(`${ORIGIN}/settings?section=tor`);
+  await until(() => visible(page, "Tor を使う"), "設定に Tor が出ない");
+  // 確かめ（confirm）は page.on("dialog") が受ける
+  await page.getByRole("switch", { name: /Tor を使う/ }).first().click();
+}
+
+test(
+  "Mac 版：Tor をオンにすると、つながるまで行き止まりのプロキシで止め、つながったらリレーへの接続も名前のまま Tor（SOCKS5）を通る。.onion のリレーにもつながり、開き直しても Tor のまま",
+  async ({ page, app, relaunch }) => {
+    fs.rmSync(torLog, { force: true });
+    const me = user("desktop-tor");
+    await publish(me, { kind: 0, created_at: now() - 60, content: JSON.stringify({ name: me.name }) });
+    await loginWithKey(page, me);
+    await turnOnTor(page);
+    // つないでいるあいだ：画面は待っていると出し、プロキシは Tor でない行き止まり（Tor の番号はまだない）
+    await until(() => visible(page, /Tor につないでいます/), "「Tor につないでいます」が出ない");
+    const waiting = await proxyOf(app);
+    if (!/^SOCKS5 127\.0\.0\.1:\d+/.test(waiting)) throw new Error(`つながる前に、行き止まりのプロキシになっていない：${waiting}`);
+    // つながった
+    await until(() => visible(page, "Tor でつながっています"), "Tor につながらない", 20_000);
+    const proxy = await proxyOf(app);
+    if (proxy === waiting || !/^SOCKS5 127\.0\.0\.1:\d+/.test(proxy)) throw new Error(`つながったのに Tor のプロキシにならない：${proxy}`);
+    // リレーへの接続が、名前のまま（このパソコンで引かずに）Tor を通る
+    try {
+      await until(() => torAsked().some((a) => a.host === "localhost" && a.port === RELAY_PORT && a.atyp === 3), "リレーへの接続が Tor を通らない", 20_000);
+    } catch (e) {
+      const chip = await page.locator("[data-testid^=relay-chip]").first().getAttribute("data-testid").catch(() => "?");
+      throw new Error(`${e.message}。Tor に頼まれた行き先：${JSON.stringify(torAsked())}、札：${chip}`);
+    }
+    if (torAsked().some((a) => a.atyp !== 3)) throw new Error(`名前を引いてから Tor に渡したものがある：${JSON.stringify(torAsked())}`);
+    await post(page, "Tor からの投稿");
+    await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "Tor からの投稿"), "Tor を通した投稿がリレーに届かない");
+    // .onion のリレー（ws://）に、Tor を通してつながる（CSP・Mixed Content・画面の関所で止まらない）。
+    // 開発リレーの設定ではリレーを足す欄がないので、画面から直に WebSocket を開いて確かめる
+    const opened = await page.evaluate(
+      (u) =>
+        new Promise((r) => {
+          const ws = new WebSocket(u);
+          ws.onopen = () => (ws.close(), r("open"));
+          ws.onerror = () => r("error");
+          setTimeout(() => r("timeout"), 8000);
+        }),
+      `ws://${ONION}`,
+    );
+    if (opened !== "open") throw new Error(`.onion のリレーにつながらない：${opened}`);
+    if (!torAsked().some((a) => a.host === ONION && a.atyp === 3)) throw new Error(".onion のリレーへの接続が Tor を通らない");
+    if (page.errors.length > 0) throw new Error(`.onion のリレーで画面のエラー：${page.errors[0]}`);
+    // 開き直しても Tor のまま。開いたときから名前の問い合わせも止めている
+    await app.close();
+    const again = await relaunch();
+    const rules = await again.app.evaluate(({ app: a }) => a.commandLine.getSwitchValue("host-resolver-rules"));
+    if (!/MAP \* ~NOTFOUND/.test(rules)) throw new Error(`開き直したとき、名前の問い合わせを止めていない：${rules}`);
+    await until(() => visible(again.page, "フォロー"), "開き直すとログインが消える");
+    await again.page.goto(`${ORIGIN}/settings?section=tor`);
+    await until(() => visible(again.page, "Tor でつながっています"), "開き直したあと Tor につながらない", 20_000);
+    // オフにする：開いたときから名前の問い合わせを止めているので、開き直すまでは行き止まりのまま
+    await again.page.getByRole("switch", { name: /Tor を使う/ }).first().click();
+    await until(() => visible(again.page, /Mac アプリを開き直してください/), "オフにしたあと、開き直す案内が出ない");
+    const after = await proxyOf(again.app);
+    if (!/^SOCKS5 127\.0\.0\.1:\d+/.test(after)) throw new Error(`開き直すまでのあいだ、ふつうの接続に戻っている：${after}`);
+    return again;
+  },
+  { NOROSHI_TOR_BIN: FAKE_TOR, FAKE_TOR_LOG: torLog, FAKE_TOR_DELAY_MS: "2500", FAKE_TOR_ONION: `${ONION}=127.0.0.1:${7781 + PORT_OFFSET}` },
+);
+
+test(
+  "Mac 版：Tor の本体がないときは、つながらないわけを出し、行き止まりのプロキシのまま（ふつうの道に戻らない）。アプリの本体からの LNURL の問い合わせも送らない",
+  async ({ page, app }) => {
+    await loginWithKey(page, user("desktop-tor-missing"));
+    await turnOnTor(page);
+    await until(() => visible(page, /Tor の本体が見つかりません/), "Tor の本体がないわけが出ない");
+    const proxy = await proxyOf(app);
+    if (!/^SOCKS5 127\.0\.0\.1:\d+/.test(proxy)) throw new Error(`Tor につながらないのに、ふつうの接続になっている：${proxy}`);
+    const r = await page.evaluate(() => window.noroshiDesktop.lnurlGet("https://example.com/.well-known/lnurlp/a"));
+    if (r.status !== 0) throw new Error(`Tor につながらないのに LNURL を送った：${JSON.stringify(r)}`);
+    // オフにすると、ふつうの接続に戻る（開いたときは Tor をオフだったので、開き直さなくてよい）
+    await page.getByRole("switch", { name: /Tor を使う/ }).first().click();
+    await until(() => visible(page, "使っていません"), "オフにならない");
+    const direct = await proxyOf(app);
+    if (direct !== "DIRECT") throw new Error(`オフにしたのに、ふつうの接続に戻らない：${direct}`);
+    return { page };
+  },
+  { NOROSHI_TOR_BIN: "/nonexistent/tor" },
+);
+
 async function main() {
   if (!fs.existsSync(path.join(DESKTOP, "node_modules/electron/dist"))) {
     console.error("Electron がありません。先に cd desktop && npm install を実行してください");
@@ -371,8 +468,8 @@ async function main() {
     if (only && !only.split("|").some((o) => t.name.includes(o))) continue;
     const userData = fs.mkdtempSync(path.join(os.tmpdir(), "noroshi-desktop-"));
     const opened = [];
-    const relaunch = async () => {
-      const r = await launch(userData);
+    const relaunch = async (extraEnv = t.env ?? {}) => {
+      const r = await launch(userData, extraEnv);
       opened.push(r.app);
       return r;
     };

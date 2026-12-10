@@ -5,6 +5,9 @@ import { NDKRelayList, normalizeRelayUrl, type NDKEvent } from "@nostr-dev-kit/n
 import { create } from "zustand";
 
 import { holdRelayOnce, releaseRelay } from "./relayUse";
+import { onionAllowed } from "./tor/gate";
+import { isOnionHost } from "./tor/torMath";
+import { parseUrl } from "@/lib/urlParts";
 
 export type ActiveRelays = { source: "nip65" | "app"; urls: string[] };
 
@@ -36,6 +39,8 @@ export function applyRelays(appRelays: string[], relayList: NDKEvent | null | un
   const next: ActiveRelays =
     fromList.length > 0 ? { source: "nip65", urls: [...new Set([...app, ...fromList.map(norm)])] } : { source: "app", urls: app };
 
+  // .onion のリレーは Tor をオンにしているときだけ数える・つなぐ（オフのときは一覧に残すが、使わない）
+  if (!onionAllowed()) next.urls = next.urls.filter((u) => !isOnionHost(parseUrl(u)?.hostname ?? ""));
   const prev = useActiveRelays.getState().urls;
   // DM 用リレーやフィードでも使っているリレーは、ここで外しても切れない（relayUse が数えている）。
   // 一覧が届くたびに呼ばれるので、つなぐのは 1 回だけ（数を増やすと、外したときに切れなくなる）
