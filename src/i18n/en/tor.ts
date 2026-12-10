@@ -22,7 +22,20 @@ const tor: Dict = {
   "Tor 経由": "via Tor",
   "ふつうの接続": "Direct connection",
   // ── 設定 → Tor
-  "iPhone・Android では、まだ Tor を使えません（準備中です）。いまは Mac アプリで使えます。": "Tor isn't available on iPhone or Android yet (coming soon). You can use it in the Mac app now.",
+  "この版のアプリには、まだ Tor の部品が入っていません。アプリを新しくすると使えます。": "This version of the app doesn't include Tor yet. Update the app to use it.",
+  "Tor を使っているあいだは、動画を読み込みません": "Videos aren't loaded while Tor is on",
+  "オンにすると、アプリを開き直して Tor につなぎます。つながるまで、リレーには一切つなぎません。つながったあとは、アプリの通信がまるごと Tor を通ります（遅くなります）。":
+    "Turning this on restarts the app and connects to Tor. Nothing connects to relays until Tor is ready. After that, all of the app's traffic goes through Tor (it's slower).",
+  "オンにしたあと、アプリを一度閉じて開き直すと Tor につなぎます。それまで・つながるまでは、外への通信を一切しません。Tor のあいだは動画を再生しません（Tor に通せないため）。":
+    "After turning this on, close the app and open it again to connect to Tor. Until then, and until Tor is ready, nothing goes out to the network. Videos don't play while Tor is on (they can't go through Tor).",
+  "アプリの中の通信（リレー・画像・動画・リンクのプレビュー・写真のアップロード・Zap の問い合わせ・アプリの更新）は、すべて同梱の Tor を通ります。外のブラウザで開いたリンク・ウォレットのアプリ・プッシュ通知は Tor を通りません。":
+    "All of the app's traffic (relays, images, videos, link previews, photo uploads, Zap lookups and app updates) goes through the bundled Tor. Links opened in an outside browser, wallet apps and push notifications don't go through Tor.",
+  "アプリの中の通信（リレー・画像・リンクのプレビュー・写真のアップロード・Zap の問い合わせ・アプリの更新）は、すべて同梱の Tor を通ります。動画は Tor に通せないので、Tor のあいだは再生しません。外のブラウザで開いたリンク・ウォレットのアプリ・プッシュ通知は Tor を通りません。":
+    "All of the app's traffic (relays, images, link previews, photo uploads, Zap lookups and app updates) goes through the bundled Tor. Videos can't go through Tor, so they don't play while Tor is on. Links opened in an outside browser, wallet apps and push notifications don't go through Tor.",
+  "Tor をオフにしました。ふつうの接続に戻るのは、アプリを開き直したあとです（それまでは Tor を通ります）。": "Tor is turned off. The app goes back to a normal connection after you reopen it (until then it still uses Tor).",
+  "Tor を使うには、アプリを一度閉じて（アプリの切り替え画面で上へはらう）、開き直してください。それまでは外への通信を止めています":
+    "To use Tor, close the app (swipe it up in the app switcher) and open it again. Until then, nothing goes out to the network",
+  "Tor を使うには、アプリを開き直します。それまでは外への通信を止めています": "To use Tor, the app restarts. Until then, nothing goes out to the network",
   "この Mac アプリは古い版です。Mac アプリを新しくすると Tor を使えます。": "This Mac app is out of date. Update the Mac app to use Tor.",
   "ブラウザの Web 版では、アプリの中から Tor にはつなげません。Tor Browser で Noroshi を開くと、通信がまるごと Tor を通ります。":
     "The web version can't connect to Tor from inside the browser. Open Noroshi in Tor Browser and all of its traffic goes through Tor.",

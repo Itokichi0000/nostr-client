@@ -1203,6 +1203,134 @@ check("Web 版の tseep：配っている途中で聞き手が外れても、止
   }
 }
 
+// Tor（第 2・3 段）：iPhone・Android の関所（src/nostr/tor/guard.native.ts）・Tor の道の WebSocket（torWebSocket.ts）・
+// expo-image の関所（src/lib/shims/expo-image-tor.tsx）。ネイティブの部品（NoroshiTor）はまねる
+await checkAsync("Tor（iPhone・Android）：使っていない人には関所を付けず、iPhone で Tor の道を敷いた起動だけ WebSocket を替え、つながるまで画像も止める", async () => {
+  const ts = require(nm + "typescript");
+  if (!Module._extensions[".tsx"]) {
+    Module._extensions[".tsx"] = (m, filename) => {
+      const { outputText } = ts.transpileModule(fs.readFileSync(filename, "utf8"), {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX },
+      });
+      m._compile(outputText, filename);
+    };
+  }
+  const torDir = path.join(repo, "src/nostr/tor");
+  const shimFile = path.join(repo, "src/lib/shims/expo-image-tor.tsx");
+  const RNW = require(nm + "react-native-web");
+  const osBefore = RNW.Platform.OS;
+  const realWS = globalThis.WebSocket;
+  const realFetch = globalThis.fetch;
+  let status = { enabled: false, phase: "off", progress: 0, reason: null, routes: { websocket: false, fetch: false }, activeThisLaunch: false };
+  const calls = [];
+  const listeners = new Map();
+  const fakeNative = {
+    getStatus: () => status,
+    setEnabled: async () => status,
+    relaunch: () => calls.push(["relaunch"]),
+    addListener: (ev, fn) => {
+      listeners.set(ev, fn);
+      return { remove: () => listeners.delete(ev) };
+    },
+    wsConnect: (...a) => calls.push(["wsConnect", ...a]),
+    wsSend: (...a) => calls.push(["wsSend", ...a]),
+    wsSendBinary: (...a) => calls.push(["wsSendBinary", ...a]),
+    wsClose: (...a) => calls.push(["wsClose", ...a]),
+  };
+  const fakeImageCalls = [];
+  class FakeImage extends React.Component {
+    static prefetch(src) {
+      fakeImageCalls.push(["prefetch", src]);
+      return Promise.resolve(true);
+    }
+    static clearMemoryCache() {
+      fakeImageCalls.push(["clear"]);
+      return Promise.resolve(true);
+    }
+    render() {
+      fakeImageCalls.push(["render", this.props.source ?? null]);
+      return null;
+    }
+  }
+  const load = Module._load;
+  Module._load = function (request, parent, ...rest) {
+    if (request === "expo" && parent?.filename?.startsWith(torDir)) return { requireOptionalNativeModule: (name) => (name === "NoroshiTor" ? fakeNative : null) };
+    if (request === "expo-image" && parent?.filename === shimFile) return { Image: FakeImage, ImageBackground: () => null };
+    return load.call(this, request, parent, ...rest);
+  };
+  const fresh = () => {
+    for (const k of Object.keys(require.cache)) if (k.startsWith(torDir) || k === shimFile || k.includes("useTorRoute")) delete require.cache[k];
+    globalThis.WebSocket = realWS;
+    globalThis.fetch = realFetch;
+  };
+  try {
+    // 1. Tor を使っていない人（印なし）：fetch・WebSocket を包まない
+    RNW.Platform.OS = "ios";
+    fresh();
+    require(path.join(torDir, "guard.native.ts")).installTorGuard();
+    assert.equal(globalThis.fetch, realFetch, "Tor を使っていないのに fetch を包んでいる");
+    assert.equal(globalThis.WebSocket, realWS, "Tor を使っていないのに WebSocket を替えている");
+
+    // 2. iPhone で Tor の道を敷いた起動：WebSocket を Tor の道のものに替え、その上に関所
+    status = { ...status, enabled: true, phase: "starting", activeThisLaunch: true };
+    fresh();
+    const gate = require(path.join(torDir, "gate.ts"));
+    const math = require(path.join(torDir, "torMath.ts"));
+    require(path.join(torDir, "guard.native.ts")).installTorGuard();
+    assert.notEqual(globalThis.fetch, realFetch, "Tor の起動なのに fetch に関所がない");
+    gate.setGate(math.gateFromStatus(math.cleanStatus(status)));
+    let errored = false;
+    const blocked = new globalThis.WebSocket("wss://relay.example.com");
+    blocked.onerror = () => (errored = true);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.ok(errored, "Tor につながる前の WebSocket が止まっていない");
+    assert.ok(!calls.some((c) => c[0] === "wsConnect"), "つながる前に Tor の道の WebSocket を開いた");
+    gate.setGate(math.gateFromStatus(math.cleanStatus({ ...status, phase: "connected", routes: { websocket: true, fetch: true, images: true, video: false } })));
+    const ws = new globalThis.WebSocket("wss://relay.example.com", [], { headers: { Origin: "x" } });
+    const open = calls.find((c) => c[0] === "wsConnect");
+    assert.ok(open && open[2] === "wss://relay.example.com", "Tor の道の WebSocket に頼んでいない");
+    const got = [];
+    ws.onopen = () => got.push("open");
+    ws.onmessage = (e) => got.push(e.data);
+    listeners.get("onWsOpen")({ id: open[1], protocol: "" });
+    listeners.get("onWsMessage")({ id: open[1], data: '["EOSE","x"]', binary: false });
+    ws.send('["REQ","x",{}]');
+    assert.deepEqual(got, ["open", '["EOSE","x"]'], "開いた・届いたが伝わらない");
+    assert.ok(calls.some((c) => c[0] === "wsSend" && c[2] === '["REQ","x",{}]'), "送ったものがネイティブに届かない");
+    let closed = null;
+    ws.onclose = (e) => (closed = e.code);
+    listeners.get("onWsClose")({ id: open[1], code: 1001, reason: "", wasClean: true });
+    assert.equal(closed, 1001);
+
+    // 3. 画像：つながる前はネットワークの画像を渡さない。つながった・使っていないときはそのまま
+    const { Image } = require(shimFile);
+    gate.setGate(math.gateFromStatus(math.cleanStatus({ ...status, phase: "starting" })));
+    fakeImageCalls.length = 0;
+    renderToStaticMarkup(React.createElement(Image, { source: { uri: "https://img.example/a.png" } }));
+    renderToStaticMarkup(React.createElement(Image, { source: 3 }));
+    assert.deepEqual(
+      fakeImageCalls.filter((c) => c[0] === "render").map((c) => c[1]),
+      [null, 3],
+      "Tor につながる前に、ネットワークの画像を expo-image に渡している",
+    );
+    assert.equal(await Image.prefetch("https://img.example/a.png"), false, "つながる前に画像を先に読んでいる");
+    await Image.clearMemoryCache();
+    assert.ok(fakeImageCalls.some((c) => c[0] === "clear"), "本物の static（clearMemoryCache）が写っていない");
+    gate.setGate(math.gateFromStatus(math.cleanStatus({ ...status, phase: "connected", routes: { websocket: true, fetch: true, images: true, video: false } })));
+    fakeImageCalls.length = 0;
+    renderToStaticMarkup(React.createElement(Image, { source: { uri: "https://img.example/a.png" } }));
+    assert.deepEqual(fakeImageCalls.find((c) => c[0] === "render")?.[1], { uri: "https://img.example/a.png" }, "Tor の道で読める画像まで止めている");
+    // iPhone の動画は Tor に通せない
+    assert.equal(math.decide("https://v.example/a.mp4", "video", gate.getGate()).allow, false, "iPhone の動画を Tor のあいだ通している");
+    gate.setGate(math.GATE_OFF);
+  } finally {
+    Module._load = load;
+    RNW.Platform.OS = osBefore;
+    globalThis.WebSocket = realWS;
+    globalThis.fetch = realFetch;
+  }
+});
+
 await marmotGlobalsCheck;
 
 if (failed) {

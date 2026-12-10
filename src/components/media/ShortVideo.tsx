@@ -5,8 +5,10 @@ import { useCallback, useEffect, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { Icon } from "@/components/icons/Icon";
+import { Txt } from "@/components/Txt";
 import { videoModule } from "@/components/note/VideoPlayer";
 import { t } from "@/i18n";
+import { useTorBlocks } from "@/nostr/tor/useTorRoute";
 
 type VideoModule = NonNullable<ReturnType<typeof videoModule>>;
 
@@ -66,9 +68,20 @@ function Player({ url, mod, onError }: { url: string; mod: VideoModule; onError:
 /** 再生する。動画の部品がないビルド・再生できないときは onError（呼ぶ側が「ブラウザで開く」を出す） */
 export function ShortVideo({ url, onError }: { url: string; onError: () => void }) {
   const mod = videoModule();
+  // Tor：iPhone の動画（AVPlayer）は Tor に通せない。Tor につながる前も読まない
+  const torBlocked = useTorBlocks(url, "video");
   useEffect(() => {
     if (!mod) onError();
   }, [mod, onError]);
+  if (torBlocked) {
+    return (
+      <View className="flex-1 items-center justify-center px-[24px]" testID="video-tor-blocked">
+        <Txt className="text-center text-[13px] leading-[19px]" style={{ color: "#ffffff" }}>
+          {t("Tor を使っているあいだは、動画を読み込みません")}
+        </Txt>
+      </View>
+    );
+  }
   if (!mod) return null;
   return <Player url={url} mod={mod} onError={onError} />;
 }

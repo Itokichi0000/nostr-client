@@ -56,3 +56,6 @@ yarn-error.*
 site/.nsite/*
 !site/.nsite/config.json
 .claude/worktrees/
+
+# iPhone の Tor の本体（tor.xcframework、約 340MB）。prebuild のときに plugins/withTorFramework.js が取ってきて確かめて置く
+/modules/noroshi-tor/ios/vendor/

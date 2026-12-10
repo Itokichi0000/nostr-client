@@ -15,10 +15,13 @@ const DECODE_URI_SAFE = path.join(__dirname, "src/lib/shims/decode-uri-component
 // 音声ルーム（MoQ）：WebCodecs がないブラウザのための libav.js（wasm）の道は使わない（src/lib/shims/moq-no-libav.js）
 const MOQ_NO_LIBAV = path.join(__dirname, "src/lib/shims/moq-no-libav.js");
 const MOQ_LIBAV_CHUNK = /^\.\/(libav-opus-af|main)-[A-Za-z0-9_-]+\.js$/;
+// iPhone・Android：expo-image を Tor の関所に通す（src/lib/shims/expo-image-tor.tsx。そこからの import だけは本物の expo-image へ）
+const EXPO_IMAGE_TOR = path.join(__dirname, "src/lib/shims/expo-image-tor.tsx");
 const resolveRequest = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, moduleName, platform) => {
   if (platform === "web" && moduleName === "tseep") return { type: "sourceFile", filePath: TSEEP_SAFE };
   if (MOQ_LIBAV_CHUNK.test(moduleName) && /[\\/]node_modules[\\/]@moq[\\/]/.test(context.originModulePath)) return { type: "sourceFile", filePath: MOQ_NO_LIBAV };
+  if (platform !== "web" && moduleName === "expo-image" && context.originModulePath !== EXPO_IMAGE_TOR) return { type: "sourceFile", filePath: EXPO_IMAGE_TOR };
   if (moduleName === "decode-uri-component") return { type: "sourceFile", filePath: DECODE_URI_SAFE };
   return resolveRequest ? resolveRequest(context, moduleName, platform) : context.resolveRequest(context, moduleName, platform);
 };

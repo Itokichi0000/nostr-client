@@ -3614,6 +3614,35 @@ DM：
 - `npm run e2e:desktop` の「DM の写真を置いて送れる」「Marmot をはじめると」の 2 件は、この作業の前から落ちている（画面の文が変わった・ひとりでもグループを作れるようになった（10-109 章）のに、確認が古いまま）。Tor の確認とは関係ない
 - 入れていないもの：iPhone・Android（第 2・3 段）、ブリッジ（Tor が止められている回線のための obfs4・snowflake）、出口の国を選ぶ、Tor をオンにしたまま外のブラウザで開くリンク（Tor を通らない。注意を出すか）、アプリの更新（`update.sh`）を Tor に通す
 
+### 10-121. Tor（第 2 段：Android・第 3 段：iPhone）（2026-12-10、ブランチ `claude/affectionate-meitner-isu19z`、GitHub issue #114・#115）
+
+本人の依頼「第二段階も第三段階も全部実装して」。10-120 章の窓口の形のまま、iPhone・Android のネイティブの部品 `modules/noroshi-tor`（`NoroshiTor`）を足した。取り決めは `docs/notes/tor-native.md`。内容は HISTORY.md の「iPhone・Android に Tor を入れた（第 2・3 段）」。足したライブラリ：Android は tor-android 0.4.9.17（BSD-3-Clause。jtorctl 0.4.5.7 を連れてくる）、iPhone は iCepa/Tor.framework 409.17.1 の tor.xcframework（tor 0.4.9.17。TORController などの ObjC は MIT で `modules/noroshi-tor/ios/TorCore/` に写した）。**ネイティブの部品なので、ビルドし直しが要る**（EAS Update では届かない）。
+
+- JS：`src/nostr/tor/provider.native.ts`（窓口）・`guard.native.ts`（関所。中身は `guardCore.ts`）・`torWebSocket.ts`（iPhone の Tor の道の WebSocket）・`useTorRoute.ts`（画像・動画）、`src/lib/shims/expo-image-tor.tsx`（`metro.config.js` が iPhone・Android の expo-image をここに向ける）
+- Android：`modules/noroshi-tor/android`。起動のいちばん初め（ApplicationLifecycleListener）に、印がオンなら `ProxySelector.setDefault`・React Native の OkHttp の factory（SOCKS の selector と、このパソコンのほかは引かない DNS）を付け、TorService を bind する
+- iPhone：`modules/noroshi-tor/ios`。ObjC の `+load` で NSURLSessionConfiguration・NSURLSession の作り方を差し替え、SOCKSv5 127.0.0.1:39050 を付ける。`didFinishLaunching` で TORThread を起動。tor.xcframework は `plugins/withTorFramework.js` が prebuild のときに取ってきて、大きさと SHA-256 を確かめる（`/modules/noroshi-tor/ios/vendor/`。Git・EAS に送らない。`fingerprint.config.js` で型に数えない）
+
+同じ不具合を作らないための決まり：
+
+- **Tor の道は、アプリを開いたいちばん初めにだけ敷く**。オンにしたら印を覚え、Android は開き直し（`relaunch`）、iPhone は本人に閉じて開き直してもらう（`reason: "restart-required"`。そのあいだ関所が全部止める）。オフにしたら印を消し、今回の起動は Tor のまま（`needsRestart`）。途中で道を敷き直す形にしない（作られた通信の部品・使い回しの接続に、ふつうの道が残る）
+- **iPhone・Android では、Tor を使っていない人に関所を付けない**（`guard.native.ts` の `installTorGuard` は、印がオンか今回 Tor の道を敷いたときだけ。オンにするときは `startTor` が `ensureTorGuard` を先に呼ぶ）
+- 道を敷いたあと、Tor につながっていないあいだは、どこにもつながらない場所（127.0.0.1:9、iPhone は 39050 に誰もいない）へ向けて失敗させる。ふつうの道に戻さない
+- 画像（expo-image）・動画（expo-video）はネイティブで読むので、JS の fetch の関所を通らない。画像は `expo-image-tor.tsx`、動画は `useTorBlocks(url, "video")` で止める。新しくネイティブで通信する部品を足したら、ここに足す
+- `TorRoutes` の images・video は、書いていなければ fetch と同じ（`torMath.ts` の `routed`）。iPhone の動画（AVPlayer）は Tor に通せないので video は false
+- `relaunch` は本人が押したとき（オンにした・「開き直す」）だけ呼ぶ。起動のときに自動で呼ばない（開き直し続ける）
+- tor.xcframework の版を上げるときは、`plugins/withTorFramework.js` の版・大きさ・SHA-256（iCepa の Package.swift の checksum と同じ）を書き換える。Android は `modules/noroshi-tor/android/build.gradle` の tor-android の版。どちらも出てから 2 週間たったものにする
+- 確かめ：`npm run check:native` の「Tor（iPhone・Android）：…」（守りを外すと失敗することを確かめた）、`npm run test:unit`
+
+【要確認】（作業環境では Android・iPhone の組み立ても実機も動かせず、ネイティブのコードは一度も組み立てていない。Kotlin だけ、本物の部品を相手に組み立てが通った）：
+
+- iPhone：EAS のビルド（main に入ると自動）が通るか。ObjC・Swift の組み立て、`-ltor` のリンク、Network.framework の SOCKS の関数名（`nw_proxy_config_create_socksv5` など、iOS 17）
+- Android：`bash scripts/android.sh` で組み立てが通るか（kotlin-stdlib を外したところ・proguard）
+- オンにして開き直す → 進みが上がって「Tor でつながっています」になり、リレー・画像が Tor を通るか。つながる前・失敗したあとに、ふつうの道の接続・名前の問い合わせ（DNS）が出ないか
+- Android：tor-android は Tor の入口（SOCKS 9050・HTTP 8118）を端末の中に開くので、同じ端末のほかのアプリもこの Tor を使える。つなぎ直しで前の Tor が止まりきらないと落ちるおそれ（4 秒待つ）
+- iPhone：開発ビルドは、Tor のあいだ同じ Wi-Fi の Metro から JS を読めない（TestFlight・App Store の版は困らない）。iOS 16 では、このパソコン（localhost）も Tor に向く
+- **App Store の暗号の申告**（app.json の `usesNonExemptEncryption: false`）を、Tor を入れたいまも同じでよいか、審査の前に決める
+- アプリの大きさ：Android は CPU の種類ごとに約 7MB、iPhone は libtor.a が 66MB（削る前）
+
 ---
 
 ## 付録A 画面の見本（HTML）

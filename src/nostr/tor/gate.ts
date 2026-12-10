@@ -10,7 +10,8 @@ export function getGate(): GateState {
 }
 
 export function setGate(next: GateState) {
-  if (next.enabled === gate.enabled && next.phase === gate.phase && next.routes.websocket === gate.routes.websocket && next.routes.fetch === gate.routes.fetch) return;
+  const same = (k: keyof TorRoutes) => next.routes[k] === gate.routes[k];
+  if (next.enabled === gate.enabled && next.phase === gate.phase && same("websocket") && same("fetch") && same("images") && same("video")) return;
   gate = next;
   // 聞き手の中で外して付け直しても止まらないよう、写しを回す（10-17 章）
   for (const fn of [...listeners]) {

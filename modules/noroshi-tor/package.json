@@ -1,0 +1,7 @@
+{
+  "name": "noroshi-tor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Noroshi の Tor（iPhone・Android）。tor を動かし、アプリの通信を Tor の SOCKS に通す",
+  "license": "MIT"
+}

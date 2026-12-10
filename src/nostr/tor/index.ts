@@ -1,9 +1,11 @@
 // Tor（第 1 段：Mac アプリ）。どの端末でも同じ口で使う：torAvailable・startTor・stopTor・useTorState。
 // 実際に tor を動かすのは窓口（provider.*.ts）。関所（guard.ts）は、Tor をオンにしたのに Tor につながっていないあいだ、
 // 画面から外への通信を 1 つも出さない
+import { Platform } from "react-native";
 import { create } from "zustand";
 
 import { t } from "@/i18n";
+import { ensureTorGuard } from "./guard";
 import { getGate, hasDirectLeak, onGateChange, onLiveChange, setBlockedMessage } from "./gate";
 import { applyTorStatus, latestTorStatus, onTorStatus } from "./install";
 import { getTorProvider } from "./provider";
@@ -65,6 +67,8 @@ async function run(fn: () => Promise<TorStatus>) {
 export async function startTor() {
   const provider = getTorProvider();
   if (!provider.available) throw new Error(t("この端末では、まだ Tor を使えません"));
+  // iPhone・Android は、Tor を使っていない人には関所を付けていない。オンにする前に付ける（Web 版・Mac アプリは付いている）
+  ensureTorGuard();
   await run(() => provider.start());
 }
 
@@ -75,9 +79,19 @@ export async function stopTor() {
   await run(() => provider.stop());
 }
 
-/** Mac アプリを開き直す（名前の問い合わせを止めて開いたあと、ふつうの接続に戻すとき） */
+/** 開き直す：Mac アプリ（名前の問い合わせを止めて開いたあと、ふつうの接続に戻すとき）・Android（Tor の道を敷く・外す） */
 export function relaunchForTor() {
   getTorProvider().relaunch?.();
+}
+
+/** 開き直す（アプリから開き直せる）か。iPhone は本人に閉じて開き直してもらう */
+export function canRelaunchForTor(): boolean {
+  return typeof getTorProvider().relaunch === "function";
+}
+
+/** iPhone・Android：オンにしたが、Tor の道を敷くには開き直す必要がある */
+export function torNeedsRelaunchToStart(s: TorStatus): boolean {
+  return s.enabled && s.reason === "restart-required";
 }
 
 /** 関所がいま Tor を通しているか（同期で読む） */
@@ -100,5 +114,10 @@ const REASONS: Record<string, string> = {
 
 export function torReasonText(reason: string | null | undefined): string | null {
   if (!reason) return null;
+  if (reason === "restart-required") {
+    return Platform.OS === "ios"
+      ? t("Tor を使うには、アプリを一度閉じて（アプリの切り替え画面で上へはらう）、開き直してください。それまでは外への通信を止めています")
+      : t("Tor を使うには、アプリを開き直します。それまでは外への通信を止めています");
+  }
   return Object.hasOwn(REASONS, reason) ? t(REASONS[reason]) : t("Tor につながりませんでした");
 }
