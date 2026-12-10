@@ -14,6 +14,7 @@ import { useMemo } from "react";
 import { create } from "zustand";
 
 import { contentWarning, imageMetaFromTags, parseContent } from "@/lib/content";
+import { flushOnHide } from "@/lib/flushOnHide";
 import { kv } from "@/lib/kv";
 import { isMediaUrl } from "@/lib/mediaUrl";
 import { usePrefs } from "@/lib/prefs";
@@ -353,13 +354,18 @@ const VIEWS_MAX = 200;
 const VIEWERS_MAX = 1000;
 
 let viewsTimer: ReturnType<typeof setTimeout> | null = null;
+function saveViewsNow() {
+  if (!viewsTimer) return;
+  clearTimeout(viewsTimer);
+  viewsTimer = null;
+  const { owner, views } = useStories.getState();
+  if (owner) kv.setItem(viewsKey(owner), JSON.stringify(views));
+}
 function saveViews() {
   if (viewsTimer) return;
-  viewsTimer = setTimeout(() => {
-    viewsTimer = null;
-    const { owner, views } = useStories.getState();
-    if (owner) kv.setItem(viewsKey(owner), JSON.stringify(views));
-  }, 500);
+  // ページを閉じる・裏に回るときは待たずに書く（封筒は「処理済み」として残るので、書く前に消えると「見た人」だけが消える）
+  flushOnHide(saveViewsNow);
+  viewsTimer = setTimeout(saveViewsNow, 500);
 }
 
 /** 届いた「見ました」（dm/store.ts の decryptOne が、開いた rumor を渡す）。自分のけむりのものだけ数える */
@@ -458,6 +464,7 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null;
 const SAVE_DELAY_MS = 1500;
 function savePrivateSoon(owner: string) {
   if (saveTimer) return;
+  flushOnHide(flushPrivateSave);
   saveTimer = setTimeout(() => {
     saveTimer = null;
     if (useStories.getState().owner === owner) savePrivate(owner);
