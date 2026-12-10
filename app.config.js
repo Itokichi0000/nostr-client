@@ -95,7 +95,7 @@ const withUnusedPurposes = (config) =>
     return c;
   });
 
-/** 作ったコードの番号。scripts/iphone.sh・Mac 版は EXPO_PUBLIC_BUILD_ID を渡す。EAS Build はコミットから作る */
+/** 作ったコードの番号。手元で作るとき・Mac 版は EXPO_PUBLIC_BUILD_ID を渡す。EAS Build はコミットから作る */
 function buildId() {
   if (process.env.EXPO_PUBLIC_BUILD_ID) return process.env.EXPO_PUBLIC_BUILD_ID;
   const commit = process.env.EAS_BUILD_GIT_COMMIT_HASH;

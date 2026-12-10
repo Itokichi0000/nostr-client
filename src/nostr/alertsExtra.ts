@@ -4,7 +4,7 @@
 // - 自分のイベントの予定への出欠（kind 31925）
 // - 自分の投票への答え（kind 1018。答えには p タグがないので、自分の最近の投票の e で聞く）
 // alerts.ts の add() に渡して、ほかの通知と同じく署名を確かめてから出す
-import { NDKKind, NDKSubscriptionCacheUsage, type NDKEvent, type NDKSubscription } from "@nostr-dev-kit/ndk";
+import { NDKKind, NDKSubscriptionCacheUsage, type NDKEvent, type NDKRelay, type NDKSubscription, type NostrEvent } from "@nostr-dev-kit/ndk";
 
 import type { AlertItem } from "./alerts";
 import { ndk } from "./ndk";
@@ -117,7 +117,12 @@ function loadMyPolls(owner: string): Promise<Set<string>> {
  * （DM 用リレー・部屋・検索など）に送り、新しくつながったリレーのたびにも広げていた（pool monitor）。
  * 端末のキャッシュは読まない（通知の一覧は届いたものから作り直す。起動のたびに SQLite を #p で探さない）
  */
-export function startExtraAlerts(owner: string, onEvent: (e: NDKEvent) => void) {
+export function startExtraAlerts(
+  owner: string,
+  onEvent: (e: NDKEvent) => void,
+  /** 2 つ目からの写し（署名の違う写しが先に届いても、本物を通すため。alerts.ts の addCopy） */
+  onEventDup?: (e: NDKEvent | NostrEvent, relay?: NDKRelay) => void,
+) {
   stopExtraAlerts();
   const gen = generation;
   subs.push(
@@ -134,6 +139,7 @@ export function startExtraAlerts(owner: string, onEvent: (e: NDKEvent) => void) 
         skipVerification: true,
         dontSaveToCache: true,
         onEvent,
+        onEventDup,
       },
       "general",
     ),
@@ -151,6 +157,7 @@ export function startExtraAlerts(owner: string, onEvent: (e: NDKEvent) => void) 
         skipVerification: true,
         dontSaveToCache: true,
         onEvent,
+        onEventDup,
       },
         "general",
       ),

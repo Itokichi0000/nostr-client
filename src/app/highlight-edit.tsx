@@ -5,6 +5,7 @@ import { useLocalSearchParams } from "expo-router";
 import { useMemo, useState } from "react";
 import { Pressable, ScrollView, View, useWindowDimensions } from "react-native";
 
+import { stopIfSecret } from "@/lib/secretGuard";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/icons/Icon";
 import { toast } from "@/components/overlay/Toast";
@@ -232,6 +233,8 @@ export default function HighlightEditScreen() {
 
   const save = async () => {
     if (total === 0) return toast(t("Kemuri を 1 つ以上選んでください"), "error");
+    // ハイライトの名前は公開される。秘密鍵（nsec1…）が入っていたら止める（打った文は消さない）
+    if (stopIfSecret(title, shownTitle)) return;
     setBusy(true);
     try {
       if (editing) {

@@ -48,6 +48,7 @@
   → 2026-10-30：登録した。ビルドし直さずに直しを届ける EAS Update も入れた（10-64 章）
   → 2026-10-31：main に入ったら自動で TestFlight に届ける（EAS Workflows）。準備は README の 3 章（10-72 章）
   → 2026-11-11：外部テスト（ベータ審査）に出した。通ったら公開リンクで配る（README の 3 章「仲間に配る」。10-101 章）
+  → 2026-12-10：ベータ審査は通った。片づけ・機能とデザインの直しのあと、App Store の審査に出す。投稿への Zap はそのまま入れて様子を見る（10-118 章）
 - アプリ名 → **Noroshi（のろし）に決定**（2026-10-20）。狼煙のように、リレーが投稿を丘から丘へ運ぶ。アイコンは `assets/icon/`（2026-11-16 に J 風の「の」に替えた。10-92 章）
 - 通知サーバーの置き場所（いつも動かしておけるパソコン、または小さなVPSなど）
 
@@ -3371,7 +3372,7 @@ DM：
 - 確認でページを読み込み直す（`page.goto`）前は、アプリが端末に書き終えたのを待つ（Kemuri の記録）。Web 版の DM は、ページを閉じるとき（pagehide）に待たずに書く（`dm/db.web.ts`）
 - 作業環境の Mac で確認を流すときは本物の Chrome（`CHROMIUM_PATH`）を使うので、共有の機能（`navigator.share`）があり、「共有できないブラウザでは、コピーして知らせる」は落ちる（環境のちがい）。「投げ銭の瓶」は main でも落ちている（2026-11-24）。「おすすめ：いいねした人の…」は、まとめて流すとときどき落ちる（10-105 章）
 - Codex の直しは、原因がわからないまま広く手を入れることがある（今回、DM の保存のしくみの書き換えを提案した）。まとめ役は、落ちる確認を作業者ごとの版で流して原因の範囲をしぼってから、要るところだけを採る
-- このリポジトリの手元（`/Users/matthew/nostr-client`）には、関係のない `robotbattle/`（`.git/info/exclude`）があり、`npm run typecheck` がそのエラーを出す。確かめは worktree（robotbattle のない写し）で行う
+- このリポジトリの手元（本人の Mac）には、関係のない `robotbattle/`（`.git/info/exclude`）があり、`npm run typecheck` がそのエラーを出す。確かめは worktree（robotbattle のない写し）で行う
 
 【要確認】：
 
@@ -3447,6 +3448,105 @@ DM：
 - 見る画面：前・次へ進むのが 260ms 遅れて感じないか。スライダーを引くのと、はらう動きがぶつからないか。投票の棒が左から伸びるか
 - 動画の Kemuri：再生・音の切り替え・押しているあいだ止まるか・長さで次へ進むか。60 秒をこえる動画が入らないか
 - 公開のコメントが、ほかのクライアントでも NIP-22 のコメントとして読めるか
+
+### 10-115. 点検用の写しのイシュー：Android の署名アプリ（NIP-55）・連絡先・入れ方・セキュリティの点検（2026-11-26、ブランチ `claude/loving-sagan-rn13g8`）
+
+本人の依頼「レビュー用のリポジトリを最新で写し直して、イシューも解決して取り入れて」。写し（`noroshi-review`）のイシューのうち、コードで直せるものを直した（ほかは本人がすること）。決めたこと（本人の答え）：NIP-55 も作る／連絡先は公式アカウントの npub／ライセンスはあとで決める。内容は HISTORY.md の「点検用の写しのイシューを片付けた」。足したライブラリはない（Android の部品は自前の `modules/nip55-signer`）。**NIP-55 はネイティブの部品なので、Android の APK の作り直しが要る**（EAS Update では届かない）。
+
+- **NIP-55**（イシュー #10）：部品は `modules/nip55-signer`（Expo のローカルの部品。`./modules` は Expo が自動でつなぐ。Android だけ。`<queries>` の nostrsigner は部品の AndroidManifest.xml）。JavaScript は `src/nostr/nip55.ts`（`NDKNip55Signer`・`loginWithNip55`）と `nip55Math.ts`（ユニットテスト `tests/unit/nip55.test.ts`）。ログイン画面の「この端末の署名アプリ」（部品があるビルドだけ出す）。ログイン方式は「リモート署名」として扱う（`modeOf`）
+- node_modules には NDK Mobile が連れてきた `expo-nip55` もあり、自動でつながっている。使っていない（ContentResolver が断ったときに Intent へ切り替え、復号のログも出すため）
+- NIP-46：署名アプリが返したエラー（NDK は文字列のまま投げる）を `signCheck.ts` の `nip46Failure` で読める形にする（断ったら「署名アプリで拒否されました」＝ `SignerRejectedError`。DM の復号は `UnlockDeclinedError` の仲間として残りを後回しにする）
+- NIP-46 の `logout`：ログアウト（`forgetRemoteSigner`）で署名アプリに知らせる（返事は 2.5 秒まで待ち、なくても止める）。前に「NIP-46 に決まりがない」と見送ったのは誤り（2026-11-26 に直した）
+- 連絡先（イシュー #2）：`src/legal/legal.json` の `contact`。設定 → アプリの情報 の「開発者に連絡する（Nostr）」
+- 入れ方（イシュー #11・#12）：`INSTALL.md`（TestFlight の公開リンクは本人が貼る。Zapstore に Noroshi を出すのは本人）
+
+同じ不具合を作らないための決まり：
+
+- NIP-55 の署名アプリには、まず ContentResolver で頼み、答えられない（null）ときだけ、アプリが前にあるときに Intent で頼む。断られた（rejected・RESULT_OK でない）ら Intent に切り替えずに止める。Intent は 1 つずつ（`viaIntent` の列）。返ってきた署名は `signatureMatches` で確かめる。復号は断られたあと 30 秒、頼み直さない
+- 人の名前の下に出す合図（今ひま・オンライン・合図・聴いている曲。`status.ts`）は `genuineGate` を通す（NDK は確かめる前に渡す）。新しく人の名前と出す購読を作るときも、`skipVerification`・`dontSaveToCache` と `genuineGate`（`onEventDup` も）にする
+- 足した種類の通知（`alertsExtra.ts`）にも `onEventDup`（`addCopy`）を渡す
+- DM の既読は「知らない人ではない」とわかってから送る（`strangerState(peer) === false` か、自分から送った会話）。調べ終わる前・調べられなかったときは送らない
+- 封をして届いた Kemuri のコメント・答え・リアクションは、自分の Kemuri のものだけ出す（宛先の id は送った人が書ける。`storyComments.ts` の `visible`）
+- 他人が書いた文に当てる正規表現は、長さを先に見てから当てる。`scripts/regex-check.mjs` に「長い繰り返しのあとに空白」の形を足した（Kemuri のリンクのステッカーで 2 万文字 0.5 秒かかっていた）
+- 人が打つ名前を公開するもの（ハイライトの名前）は `stopIfSecret`、kind は `WRITTEN_KINDS` にも足す（30006 を足した）
+- 音声ルームで同時に聞く声は 30 まで（`moqTransport.web.ts` の `MAX_WATCHED`）
+
+【要確認】：
+
+- Android で、Amber を入れた端末の「この端末の署名アプリ」→ ログイン → 投稿・いいね・DM・削除 → 開き直してもログインが残るか（作業環境では Android を動かせず、型・自動でつながること・JavaScript の形だけを確かめた。Kotlin をコンパイルしていない）
+- Amber で断ったとき「署名アプリで拒否されました」と出て落ちないか。「いつも許可」にすると Amber の画面が出なくなるか
+- 見送ったもの：CSP の `script-src blob:`（音声ルームの AudioWorklet に要る。いまのところ HTML を差し込める場所はない）・共同投稿の偽の写しが先に届くと、その投稿の承認をその回は数えない（とても小さい）・ハイライトの置き場の上限
+- ライセンス（イシュー #3）は MIT に決まった（`LICENSE`。2026-12-10 に main へ入れた。10-118 章）
+
+
+### 10-116. 落書きの描く過程を、ほかのクライアントでも見られるように（2026-11-21、ブランチ `claude/magical-heisenberg-3w3gog`）
+
+本人の報告「（落書きを）ほかのクライアントから見たら動画は再生されなかった」。描く過程は Noroshi 独自のイベント（kind 2773）の線のデータで、ほかのアプリは読まない。本人の依頼「ほかのクライアントで再生できるように」で、新しい投稿の落書きは、描いていく様子の動く GIF を添付するようにした。内容は HISTORY.md の「落書きの描く過程を、ほかのクライアントでも見られるように」、形は `docs/doodle.md` の 2-1。足したライブラリは gifenc 1.0.3（MIT。JavaScript だけなので EAS Update で届く。ネイティブの型は変わらないことを確かめた）。
+
+- 作るのは `src/lib/doodleGif.ts` の `encodeDoodleGif`（部品を持たない。`tests/unit/doodleGif.test.ts`）。呼ぶのは `DrawPad` の「この絵を添付する」（`target.kind === "post"` のときだけ）。添付の形にするのは `exportDrawing.ts` / `.web.ts` の `gifMedia`
+- 長い辺 720px・くり返し。最初のコマは白紙（0.4 秒）、描いた順に 80ms ずつ、最後のコマを 2.8 秒。手を止めていた時間は 0.5 秒に縮め、全部で 6 秒を超える絵は早送り
+- 作れなかった・6MB を超えたときは PNG のまま。下に画像・カードを敷いた返信・スタンプ・アイコン・署名・手書き DM は PNG（下の絵をここでは描けない・動かす意味がない）
+
+同じ不具合を作らないための決まり：
+
+- gifenc は `gifenc/dist/gifenc.esm.js` から読む（Node のテストが CJS の名前つきの export を読めない）。型は `src/lib/gifenc.d.ts`
+- 線の形は画面と同じにする（`ink.ts` の `inkPath` と `doodleGif.ts` の `flattenStroke` は同じ曲線）。どちらかを変えたら両方を直す
+- GIF の重ね方は「前のコマを残す（dispose 1）」と「変わった画素だけ・ほかは透明」。dispose を既定（透明があると 2＝消す）に戻さない（前に描いた線が消える）
+- 写真を置く前の描き直し（`upload.ts` の `shrinkOnDevice`・`shrinkOnWeb`）は GIF を通さない（描き直すと動きが消える）。種類を足すときもこれを崩さない
+- 自動の確認で動く GIF の中身を見るときは `countPixels(page, url, picks, { frame: "last" })`（ImageDecoder で、重ねたあとの最後のコマを読む）。ふだんの `countPixels` は最初のコマ（白紙）を読む
+
+【要確認】（実機で確かめてほしいこと）：
+
+- iPhone（Hermes）で GIF を作る時間。Node では 12 本の線の絵で 0.4 秒。iPhone は数倍かかるはず。遅ければ大きさ（720px）かコマの間（80ms）を変える
+- Damus・Amethyst・Primal・nostter で動いて見えるか。GIF は 256 色なので、色の多い絵は少し荒れる。気になれば PNG を選べる切り替えを足す
+- 落書きの返信も動かしたいか（下に敷いた画像・カードを JavaScript で描く必要があり、手間がかかる）
+
+### 10-117. 翻訳のしかたを選べるように：LibreTranslate・DeepL（2026-12-10、GitHub issue #110）
+
+外の人からの要望（issue #110）「端末の中で訳せない iPhone・Android・Safari でもアプリの中で訳を出したい。訳し方を差し替えられるように（端末の中・自分で立てられる LibreTranslate の形の API・DeepL）、押したとき（または自分でオンにした自動）だけ送る、URL と API キーを設定で選べる」。JavaScript だけで作った（ネイティブの部品なし。EAS Update で届く）。内容は HISTORY.md の「翻訳のしかたを選べるように」。
+
+- 頼み方・返事の読み方は `src/lib/translateApi.ts`（部品・NDK・`@/` を持たない。ユニットテスト `tests/unit/translateApi.test.ts`）。送るのは `src/lib/translate.ts` の `translateOnServer`（`fetchNoRedirect`・`timeoutSignal` 15 秒・`readTextUpTo` 128KB）。設定は `translatePrefs.ts` の `backend`（device・libre・deepl・external）・`libreUrl`・`deeplPlan`・`autoServer`、API キーは `src/lib/translateKeys.ts`、画面は `components/note/TranslateSettings.tsx` の「翻訳のしかた」
+- 初期は device（いままでどおり）。初期の設定で、新しく外へ送るものはない
+
+同じ不具合を作らないための決まり：
+
+- 翻訳サーバーへの頼み・返事の形を足す・変えるときは `translateApi.ts` に書き、ユニットテストを足す。返事は形を確かめ（訳は文字列・2 万文字まで、言葉の名前は `cleanLangCode`）、エラーは種類（`TranslateFailure`）で返して画面の文は `translate.ts` の `failureMessage` で作る
+- URL は `normalizeLibreUrl`（https だけ・名前とパスワード・クエリを断る・末尾の / と /translate を外す）。このパソコンの http は開発のテスト用リレーの設定（relayMode が dev）のときだけ。ユーザーが自分で入れた URL なので、家の中のアドレスでも https なら使える
+- **外の翻訳（サーバー・Google 翻訳）に送る前に `findSecret` で止める**（押したときも自動も）。本文・API キーを記録・console に出さない
+- 外へ送るのは押したときと、サーバー用の自動（`autoServer`）を自分でオンにしたときだけ。`auto`（端末の中の自動）とまぜない。自動で訳せるかは `canAutoTranslate()` 1 か所で決める（NoteList から呼ぶ）。サーバーの自動は 1 分に 20 件まで
+- API キーは `translateKeys.ts` の `secrets`（Keychain・Keystore、Web はメモリだけ）にだけ置く。kv・prefs に書かない（自動の確認が localStorage に入っていないことを見る）。画面に出すのは「保存してあります」だけ。最後のアカウントのログアウトで `forgetTranslateSettings`（`forgetDeviceData` から）
+- 設定の「翻訳のしかた」のカードの下には、いつも本文をどこへ送るか（ホスト名）を 1 行で出す。訳の上の札にも、訳したサーバーのホスト名を出す（`Entry.via`）
+- プライバシーポリシーの翻訳の行（`src/legal/legal.json`・`legal.en.json`）は、送り先を足したら直す（`node scripts/make-legal-pages.mjs`）
+- 自動の確認：`npm run e2e -- --only=翻訳`（LibreTranslate のまねは `page.context().route("https://libre.e2e.test/**")`。CORS の下調べ（OPTIONS）にも答える。Web 版のキーはメモリだけなので、設定のあとは `goInApp` で移る）
+
+【要確認】：
+
+- 設定に、使えるサーバーの例（公開の LibreTranslate のサーバーなど）を並べるか。いまは URL を自分で入れるだけ
+- DeepL は、Web 版・Mac アプリではブラウザからの通信（CORS）を受け付けず使えないことがある（画面に書いた）。Mac アプリだけアプリの本体を通して送る窓口を足すか
+- 端末の中で訳す（iPhone の Apple の翻訳・Android の ML Kit）は、ネイティブの部品が要るので入れていない
+- 自動で訳すの 1 分 20 件でよいか
+
+### 10-118. オープンソースにする準備・イシューと PR の片づけ（2026-12-10、ブランチ `claude/affectionate-meitner-isu19z`）
+
+本人の依頼「とっととオープンソースにして公開していきたい」「イシューも確認して、問題なければマージして全部解消して。競合しているものも中身を見て解決して」。#108（MIT の LICENSE・NIP-55・点検用の写しの文書）・#92（落書きの GIF）を main に合わせて取り込み、イシュー #110・#112・#113 を直し、#111 を作業者に直させた。内容は HISTORY.md の「オープンソースにする準備・イシューの片づけ」。
+
+- 連絡先は `src/legal/legal.json` の `contact` 1 か所（「メール / Nostr npub」の形）。設定 → アプリの情報 は、ここから npub とメールを形で読み出して「開発者に連絡する（Nostr）」「（メール）」を出す（`settings.tsx` の `DEVELOPER_PUBKEY`・`DEVELOPER_MAIL`）。変えたら `node scripts/make-legal-pages.mjs`、INSTALL.md・`docs/review/SECURITY.md` もそろえる
+- ライセンスは MIT（`LICENSE`、`package.json` の license）。素材・ライブラリのライセンスは `docs/review/THIRD_PARTY.md`。ライブラリを足したらここにも足す
+
+同じ不具合を作らないための決まり：
+
+- **Web 版のログインの記録は、暗号化して置き終わるまで少しかかる**（`lib/sealedKv.ts`）。e2e でログインした直後に読み込み直す（`page.reload`・`page.goto`）ときは `waitLoginSaved(page)` を先に呼ぶ（`open()`・`loginWithNsec` は呼んである）。呼ばないと、ログイン画面に戻って「ホームが出ない」「投稿が出ない」で落ちる（#109 のあと、main で 26 件ほど落ちていた）
+- `check:native` は `expo-sqlite/kv-store` をはじめからメモリーでまねる（`@/lib/kv` を読むファイルが増えても落ちないように）。写真の確かめのにせの写真は、メタデータを消す処理（`stripMeta.ts`）が読める JPEG・GIF の形にする（`fakeImage`）
+- 写真の位置情報を取り除けない形（種類の情報のない写真・AVIF・読み方の珍しい JPEG など）は、iPhone・Android では `upload.ts` の `reencodeOnDevice` で JPEG に描き直してから、もう一度取り除く。描き直せないもの・動く GIF・動画は、今までどおりわけを出して送らない（取り除かずに送る道を作らない）
+- Zapstore に出す手順は `docs/zapstore.md`。**はじめて出す前に Android のパッケージ名を本番の名前にする**（いまは仮の `com.example.satsosnostr`）
+
+【要確認】：
+
+- リポジトリを公開に切り替えるのは本人（GitHub の Settings → General → Danger Zone）。切り替える前に：main を守るルール・Private vulnerability reporting をオンにする・点検用の写し（noroshi-review）をアーカイブするか決める
+- 連絡先のアドレスのドメインは、受け取りのサーバー（MX）が使い捨てのメールアドレスの作成サービスと同じところを指している。ずっと受け取れるか（アカウントに保存してあるか）を本人が確かめる
+- イシュー #114・#115（アプリに Tor を内蔵）は見送り。ネイティブの部品（arti など）を iPhone・Android・Mac で入れ、WebSocket・画像・HTTP を全部 Tor に通す大きな作業になるため、本人の判断を待つ
+- Ark（Second の Bark）の使い道は、この回のチャットで案を出した（本人の判断待ち）
+- App Store の審査（本人の決定、2026-12-10）：投稿への Zap はそのまま出して様子を見る（2023 年に Damus が 3.1.1 で投稿の Zap を外させられた例がある。言われたら iPhone 版だけ投稿の Zap を隠す）。Ark のウォレット・Bitcoin で払う AI 翻訳は App Store の版には入れず、Android・Web・日本の別のアプリストアの版で出す
 
 ---
 

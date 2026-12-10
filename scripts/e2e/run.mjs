@@ -392,6 +392,15 @@ const profile = (u) => publish(u, { kind: 0, created_at: now() - 3600, content: 
 const contacts = (u, people) => publish(u, { kind: 3, tags: people.map((p) => ["p", p.pk]) });
 const note = (u, content, ago = 0) => publish(u, { kind: 1, created_at: now() - ago, content });
 
+/**
+ * Zap のサーバー役。#109 から、自分宛ての Zap の受領は「受け取った人の Lightning アドレスのサーバー（LNURL の nostrPubkey）が書いたもの」
+ * だけを出す（開発リレーでも確かめる。zapProvider.ts）。受け取る確認では、受け取る人に zapProfile で lud16 を持たせ、
+ * 受領は ZAPPER で書く（中の Zap リクエストは、送った人が署名する）。サーバーのまねは open()・openFresh() が置く（zapProviderRoute）
+ */
+const ZAP_DOMAIN = "zap.e2e.test";
+const ZAPPER = user("e2e-zap-provider");
+const zapProfile = (u) => publish(u, { kind: 0, created_at: now() - 3000, content: JSON.stringify({ name: u.name, lud16: `zap@${ZAP_DOMAIN}` }) });
+
 // ─── ブラウザ ──────────────────────────────────────────────
 
 let browser;
@@ -406,7 +415,8 @@ function fakeBunker(u, { signWith } = {}) {
   const pk = getPublicKey(sk);
   // silent：受け取っても答えない頼み（署名アプリが黙っているまね）。authUrl：connect の前に承認のページ（auth_url）を求める
   // delay：その種類の頼みに返事をするまでの時間（署名アプリが遅いまね。Clave は通知で起きて署名するので数秒かかる）
-  const b = { pk, asks: [], ws: null, secret: null, silent: new Set(), authUrl: null, delay: new Map() };
+  // rejects：本人が断ったまね（error: "user rejected" で返す）
+  const b = { pk, asks: [], ws: null, secret: null, silent: new Set(), authUrl: null, delay: new Map(), rejects: new Set() };
   const decrypt = (from, content) => {
     try {
       return nip44.decrypt(content, nip44.getConversationKey(sk, from));
@@ -421,6 +431,7 @@ function fakeBunker(u, { signWith } = {}) {
   const answer = (from, { id, method, params }) => {
     b.asks.push({ method, params });
     if (b.silent.has(method)) return;
+    if (b.rejects.has(method)) return b.reply(from, { id, result: "", error: "user rejected" });
     const ck = (other) => nip44.getConversationKey(u.sk, other);
     let result;
     if (method === "connect") {
@@ -432,6 +443,7 @@ function fakeBunker(u, { signWith } = {}) {
       result = "ack";
     } else if (method === "get_public_key") result = u.pk;
     else if (method === "switch_relays") result = "null";
+    else if (method === "logout") result = "ack";
     // signWith：別の鍵で署名する（別のアカウントにつながった署名アプリのまね）
     else if (method === "sign_event") result = JSON.stringify(finalizeEvent(JSON.parse(params[0]), signWith ?? u.sk));
     else if (method === "nip44_encrypt") result = nip44.encrypt(params[1], ck(params[0]));
@@ -529,16 +541,81 @@ async function goInApp(page, to) {
   }, to);
 }
 
-/** 払える請求書（preimage を知っている）。返すのは [請求書, preimage の 16 進数] */
-function payableInvoice(sats) {
+/**
+ * 払える請求書（preimage を知っている）。返すのは [請求書, preimage の 16 進数]。
+ * description（Zap リクエストの文字列）を渡すと、その SHA-256 を description_hash に入れる（Zap の請求書の形）
+ */
+function payableInvoice(sats, description) {
   const preimage = generateSecretKey();
-  return [fakeBolt11(sats, now(), sha256(preimage)), bytesToHex(preimage)];
+  const dh = typeof description === "string" ? sha256(new TextEncoder().encode(description)) : undefined;
+  return [fakeBolt11(sats, now(), sha256(preimage), dh), bytesToHex(preimage)];
 }
 
 // locale：ブラウザの言葉（navigator.language）。画面の言葉は「端末に合わせる」が初期値なので、ふだんは日本語で確かめる。
 // 英語の画面を確かめるときは locale: "en-US"（または prefs: { language: "en" }）
 // reducedMotion: "reduce"：端末の「視差効果を減らす」がオンのブラウザにする
 // play：はじめからオンにしておく遊び機能（{ 機能の id: true }。noroshi.play.v1 に入れる）。playOpts：機能ごとの細かい設定（noroshi.play.opts.v1）
+/**
+ * 読み込み直す（page.goto・page.reload）前に、アプリが暗号化して置いている途中のもの（ログインの記録など。lib/sealedKv.ts）を
+ * 置き終わるまで待つ。ページの中の WebCrypto の暗号化の数を数え、0 になってから少し待つ（3 秒まで）。
+ * 待たないと、ログインした直後に読み込み直す確認でログインが消える（#109 のあと、main で多くの確認が落ちていた）
+ */
+/** zap.e2e.test の Lightning アドレス（LNURL）のまね。受領に署名する鍵は ZAPPER。請求書は Zap リクエストの description_hash を持つ */
+async function zapProviderRoute(ctx) {
+  await ctx.route(`https://${ZAP_DOMAIN}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    const headers = { "content-type": "application/json", "access-control-allow-origin": "*" };
+    if (url.pathname.startsWith("/.well-known/lnurlp/")) {
+      return route.fulfill({
+        status: 200,
+        headers,
+        body: JSON.stringify({ tag: "payRequest", callback: `https://${ZAP_DOMAIN}/cb`, minSendable: 1000, maxSendable: 100_000_000_000, metadata: "[]", allowsNostr: true, nostrPubkey: ZAPPER.pk }),
+      });
+    }
+    if (url.pathname === "/cb") {
+      const raw = url.searchParams.get("nostr");
+      const [pr] = payableInvoice(Number(url.searchParams.get("amount")) / 1000, raw ?? undefined);
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({ pr, routes: [] }) });
+    }
+    return route.fulfill({ status: 404, headers, body: "{}" });
+  });
+}
+
+async function guardSeals(ctx, page) {
+  await ctx.addInitScript(() => {
+    const subtle = globalThis.crypto?.subtle;
+    if (!subtle || subtle.__e2eCounted) return;
+    globalThis.__e2eSeals = 0;
+    const encrypt = subtle.encrypt.bind(subtle);
+    subtle.encrypt = (...args) => {
+      globalThis.__e2eSeals += 1;
+      const p = encrypt(...args);
+      p.then(
+        () => setTimeout(() => (globalThis.__e2eSeals -= 1), 0),
+        () => setTimeout(() => (globalThis.__e2eSeals -= 1), 0),
+      );
+      return p;
+    };
+    subtle.__e2eCounted = true;
+  });
+  const settle = async () => {
+    const end = Date.now() + 3000;
+    while (Date.now() < end) {
+      const busy = await page.evaluate(() => globalThis.__e2eSeals ?? 0).catch(() => 0);
+      if (!busy) break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    await new Promise((r) => setTimeout(r, 40));
+  };
+  for (const name of ["goto", "reload"]) {
+    const orig = page[name].bind(page);
+    page[name] = async (...args) => {
+      await settle();
+      return orig(...args);
+    };
+  }
+}
+
 async function open(u, { width = 390, height = 844, prefs, clock = false, locale = "ja-JP", reducedMotion, play, playOpts, touch = false } = {}) {
   // touch：触る画面のまね（navigator.maxTouchPoints が 1 になる。一覧を横にはらう動き FeedSwipe は、触る画面のときだけ）
   const ctx = await browser.newContext({ viewport: { width, height }, locale, ...(reducedMotion ? { reducedMotion } : {}), ...(touch ? { hasTouch: true } : {}) });
@@ -572,6 +649,8 @@ async function open(u, { width = 390, height = 844, prefs, clock = false, locale
     [process.env.E2E_MARMOT_LOG === "2" ? { ...(prefs ?? {}), __marmotDebug: true } : (prefs ?? null), play ?? null, playOpts ?? null],
   );
   const page = await ctx.newPage();
+  await guardSeals(ctx, page);
+  await zapProviderRoute(ctx);
   page.errors = [];
   page.dialogs = [];
   page.on("pageerror", (e) => page.errors.push(String(e)));
@@ -593,7 +672,53 @@ async function open(u, { width = 390, height = 844, prefs, clock = false, locale
   await page.getByText(english ? "Log in with extension" : "拡張機能でログイン").click();
   // ホームの「フォロー」のタブ（英語の画面では Following）が出るまで待つ
   await page.getByText(english ? "Following" : "フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
+  await waitLoginSaved(page);
   return page;
+}
+
+/**
+ * ログインの記録（NDK のセッション）を読む。Web 版は暗号化して置く（lib/atRest.ts：IndexedDB の鍵・AES-GCM・置き場の名前を
+ * 一緒に確かめる）ので、ページの中でその鍵で開いて読む。前の版の平文ならそのまま読む
+ */
+const readSessions = (page) =>
+  page.evaluate(async () => {
+    const raw = localStorage.getItem("ndk-saved-sessions");
+    if (!raw) return [];
+    if (!raw.startsWith("enc1:")) return JSON.parse(raw);
+    const db = await new Promise((res, rej) => {
+      const r = indexedDB.open("noroshi-keys", 1);
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+    const key = await new Promise((res, rej) => {
+      const q = db.transaction("keys", "readonly").objectStore("keys").get("at-rest-v1");
+      q.onsuccess = () => res(q.result);
+      q.onerror = () => rej(q.error);
+    });
+    db.close();
+    const bin = Uint8Array.from(atob(raw.slice(5)), (c) => c.charCodeAt(0));
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bin.subarray(0, 12), additionalData: new TextEncoder().encode("ndk-saved-sessions") }, key, bin.subarray(12));
+    return JSON.parse(new TextDecoder().decode(plain));
+  });
+
+/** ログインの記録を書き換える（前の版の平文の形で置く。アプリは次に開いたときに読んで、暗号化して置き直す） */
+const writeSessions = (page, list) => page.evaluate((l) => localStorage.setItem("ndk-saved-sessions", JSON.stringify(l)), list);
+
+/**
+ * Web 版はログインの記録を暗号化してから置く（lib/sealedKv.ts。暗号化は少しあとで終わる）。
+ * ログインした直後に読み込み直す（page.reload・page.goto）と、置き終わる前にページが消えてログインが残らないので、
+ * 置き終わるまで待つ。わざと置き場を壊す確かめもあるので、置けなくても 5 秒で先へ進む
+ */
+async function waitLoginSaved(page) {
+  const saved = () =>
+    page
+      .evaluate(() => ["ndk-saved-sessions", "ndk-active-pubkey"].every((k) => String(localStorage.getItem(k) ?? "").startsWith("enc1:")))
+      .catch(() => false);
+  const end = Date.now() + 5000;
+  while (Date.now() < end) {
+    if (await saved()) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
 }
 
 /** ブラウザ拡張なしで、ログイン画面を開く。terms: false で、利用規約にまだ同意していない端末にする */
@@ -603,6 +728,8 @@ async function openFresh({ width = 390, height = 844, terms = true, locale = "ja
   if (prefs) await ctx.addInitScript((p) => localStorage.getItem("sats-os-nostr.prefs") || localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: p, version: 1 })), prefs);
   if (terms) await ctx.addInitScript(() => localStorage.getItem("noroshi.terms") || localStorage.setItem("noroshi.terms", "1"));
   const page = await ctx.newPage();
+  await guardSeals(ctx, page);
+  await zapProviderRoute(ctx);
   page.errors = [];
   page.dialogs = [];
   page.on("pageerror", (e) => page.errors.push(String(e)));
@@ -702,11 +829,9 @@ test("保存したログインを読み込めないときも、ボタンを隠�
   const me = user("e2e-lost-signer");
   const page = await open(me);
   // 保存した署名者を、作り直せない形にする（iPhone で起きていた「黙って読み取り専用になる」の再現）
-  await page.evaluate(() => {
-    const list = JSON.parse(localStorage.getItem("ndk-saved-sessions") ?? "[]");
-    for (const s of list) s.signerPayload = JSON.stringify({ type: "e2e-broken", payload: "" });
-    localStorage.setItem("ndk-saved-sessions", JSON.stringify(list));
-  });
+  const list = await readSessions(page);
+  for (const s of list) s.signerPayload = JSON.stringify({ type: "e2e-broken", payload: "" });
+  await writeSessions(page, list);
   await page.reload();
   await until(() => visible(page, "ログインを読み込めませんでした"), "署名者を読み込めなかったことを知らせない", 15_000);
   await page.goto(`${BASE}/profile`);
@@ -821,6 +946,7 @@ test("npub だけでログインしたら、読み取り専用だと知らせる
   await page.getByLabel("npub または NIP-05").fill(nip19.npubEncode(me.pk));
   await page.getByRole("button", { name: "ログイン", exact: true }).click();
   await until(() => visible(page, "読み取り専用でログインしています"), "読み取り専用だと知らせない", 15_000);
+  await waitLoginSaved(page);
   await page.goto(`${BASE}/me`);
   // 開き直した直後は、まだ描いていないことがある（待たずに数えると、ときどき 0 になっていた）
   await until(async () => (await page.getByRole("button", { name: "ブックマーク", exact: true }).filter({ visible: true }).count()) > 0, "メニューに「ブックマーク」が出ていない");
@@ -943,11 +1069,12 @@ test("Zap を受け取ると、空に花火と札が出る", async () => {
   const me = user("e2e-zap");
   const fan = user("e2e-fan");
   await profile(fan);
+  await zapProfile(me);
   const mine = await note(me, "Zap してね", 120);
   const page = await open(me);
   await sleep(2500);
   const request = finalizeEvent({ kind: 9734, created_at: now(), content: "", tags: [["p", me.pk], ["e", mine.id], ["amount", "2100000"]] }, fan.sk);
-  await publish(fan, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(2100)], ["description", JSON.stringify(request)]] });
+  await publish(ZAPPER, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(2100)], ["description", JSON.stringify(request)]] });
   await until(() => visible(page, "2,100 sats"), "花火の札が出ない");
   return page;
 });
@@ -1041,6 +1168,25 @@ test("リモート署名（bunker://）：接続文字列でつなぎ、署名�
   await page.getByLabel("投稿の本文").fill("開き直したあとの投稿");
   await page.getByRole("button", { name: "のろしを上げる", exact: true }).filter({ visible: true }).last().click();
   await until(async () => (await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "開き直したあとの投稿"), "開き直したあと署名できない", 20_000);
+  bunker.close();
+  return page;
+});
+
+test("リモート署名：署名アプリで断ると「拒否されました」と出て、投稿はリレーに届かない", async () => {
+  const me = user("e2e-bunker-reject");
+  const bunker = fakeBunker(me);
+  await bunker.reconnect();
+  const page = await openFresh();
+  await page.getByText("リモート署名", { exact: true }).click();
+  await page.getByLabel("bunker 接続文字列").fill(bunker.uri());
+  await page.getByRole("button", { name: "接続", exact: true }).click();
+  await until(() => visible(page, "フォロー"), "bunker:// でログインできない", 20_000);
+  bunker.rejects.add("sign_event");
+  await page.getByLabel("投稿する（のろしを上げる）").filter({ visible: true }).first().click();
+  await page.getByLabel("投稿の本文").fill("断られる投稿");
+  await page.getByRole("button", { name: "のろしを上げる", exact: true }).filter({ visible: true }).last().click();
+  await until(() => visible(page, "署名アプリで拒否されました"), "断られたのに「拒否されました」が出ない（英語のまま・黙って失敗）", 20_000);
+  if ((await query({ kinds: [1], authors: [me.pk] })).some((e) => e.content === "断られる投稿")) throw new Error("断られた投稿がリレーに届いた");
   bunker.close();
   return page;
 });
@@ -1242,6 +1388,8 @@ test("リモート署名：ログアウトしたあと、返事を待ってい�
   // 返事のない頼みを送り直す見張りは 12 秒。それを過ぎても、署名アプリに頼み直さない
   await sleep(16_000);
   if (asked() !== 1) throw new Error(`ログアウトしたあとに、署名の頼みを署名アプリへ送り直した（${asked()} 回届いた）`);
+  // ログアウトしたことを署名アプリに知らせる（NIP-46 の logout）
+  if (!bunker.asks.some((x) => x.method === "logout")) throw new Error("ログアウトしたのに、署名アプリに logout を送っていない");
   bunker.close();
   return page;
 });
@@ -2778,7 +2926,8 @@ test("通知：読んだ通知（開いたときに届く昔のもの）は、�
   const old = now() - 3600;
   for (let i = 0; i < 20; i++) await publish(user(`e2e-readalerts-liker${i}`), { kind: 7, created_at: old + i, content: "+", tags: [["e", mine.id], ["p", me.pk]] });
   const request = finalizeEvent({ kind: 9734, created_at: old, content: "前の Zap", tags: [["p", me.pk], ["e", mine.id], ["amount", "21000"]] }, fan.sk);
-  await publish(fan, { kind: 9735, created_at: old, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(21)], ["description", JSON.stringify(request)]] });
+  await publish(ZAPPER, { kind: 9735, created_at: old, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(21)], ["description", JSON.stringify(request)]] });
+  await zapProfile(me);
   const page = await open(me);
   // 通知は 30 分前まで読んだことにして開き直す
   await page.evaluate((k) => localStorage.setItem(k, String(Math.floor(Date.now() / 1000) - 1800)), `sats-os-nostr.alerts.lastSeen.${me.pk}`);
@@ -2800,16 +2949,16 @@ test("偽の Zap の受領（中のリクエストの署名が別人）は、通
   const me = user("e2e-fakezap-me");
   const fan = user("e2e-fakezap-fan");
   const liar = user("e2e-fakezap-liar");
-  await Promise.all([profile(fan), profile(liar)]);
+  await Promise.all([profile(fan), profile(liar), zapProfile(me)]);
   const mine = await note(me, "Zap してね", 120);
   const page = await open(me);
   await sleep(2000);
   // fan からに見せかけた、署名の合わないリクエストを中に入れた受領
   const fake = forge(fan, { kind: 9734, tags: [["p", me.pk], ["e", mine.id], ["amount", "1000000000"]] });
-  await publish(liar, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(1_000_000)], ["description", JSON.stringify(fake)]] });
+  await publish(ZAPPER, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(1_000_000)], ["description", JSON.stringify(fake)]] });
   // 本物の小さな Zap（これは出る）
   const real = finalizeEvent({ kind: 9734, created_at: now(), content: "本物", tags: [["p", me.pk], ["e", mine.id], ["amount", "21000"]] }, fan.sk);
-  await publish(liar, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(21)], ["description", JSON.stringify(real)]] });
+  await publish(ZAPPER, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(21)], ["description", JSON.stringify(real)]] });
   await page.getByLabel(/^通知/).filter({ visible: true }).first().click();
   await until(() => visible(page, "21 sats"), "本物の Zap が通知に出ない", 15_000);
   if (await visible(page, "1,000,000 sats")) throw new Error("偽の Zap の受領が通知に出ている");
@@ -3077,17 +3226,18 @@ test("Zap の受領：同じリクエストを包み直した受領は 1 回だ�
   const me = user("e2e-zapdup-me");
   const fan = user("e2e-zapdup-fan");
   await profile(fan);
+  await zapProfile(me);
   const mine = await note(me, "Zap してね", 120);
   // 花火の札にも額が出るので、通知の一覧だけで数えられるよう花火は止める
   const page = await open(me, { prefs: { zapFireworks: false } });
   await sleep(2000);
   const request = finalizeEvent({ kind: 9734, created_at: now(), content: "一度だけ", tags: [["p", me.pk], ["e", mine.id], ["amount", "777000"]] }, fan.sk);
-  const receipt = (extra = []) => publish(fan, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ...extra, ["description", JSON.stringify(request)]] });
+  const receipt = (extra = []) => publish(ZAPPER, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ...extra, ["description", JSON.stringify(request)]] });
   await receipt([["bolt11", fakeBolt11(777)]]);
   await receipt([["bolt11", fakeBolt11(777)], ["x", "包み直し"]]);
   // 請求書のない受領（中のリクエストの amount だけで額を決めさせない）
   const big = finalizeEvent({ kind: 9734, created_at: now(), content: "", tags: [["p", me.pk], ["e", mine.id], ["amount", "999000000"]] }, fan.sk);
-  await publish(fan, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ["description", JSON.stringify(big)]] });
+  await publish(ZAPPER, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ["description", JSON.stringify(big)]] });
   await page.getByLabel(/^通知/).filter({ visible: true }).first().click();
   await until(() => visible(page, "777 sats"), "Zap が通知に出ない", 15_000);
   await sleep(1500);
@@ -3383,6 +3533,7 @@ async function loginWithNsec(page, u) {
   await page.getByLabel("nsec", { exact: true }).fill(nip19.nsecEncode(u.sk));
   await page.getByText("保存せずにログイン").first().click();
   await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
+  await waitLoginSaved(page);
 }
 
 test("DM の既読と入力中：開くと相手にだけ既読が届き、打つと入力中が届く。相手の既読・入力中も出る（印のない相手には送らない）", async () => {
@@ -7780,17 +7931,26 @@ async function doodleStroke(page, box, from, to) {
  * 画像の中の点を数える（ページの中で読む。CSP が eval を禁じているので、条件は数の範囲で渡す）。
  * picks：名前 → { min: [r, g, b, a], max: [r, g, b, a], box?: [x0, y0, x1, y1]（絵の中の割合） }
  */
-const countPixels = (page, src, picks) =>
+const countPixels = (page, src, picks, { frame = "first" } = {}) =>
   page.evaluate(
-    async ({ src, picks }) => {
-      const bmp = await createImageBitmap(await (await fetch(src)).blob());
+    async ({ src, picks, frame }) => {
+      const blob = await (await fetch(src)).blob();
+      let bmp;
+      let frames = 1;
+      if (frame === "last") {
+        // 動く GIF のいちばん最後のコマ（前のコマを重ねた、できあがった絵）。ImageDecoder は重ねたコマを返す
+        const dec = new ImageDecoder({ data: blob.stream(), type: "image/gif" });
+        await dec.tracks.ready;
+        frames = dec.tracks.selectedTrack.frameCount;
+        bmp = (await dec.decode({ frameIndex: frames - 1 })).image;
+      } else bmp = await createImageBitmap(blob);
       const c = document.createElement("canvas");
-      c.width = bmp.width;
-      c.height = bmp.height;
+      c.width = bmp.displayWidth ?? bmp.width;
+      c.height = bmp.displayHeight ?? bmp.height;
       const ctx = c.getContext("2d");
       ctx.drawImage(bmp, 0, 0);
       const d = ctx.getImageData(0, 0, c.width, c.height).data;
-      const out = { width: c.width, height: c.height, total: c.width * c.height };
+      const out = { width: c.width, height: c.height, total: c.width * c.height, frames };
       const rules = Object.entries(picks).map(([k, p]) => ({ k, min: p.min ?? [0, 0, 0, 0], max: p.max ?? [255, 255, 255, 255], box: p.box }));
       for (const r of rules) out[r.k] = 0;
       for (let i = 0; i < d.length; i += 4) {
@@ -7806,7 +7966,7 @@ const countPixels = (page, src, picks) =>
       }
       return out;
     },
-    { src, picks },
+    { src, picks, frame },
   );
 
 /** 投稿が指している描き順のイベント（kind 2773）を取ってきて、形を確かめる。返すのは { ref: タグ, event, doc: 中身 } */
@@ -7863,7 +8023,7 @@ const imetaOf = (ev) => {
   return Object.fromEntries(tag.slice(1).map((v) => [v.slice(0, v.indexOf(" ")), v.slice(v.indexOf(" ") + 1)]));
 };
 
-test("落書き：線を描いて（色・太さ・ひとつ戻す・やり直す）添付すると、1080 四方の PNG の URL と imeta が kind 1 に入り、描きかけは閉じても戻る", async () => {
+test("落書き：線を描いて（色・太さ・ひとつ戻す・やり直す）添付すると、描いていく様子の動く GIF（720 四方）の URL と imeta が kind 1 に入り、描きかけは閉じても戻る", async () => {
   const me = user("e2e-draw-me");
   const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
   await page.goto(`${BASE}/compose`);
@@ -7908,9 +8068,12 @@ test("落書き：線を描いて（色・太さ・ひとつ戻す・やり直�
   );
   const imeta = imetaOf(ev);
   if (!imeta.url || !ev.content.includes(imeta.url)) throw new Error("描いた絵の URL が投稿に入っていない");
-  if (imeta.m !== "image/png" || imeta.dim !== "1080x1080" || !/^[0-9a-f]{64}$/.test(imeta.x ?? "") || imeta.alt !== "落書き") throw new Error(`描いた絵の imeta がおかしい（${JSON.stringify(imeta)}）`);
+  if (imeta.m !== "image/gif" || imeta.dim !== "720x720" || !/^[0-9a-f]{64}$/.test(imeta.x ?? "") || imeta.alt !== "落書き") throw new Error(`描いた絵の imeta がおかしい（${JSON.stringify(imeta)}）`);
   const stored = blobs.get(imeta.x);
-  if (!stored || stored.subarray(1, 4).toString() !== "PNG") throw new Error("置いた絵が PNG でない");
+  if (!stored || stored.subarray(0, 6).toString() !== "GIF89a") throw new Error("置いた絵が GIF でない（ほかのクライアントで描く過程が見えない）");
+  // 最初のコマは白紙（ここから描いていく）
+  const first = await countPixels(page, imeta.url, { paper: { min: [0xfb - 7, 0xf6 - 7, 0xea - 7, 250], max: [255, 0xf6 + 7, 0xea + 7, 255] } });
+  if (first.paper !== first.total) throw new Error(`GIF の最初のコマが白紙でない（${JSON.stringify(first)}）`);
   // 紙の色でない点（線）があり、朱の線も入っている。最後の線（縦の線）は「ひとつ戻す」で消えている
   // 和紙の色（#fbf6ea）のまわり
   const PAPER_MIN = [0xfb - 7, 0xf6 - 7, 0xea - 7, 250];
@@ -7921,10 +8084,11 @@ test("落書き：線を描いて（色・太さ・ひとつ戻す・やり直�
     // 縦の線のあったところ（真ん中の上のほう）
     topAll: { box: [0.497, 0.147, 0.503, 0.153] },
     topPaper: { min: PAPER_MIN, max: PAPER_MAX, box: [0.497, 0.147, 0.503, 0.153] },
-  });
+  }, { frame: "last" });
   const ink = counts.total - counts.paper;
-  if (counts.width !== 1080 || counts.height !== 1080) throw new Error(`絵の大きさが 1080 四方でない（${counts.width}x${counts.height}）`);
-  if (ink < 2000 || counts.red < 1000) throw new Error(`描いた線が絵に入っていない（${JSON.stringify(counts)}）`);
+  if (counts.width !== 720 || counts.height !== 720) throw new Error(`絵の大きさが 720 四方でない（${counts.width}x${counts.height}）`);
+  if (counts.frames < 3) throw new Error(`GIF が動かない（コマが ${counts.frames}）`);
+  if (ink < 900 || counts.red < 450) throw new Error(`描いた線が GIF のできあがりに入っていない（${JSON.stringify(counts)}）`);
   if (counts.topAll === 0 || counts.topPaper !== counts.topAll) throw new Error(`「ひとつ戻す」で消した線が残っている（${JSON.stringify(counts)}）`);
   // 添付したあとは、描きかけを残さない（次に開くと白い紙）
   await page.goto(`${BASE}/compose`);
@@ -8710,8 +8874,9 @@ async function lnurlMock(page, { domain, provider }) {
     }
     if (url.pathname.startsWith("/cb/")) {
       const msat = Number(url.searchParams.get("amount"));
-      const request = JSON.parse(url.searchParams.get("nostr") ?? "null");
-      const [pr, preimage] = payableInvoice(msat / 1000);
+      const raw = url.searchParams.get("nostr");
+      const request = JSON.parse(raw ?? "null");
+      const [pr, preimage] = payableInvoice(msat / 1000, raw ?? undefined);
       m.invoices.push({ pr, preimage, request, msat });
       return route.fulfill({ status: 200, headers, body: JSON.stringify({ pr, routes: [] }) });
     }
@@ -11697,7 +11862,7 @@ test("外部データ：流れ星がオフなら mempool.space に問い合わ�
 test("端末内の統計：自分の投稿と、開いているあいだに届いた反応を数える。昔の通知は数えず、同じものは 2 回数えず、開き直しても残る（設定には出さない。端末の記録だけを見る）", async () => {
   const me = user("e2e-stats-me");
   const fan = user("e2e-stats-fan");
-  await profile(me);
+  await zapProfile(me);
   await profile(fan);
   // 開く前からある投稿と、それへの昔のいいね（記録を始める前のもの。数えない）
   const old = await note(me, "きのうの投稿", 7200);
@@ -11730,7 +11895,7 @@ test("端末内の統計：自分の投稿と、開いているあいだに届�
   await publish(fan, { kind: 7, content: "🔥", tags: [["e", mine.id], ["p", me.pk]] });
   await publish(fan, { kind: 1, content: "いいですね", tags: [["e", mine.id, "", "root"], ["p", me.pk]] });
   const request = finalizeEvent({ kind: 9734, created_at: now(), content: "", tags: [["p", me.pk], ["e", mine.id], ["amount", "21000"]] }, fan.sk);
-  await publish(fan, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(21)], ["description", JSON.stringify(request)]] });
+  await publish(ZAPPER, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(21)], ["description", JSON.stringify(request)]] });
   await until(async () => (await totals()).posts === 1, "投稿を数えていない", 15_000);
   await until(async () => (await totals()).reactions === 2, "いいねと返信を数えていない（2 になるはず）", 15_000);
   await until(async () => (await totals()).satsIn === 21, "もらった Zap を数えていない", 15_000);
@@ -12675,16 +12840,14 @@ test("ブラウザ拡張のログイン：開き直したとき、拡張で別�
   const me = user("e2e-nip07-restore-me");
   const other = user("e2e-nip07-restore-other");
   const page = await open(me);
-  const sessions = () => page.evaluate(() => JSON.parse(localStorage.getItem("ndk-saved-sessions") ?? "[]"));
+  const sessions = () => readSessions(page);
   const payloadOf = (list) => JSON.parse(list.find((s) => s.pubkey === me.pk)?.signerPayload ?? "{}");
   await until(async () => payloadOf(await sessions()).payload === me.pk, "ブラウザ拡張のログインの記録に、公開鍵が入っていない");
   // 前の版の記録（公開鍵なし）にして、拡張で別のアカウントを選んだことにする
-  await page.evaluate(() => {
-    const list = JSON.parse(localStorage.getItem("ndk-saved-sessions") ?? "[]");
-    for (const s of list) s.signerPayload = JSON.stringify({ type: "nip07", payload: "" });
-    localStorage.setItem("ndk-saved-sessions", JSON.stringify(list));
-    localStorage.setItem("e2e-nip07-switched", "1");
-  });
+  const list = await readSessions(page);
+  for (const s of list) s.signerPayload = JSON.stringify({ type: "nip07", payload: "" });
+  await writeSessions(page, list);
+  await page.evaluate(() => localStorage.setItem("e2e-nip07-switched", "1"));
   await page.context().addInitScript((pk) => {
     if (localStorage.getItem("e2e-nip07-switched")) window.nostr.getPublicKey = async () => pk;
   }, other.pk);
@@ -12837,6 +13000,66 @@ test("翻訳：自動で訳す（設定）をオンにすると、端末の中�
   await until(() => visible(page, "This is an automatic translation test post"), "投稿が出ない", 15_000);
   await sleep(800);
   if ((await page.getByRole("button", { name: "翻訳する", exact: true }).filter({ visible: true }).count()) > 0) throw new Error("訳さない言葉にした英語の投稿に「翻訳する」が出た");
+  return page;
+});
+
+test("翻訳：翻訳のしかたに LibreTranslate を選ぶと、押したときだけ本文をそのサーバーへ送り、訳をその場に出す（秘密鍵の入った投稿は送らない）", async () => {
+  const me = user("e2e-tr-libre-me");
+  const friend = user("e2e-tr-libre-friend");
+  await profile(friend);
+  await contacts(me, [friend]);
+  const english = await publish(friend, { kind: 1, content: "Good morning, friends. The river was calm and quiet today.", tags: [] });
+  // 秘密鍵らしい文字列（形だけ。チェックサムは見ない）
+  const secret = await publish(friend, { kind: 1, content: `Oops, here is my key for the river walk: nsec1${"q".repeat(58)} please ignore`, tags: [] });
+  const page = await open(me);
+  // 端末の中の翻訳は使わない（使えば、サーバーへ送らずに訳してしまう）
+  await stubTranslator(page, true);
+  // LibreTranslate のまね（https。CORS の下調べにも答える）。送られたものを数える
+  const sent = [];
+  const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "content-type, accept", "Access-Control-Allow-Methods": "POST, OPTIONS" };
+  await page.context().route("https://libre.e2e.test/**", async (r) => {
+    if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: cors });
+    sent.push({ url: r.request().url(), body: JSON.parse(r.request().postData() || "{}") });
+    await r.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ translatedText: "おはよう、友だち。今日の川は静かでした。", detectedLanguage: { confidence: 92, language: "en" } }) });
+  });
+  // 設定：翻訳のしかた → LibreTranslate、URL と API キー（Web 版のキーはメモリだけなので、このあとの画面は goInApp で移る）
+  await page.goto(`${BASE}/settings?section=look`);
+  await page.getByRole("radio", { name: "翻訳のしかた：LibreTranslate" }).click();
+  const urlField = page.getByLabel("LibreTranslate のサーバーの URL");
+  await urlField.fill("libre.e2e.test/translate/");
+  await urlField.press("Enter");
+  await until(() => visible(page, "「翻訳する」を押したときだけ、本文を libre.e2e.test に送ります"), "どこへ送るかの 1 行が出ない");
+  await page.getByLabel("LibreTranslate の API キー").fill("e2e-key-123");
+  await page.getByRole("button", { name: "キーを保存" }).click();
+  await until(() => visible(page, "保存してあります"), "API キーを保存できない");
+  const stored = await page.evaluate(() => localStorage.getItem("noroshi.translate.v1") ?? "");
+  if (!stored.includes("https://libre.e2e.test")) throw new Error(`URL が https にそろえて保存されていない：${stored}`);
+  if (stored.includes("e2e-key-123")) throw new Error("API キーを localStorage に書いた");
+  // 投稿を開いただけでは送らない
+  await goInApp(page, `/thread/${english.id}`);
+  await until(() => visible(page, "Good morning, friends."), "英語の投稿が出ない", 15_000);
+  const link = page.getByRole("button", { name: "翻訳する", exact: true }).filter({ visible: true });
+  await until(async () => (await link.count()) === 1, "英語の投稿の下に「翻訳する」が出ない");
+  await sleep(1200);
+  if (sent.length > 0) throw new Error(`押す前に翻訳サーバーへ送った：${sent.length} 件`);
+  await link.click();
+  await until(() => visible(page, "おはよう、友だち。今日の川は静かでした。"), "押しても訳が出ない");
+  if (!(await visible(page, "英語から訳しました（libre.e2e.test）"))) throw new Error("どのサーバーで訳したかが出ない");
+  if (sent.length !== 1) throw new Error(`1 回押して ${sent.length} 回送った`);
+  const { url, body } = sent[0];
+  if (url !== "https://libre.e2e.test/translate") throw new Error(`送り先が違う：${url}`);
+  if (body.target !== "ja" || body.source !== "en" || !body.q.startsWith("Good morning") || body.api_key !== "e2e-key-123" || body.format !== "text")
+    throw new Error(`頼みの中身が違う：${JSON.stringify({ ...body, api_key: body.api_key ? "(あり)" : "(なし)" })}`);
+  const pairs = await page.evaluate(() => window.__translated);
+  if (pairs.length > 0) throw new Error("LibreTranslate を選んだのに、端末の中で訳した");
+  // 秘密鍵の入った投稿は、押しても送らない
+  await goInApp(page, `/thread/${secret.id}`);
+  await until(() => visible(page, "Oops, here is my key"), "秘密鍵の入った投稿が出ない", 15_000);
+  await until(async () => (await link.count()) === 1, "秘密鍵の入った投稿の下に「翻訳する」が出ない");
+  await link.click();
+  await until(() => visible(page, "秘密鍵の入った投稿は、外の翻訳に送りません"), "秘密鍵の入った投稿を止めたことが出ない");
+  await sleep(500);
+  if (sent.length !== 1) throw new Error("秘密鍵の入った投稿を翻訳サーバーへ送った");
   return page;
 });
 
@@ -15635,7 +15858,8 @@ const react4Like = (from, target, content = "+", extra = [], ago = 0) => publish
 /** Zap の受領（kind 9735）。投稿・瓶（e）への Zap。comment はひとこと */
 function react4Zap(from, to, eventId, sats, comment = "") {
   const request = finalizeEvent({ kind: 9734, created_at: now(), content: comment, tags: [["p", to.pk], ["e", eventId], ["amount", String(sats * 1000)]] }, from.sk);
-  return publish(from, { kind: 9735, tags: [["p", to.pk], ["e", eventId], ["bolt11", fakeBolt11(sats)], ["description", JSON.stringify(request)]] });
+  // 受け取る人の Lightning アドレスのサーバー（ZAPPER）が書いた受領にする（zapProfile）
+  return zapProfile(to).then(() => publish(ZAPPER, { kind: 9735, tags: [["p", to.pk], ["e", eventId], ["bolt11", fakeBolt11(sats)], ["description", JSON.stringify(request)]] }));
 }
 
 test("反応・燃える投稿（初期オン）：反応の数でくすぶり中・のろし中・大炎上の段階が出る。オフにすると前からの「のろし中」だけ", async () => {
@@ -15923,7 +16147,7 @@ test("反応・割り勘 Zap（初期オフ）：Zap の画面から人を足し
 test("反応・投げ銭の瓶（初期オフ）：自分のプロフィールに瓶（NIP-75 の kind 9041）を置き、瓶への Zap がたまる（同じリクエストは 1 回）。しまえる", async () => {
   const me = user("e2e-jar-me");
   const fan = user("e2e-jar-fan");
-  await profile(me);
+  await zapProfile(me);
   await profile(fan);
   const page = await open(me, { play: { zapJar: true } });
   await goInApp(page, `/user/${me.pk}`);
@@ -15946,8 +16170,8 @@ test("反応・投げ銭の瓶（初期オフ）：自分のプロフィール�
   // 瓶への Zap（同じ Zap リクエストを包み直した受領は 1 回だけ数える）
   const request = finalizeEvent({ kind: 9734, created_at: now(), content: "がんばれ", tags: [["p", me.pk], ["e", goal.id], ["amount", "300000"]] }, fan.sk);
   const receipt = { kind: 9735, tags: [["p", me.pk], ["e", goal.id], ["bolt11", fakeBolt11(300)], ["description", JSON.stringify(request)]] };
-  await publish(fan, receipt);
-  await publish(fan, { ...receipt, created_at: now() + 1 });
+  await publish(ZAPPER, receipt);
+  await publish(ZAPPER, { ...receipt, created_at: now() + 1 });
   await until(async () => (await raised.textContent().catch(() => "")) === "300 / 1,000 sats（30%）", "瓶への Zap がたまらない（同じリクエストを 2 回数えていないか）", 20_000);
   await shotIf(page, "react4-jar");
   // ほかの人のプロフィールからも見える
@@ -17003,7 +17227,7 @@ test("落書き：紙の外へはみ出してなぞっても、紙の端に沿�
     left: { ...dark, box: [0.26, 0.55, 0.34, 0.95] },
     right: { ...dark, box: [0.71, 0.55, 0.79, 0.95] },
     edge: { ...dark, box: [0.4, 0.95, 0.65, 1] },
-  });
+  }, { frame: "last" });
   if (px.left < 50 || px.right < 50) throw new Error(`紙の中の線が描かれていない（${JSON.stringify(px)}）`);
   if (px.edge > 0) throw new Error(`紙の外をなぞったぶん、下の端に沿って線が引かれた（${px.edge} 点）`);
   return page;

@@ -53,6 +53,7 @@ import { forgetEmojiDex } from "@/lib/play/emojiDexStore";
 import { forgetOnThisDay } from "@/components/scene2/onThisDay";
 import { cancelDailyFireNotice } from "@/lib/play/dailyFire";
 import { cancelBackgroundPosts } from "@/components/compose/undoSend";
+import { forgetTranslateSettings } from "@/lib/translateKeys";
 
 const DRAFTS_KEY = "noroshi.drafts.v1";
 
@@ -131,6 +132,8 @@ export async function forgetDeviceData(): Promise<void> {
   // 捕まえた例外の記録（重さの記録に出すもの）
   clearRecordedErrors();
   forgetHashtags();
+  // 翻訳サーバーの API キー（Keychain）と、選んだ翻訳サーバーの URL（lib/translateKeys.ts）
+  await forgetTranslateSettings();
   // 一覧で見かけた人の NIP-05 を確かめた結果（だれのプロフィールを見たかがわかる）
   forgetNip05Results();
   // 絵文字図鑑（端末ごと。見かけた絵文字から、見ていた投稿がわかる。lib/play/emojiDexStore.ts）

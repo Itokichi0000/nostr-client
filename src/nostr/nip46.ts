@@ -525,7 +525,16 @@ export async function waitNostrConnect(signer: NDKNip46Signer): Promise<void> {
   await finishSetup(signer);
 }
 
-/** ログアウト：そのアカウントのリモート署名を止め、署名アプリとのリレーの接続も切る */
+/**
+ * ログアウト：署名アプリに「もう使わない」と知らせて（NIP-46 の logout）、そのアカウントのリモート署名を止め、
+ * 署名アプリとのリレーの接続も切る。logout は知らせるだけ（返事を待つのは 2.5 秒まで。返事がなくても止める）。
+ * 接続の鍵（client-keypair）はログインの記録ごと forgetAccountData が消す
+ */
 export function forgetRemoteSigner(pubkey: string) {
-  for (const signer of [...live]) if (inner(signer).userPubkey === pubkey) untrack(signer);
+  for (const signer of [...live]) {
+    if (inner(signer).userPubkey !== pubkey) continue;
+    live.delete(signer); // 知らせているあいだに、裏から戻ったときのつなぎ直しをしない
+    const stop = () => untrack(signer);
+    ask(signer, "logout", [], 2500).then(stop, stop);
+  }
 }

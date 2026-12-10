@@ -296,8 +296,11 @@ function useWatch(story: StoryTarget | null | undefined) {
 const EMPTY: Record<string, StoryResponse> = {};
 
 /** 出してよいか（ミュート・消したもの）。自分のものはいつも出す */
-function visible(r: StoryResponse, me: string | null, muted: Set<string>, deleted: Record<string, true>): boolean {
+function visible(r: StoryResponse, me: string | null, muted: Set<string>, deleted: Record<string, true>, author: string): boolean {
   if (deleted[r.id]) return false;
+  // 封をして届いたもの（「自分にだけ」）は、自分の Kemuri のものだけ出す。宛先の Kemuri（E・e）は送った人が好きに書けるので、
+  // 他人の Kemuri の id を書いて、その Kemuri のコメント・答えに見せかけられていた
+  if (r.sealed && r.pubkey !== me && author !== me) return false;
   if (r.pubkey === me) return true;
   return !muted.has(r.pubkey);
 }
@@ -326,18 +329,19 @@ export function useStoryComments(story: StoryTarget | null | undefined): StoryCo
   const owner = useStoryResponses((s) => s.owner);
   const muted = useMutedPubkeys();
   const deleted = useDeleted((s) => s.ids);
+  const author = story?.pubkey ?? "";
   const shield = useShield("reply");
   return useMemo(() => {
     const out: StoryComment[] = [];
     for (const r of Object.values(items)) {
-      if (r.what.type !== "comment" || !visible(r, owner, muted, deleted)) continue;
+      if (r.what.type !== "comment" || !visible(r, owner, muted, deleted, author)) continue;
       const event = new NDKEvent(undefined, { id: r.id, pubkey: r.pubkey, kind: r.kind, content: r.content, tags: r.tags, created_at: r.createdAt, sig: r.sig ?? "" });
       const verdict: ShieldVerdict = r.pubkey === owner ? null : shield(event);
       if (verdict?.mode === "hide") continue;
       out.push({ id: r.id, pubkey: r.pubkey, createdAt: r.createdAt, text: r.what.text, parent: r.what.parent, sealed: r.sealed, folded: verdict ? verdict.reasons : null, event });
     }
     return out.sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
-  }, [items, owner, muted, deleted, shield]);
+  }, [items, owner, muted, deleted, author, shield]);
 }
 
 export type StoryReactions = {
@@ -360,16 +364,17 @@ export function useStoryReactions(story: StoryTarget | null | undefined): StoryR
   const owner = useStoryResponses((s) => s.owner);
   const muted = useMutedPubkeys();
   const deleted = useDeleted((s) => s.ids);
+  const author = story?.pubkey ?? "";
   return useMemo(() => {
     const list: StoryReactions["recent"] = [];
     for (const r of Object.values(items)) {
-      if (r.what.type !== "reaction" || !visible(r, owner, muted, deleted)) continue;
+      if (r.what.type !== "reaction" || !visible(r, owner, muted, deleted, author)) continue;
       list.push({ id: r.id, pubkey: r.pubkey, content: r.what.content, emojiUrl: r.what.emojiUrl, createdAt: r.createdAt });
     }
     list.sort((a, b) => b.createdAt - a.createdAt);
     const tally = tallyReactions(list, owner);
     return { ...tally, recent: list.slice(0, 50) };
-  }, [items, owner, muted, deleted]);
+  }, [items, owner, muted, deleted, author]);
 }
 
 /** ステッカーの答えの集計（1 人いちばん新しいもの）。「自分にだけ」の Kemuri では、ほかの人には自分の答えしか見えない */
@@ -379,15 +384,16 @@ export function useStickerResults(story: StoryTarget | null | undefined, sticker
   const owner = useStoryResponses((s) => s.owner);
   const muted = useMutedPubkeys();
   const deleted = useDeleted((s) => s.ids);
+  const author = story?.pubkey ?? "";
   return useMemo(() => {
     if (!sticker) return { type: "none" } as const;
     const answers = [];
     for (const r of Object.values(items)) {
-      if (r.what.type !== "answer" || r.what.sticker !== sticker.id || !visible(r, owner, muted, deleted)) continue;
+      if (r.what.type !== "answer" || r.what.sticker !== sticker.id || !visible(r, owner, muted, deleted, author)) continue;
       answers.push(toAnswer(r, r.what));
     }
     return tallySticker(sticker, answers, owner);
-  }, [items, owner, muted, deleted, sticker]);
+  }, [items, owner, muted, deleted, author, sticker]);
 }
 
 // ─── 送る ───────────────────────────────────────────

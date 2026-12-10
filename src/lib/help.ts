@@ -1,6 +1,6 @@
 // 使い方（src/help/guide.json）。アプリの中の「使い方」の画面・はじめてのガイドと、
-// Nostr に置く解説サイト（nsite。scripts/make-help-site.mjs が同じ文から作り、scripts/deploy-site.sh で上げる）で同じ文を使う。
-// 解説サイトを上げた人の npub は src/config/helpSite.json（deploy-site.sh が書く）。空のあいだは、アプリの中の「使い方」を開く
+// Nostr に置く解説サイト（nsite。scripts/make-help-site.mjs が同じ文から作る）で同じ文を使う。
+// 解説サイトを上げた人の npub は src/config/helpSite.json。空のあいだは、アプリの中の「使い方」を開く
 import { nip19 } from "@nostr-dev-kit/ndk";
 import { router } from "expo-router";
 

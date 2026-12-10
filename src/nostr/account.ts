@@ -15,6 +15,7 @@ import { create } from "zustand";
 import { isDesktop } from "@/lib/desktop";
 import { bioName } from "@/lib/deviceWords";
 import { NDKBiometricKeySigner } from "./biometricSigner";
+import { NDKNip55Signer } from "./nip55";
 import { sessionStorage, sessionStorageReady } from "./sessionStorage";
 import { resetStats } from "./stats";
 import { t } from "@/i18n";
@@ -71,6 +72,8 @@ export function modeOf(signer: unknown): SignerMode {
   if (!signer) return "readonly";
   if (signer instanceof NDKNip46Signer) return "remote";
   if (signer instanceof NDKNip07Signer) return "extension";
+  // Android の署名アプリ（NIP-55）も、署名アプリに頼むのでリモート署名として扱う
+  if (signer instanceof NDKNip55Signer) return "remote";
   return "local";
 }
 

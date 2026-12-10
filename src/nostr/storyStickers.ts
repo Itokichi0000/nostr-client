@@ -93,12 +93,15 @@ function num(v: string | undefined, lo: number, hi: number): number | null {
 /** 文字を読む：前後の空白を取り、改行を 1 つの空白にし、上限で切る。空なら null */
 function str(v: string | undefined, max: number, keepLines = false): string | null {
   if (typeof v !== "string") return null;
+  // 他人が書いた長い値は、読む前に切る（上限は文字の数なので、サロゲート・空白の分を見込んで多めに）
+  if (v.length > max * 4 + 64) v = v.slice(0, max * 4 + 64);
   const s = (keepLines ? v.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n") : v.replace(/\s+/g, " ")).trim();
   if (!s) return null;
   return [...s].slice(0, max).join("");
 }
 
-const isHttps = (url: string) => /^https:\/\/[^\s/?#]+[^\s]*$/i.test(url) && url.length <= STICKER_LIMITS.url;
+// 長さを先に見て、1 本の量指定子で読む（前は 2 つの量指定子が同じ文字を取り合い、長い URL のあとに空白があると数秒止まった）
+const isHttps = (url: string) => url.length <= STICKER_LIMITS.url && /^https:\/\/[^\s/?#]\S*$/i.test(url);
 
 /** ステッカー・文字の id を作る（8 文字の英数。rand は 0 以上 1 未満を返す関数。テストのため渡せる） */
 export function newPlacedId(rand: () => number = Math.random): string {

@@ -175,7 +175,11 @@ function Translation({ id }: { id: string }) {
         <Icon name="translate" size={12} tone="sub" />
         <Txt tone="sub" className="flex-1 text-[11px]" numberOfLines={2}>
           {tr.state === "done"
-            ? t("{lang}から訳しました（この端末の中で）", { lang: languageName(tr.from) })
+            ? tr.via
+              ? tr.from
+                ? t("{lang}から訳しました（{host}）", { lang: languageName(tr.from), host: tr.via })
+                : t("訳しました（{host}）", { host: tr.via })
+              : t("{lang}から訳しました（この端末の中で）", { lang: languageName(tr.from) })
             : tr.state === "loading"
               ? t("訳しています…")
               : t("訳せませんでした")}

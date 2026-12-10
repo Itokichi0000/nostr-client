@@ -22,8 +22,22 @@ const withFix = !process.argv.includes("--without-fix");
 /** 直し（pressableStyleFix.native.ts）が書き出したもの */
 let fix = null;
 
+// 端末の置き場（@/lib/kv が読む expo-sqlite/kv-store）は、ネイティブの部品なので Node ではメモリーの中でまねる。
+// sigQueue.ts などが読むので、端末のキャッシュの確かめでも要る（あとの確かめが自分のまねを置けば、そちらが先）
+const kvStubKey = path.join(repo, ".native-check-kv-store-base.js");
+{
+  const mem = new Map();
+  require.cache[kvStubKey] = {
+    id: kvStubKey,
+    filename: kvStubKey,
+    loaded: true,
+    exports: { __esModule: true, default: { getItemSync: (k) => mem.get(k) ?? null, setItemSync: (k, v) => void mem.set(k, String(v)), removeItemSync: (k) => void mem.delete(k) } },
+  };
+}
+
 const resolve = Module._resolveFilename;
 Module._resolveFilename = function (request, parent, ...rest) {
+  if (request === "expo-sqlite/kv-store") return kvStubKey;
   if (request === "react-native") return resolve.call(this, nm + "react-native-web", parent, ...rest);
   if (request === "react-native-css-interop/dist/runtime/native/api") return interop + "runtime/native/api.js";
   if (request === "react-native-css-interop/dist/runtime/components") return interop + "runtime/components.js";
@@ -837,6 +851,29 @@ await checkAsync("端末のキャッシュには署名を確かめた本物だ�
     const files = new Map();
     const sizes = new Map();
     const calls = { manipulate: [], resize: [], save: [], deleted: [], live: 0, maxLive: 0 };
+    // 写真の中身は、メタデータを消す処理（stripMeta.ts）が読める本物の形にする（ただの 7 の並びは「壊れた写真」として断られる）
+    const fakeImage = (size, fill, mime = "image/jpeg") => {
+      const b = new Uint8Array(size).fill(fill);
+      if (mime === "image/gif") {
+        // GIF89a・画面の情報（色の表なし）・画像（色の表なし）・LZW の長さ・255 バイトずつのかたまり・終わり
+        b.set([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0, 0, 0, 0, 0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2], 0);
+        let at = 24;
+        while (size - at - 2 > 0) {
+          const n = Math.min(255, size - at - 2 - 1);
+          if (n <= 0) break;
+          b[at] = n;
+          at += 1 + n;
+        }
+        for (; at < size - 1; at++) b[at] = 0;
+        b[size - 1] = 0x3b;
+        return b;
+      }
+      // JPEG：SOI・画像のデータ（SOS）・EOI。データの中に 0xFF は入れない
+      b.set([0xff, 0xd8, 0xff, 0xda, 0x00, 0x02], 0);
+      b[size - 2] = 0xff;
+      b[size - 1] = 0xd9;
+      return b;
+    };
     const manipulator = {
       __esModule: true,
       SaveFormat: { JPEG: "jpeg", PNG: "png", WEBP: "webp" },
@@ -863,7 +900,7 @@ await checkAsync("端末のキャッシュには署名を確かめた本物だ�
                 async saveAsync(o) {
                   calls.save.push(o);
                   const out = `file:///tmp/shrunk-${calls.save.length}.jpg`;
-                  files.set(out, new Uint8Array(1000 + calls.save.length).fill(calls.save.length));
+                  files.set(out, fakeImage(1000 + calls.save.length, calls.save.length));
                   return { uri: out, width: w, height: h };
                 },
               };
@@ -940,7 +977,7 @@ await checkAsync("端末のキャッシュには署名を確かめた本物だ�
     RN.Platform.OS = "ios";
     const photo = (name, w, h, size, mime = "image/jpeg") => {
       const uri = `file:///picked/${name}`;
-      files.set(uri, new Uint8Array(size).fill(7));
+      files.set(uri, fakeImage(size, 7, mime));
       sizes.set(uri, [w, h]);
       return { uri, mime, width: w, height: h, size };
     };
@@ -966,6 +1003,13 @@ await checkAsync("端末のキャッシュには署名を確かめた本物だ�
       const manipulated = calls.manipulate.length;
       await upload.uploadMedia(photo("anim.gif", 4000, 3000, 3_000_000, "image/gif"), "https://b.example", undefined, signer);
       assert.strictEqual(calls.manipulate.length, manipulated, "GIF を描き直そうとした（動きが消える）");
+      // 情報を取り除けない形（種類のわからない・読めない小さな写真）は、端末で JPEG に描き直してから送る（#113）
+      const odd = photo("odd.avif", 800, 600, 150_000, "image/avif");
+      files.set(odd.uri, new Uint8Array(150_000).fill(7));
+      const beforeOdd = calls.save.length;
+      await upload.uploadMedia(odd, "https://b.example", undefined, signer);
+      assert.strictEqual(calls.save.length, beforeOdd + 1, "取り除けない写真を、描き直して送っていない");
+      assert.strictEqual(puts.at(-1).size, files.get(`file:///tmp/shrunk-${calls.save.length}.jpg`).length, "描き直した写真でなく、元の写真を置いた");
       // 3 枚を一度に：署名は 1 回、認可には 3 枚のハッシュ。縮めるのは 1 枚ずつ（大きな写真を同時に開くとメモリが足りない）
       const signsBefore = signs;
       const putsBefore = puts.length;

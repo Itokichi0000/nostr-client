@@ -25,7 +25,7 @@ export type SettingsSectionInfo = {
  * （打ちそうな言いかえ・前の名前も入れる。画面に出す文と同じでなくてよい）
  */
 export const SETTING_KEYWORDS: Record<string, string[]> = {
-  look: ["テーマ", "ライト", "ダーク", "ダークモード", "端末に合わせる", "画面の明るさ", "色と投稿の見た目", "メインの色", "アクセントの色", "色", "投稿の見た目", "投稿の並べ方", "投稿のボタン", "区切り線のリスト", "カード", "プロフィールの形", "列の幅", "元の幅に戻す", "文字の大きさ", "文字サイズ", "フォント", "明るさ", "言語", "表示する言葉", "日本語", "English", "Language", "翻訳", "翻訳する", "自動で訳す", "Translate"], // i18n-ignore
+  look: ["テーマ", "ライト", "ダーク", "ダークモード", "端末に合わせる", "画面の明るさ", "色と投稿の見た目", "メインの色", "アクセントの色", "色", "投稿の見た目", "投稿の並べ方", "投稿のボタン", "区切り線のリスト", "カード", "プロフィールの形", "列の幅", "元の幅に戻す", "文字の大きさ", "文字サイズ", "フォント", "明るさ", "言語", "表示する言葉", "日本語", "English", "Language", "翻訳", "翻訳する", "自動で訳す", "Translate", "翻訳のしかた", "翻訳サーバー", "LibreTranslate", "DeepL", "Google 翻訳", "API キー"], // i18n-ignore
   display: ["表示", "ワンタップで付けるリアクション", "＋ の長押しで送るもの", "いつものリアクション", "ハートで付けるスタンプ", "リンクのプレビュー", "足あとを残す", "Kemuri を見たことを知らせる", "フォローの TL に返信も出す", "返信を隠す", "画像を押すまで読まない", "動画を押すまで読まない", "通信を減らす", "ギガ"], // i18n-ignore
   posting: ["投稿を 5 秒待ってから上げる", "送信の取り消し", "取り消す", "書き直しの出し方", "編集として出す", "消して出し直す", "下書きをほかの端末とそろえる", "アプリの名前を付ける", "投稿にアプリの名前（Noroshi）を付ける", "client タグ", "via Noroshi"], // i18n-ignore
   effects: ["効果音", "音", "触覚", "振動", "バイブ", "Zap で空に花火", "新しいブロックで流れ星"], // i18n-ignore
@@ -53,7 +53,7 @@ export const SETTING_KEYWORDS: Record<string, string[]> = {
 
 /** 英語の言いかえ（英語の画面で英語の言葉でも探せるように。日本語の画面でも当たる） */
 export const SETTING_KEYWORDS_EN: Record<string, string[]> = {
-  look: ["theme", "light", "dark", "dark mode", "match device", "brightness", "colors", "main color", "accent color", "post style", "post layout", "post buttons", "profile layout", "column width", "text size", "font size", "font", "language", "English", "Japanese", "translate", "translation", "auto-translate"],
+  look: ["theme", "light", "dark", "dark mode", "match device", "brightness", "colors", "main color", "accent color", "post style", "post layout", "post buttons", "profile layout", "column width", "text size", "font size", "font", "language", "English", "Japanese", "translate", "translation", "auto-translate", "translation method", "translation server", "LibreTranslate", "DeepL", "Google Translate", "API key"],
   display: ["display", "timeline", "quick reaction", "long-press reaction", "link preview", "footprints", "story views", "replies in timeline", "hide replies", "load images on tap", "load videos on tap", "data saver", "reduce data"],
   posting: ["posting", "undo send", "wait 5 seconds", "edit", "edit mode", "delete and repost", "drafts", "sync drafts", "client tag", "app name", "via Noroshi"],
   effects: ["sound", "sound effects", "haptics", "vibration", "fireworks", "shooting star", "new block"],

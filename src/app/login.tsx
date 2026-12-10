@@ -37,8 +37,10 @@ import { NDKBiometricKeySigner } from "@/nostr/biometricSigner";
 import { ndk } from "@/nostr/ndk";
 import { sessionStorage } from "@/nostr/sessionStorage";
 import { connectBunker, connectNip05, createNostrConnect, parseBunkerUri, untrack, waitNostrConnect } from "@/nostr/nip46";
+import { listNip55Signers, loginWithNip55, nip55Available } from "@/nostr/nip55";
 import { withSignerTimeout } from "@/nostr/signers";
 import { withAlpha } from "@/theme/themes";
+import { parseUrl } from "@/lib/urlParts";
 import { t } from "@/i18n";
 
 /**
@@ -46,12 +48,9 @@ import { t } from "@/i18n";
  * （接続先の署名アプリが偽物なら、承認のふりをしたページに連れていかれるので。https だけなのは nip46.ts の track が確かめる）
  */
 function askAuthUrl(url: string) {
-  let host = url;
-  try {
-    host = new URL(url).host;
-  } catch {
-    // 読めなければ URL のまま見せる
-  }
+  // 読めなければ URL のまま見せる（new URL は iPhone・Android で http(s) 以外のホスト名を読めない）
+  const parts = parseUrl(url);
+  const host = parts ? `${parts.hostname}${parts.port ? `:${parts.port}` : ""}` : url;
   toast(t("署名アプリが、{host} での承認を求めています", { host }), "ok", {
     action: { label: t("承認のページを開く"), onPress: () => void openUrl(url) },
     ms: 30_000,
@@ -98,7 +97,10 @@ const PERMS = [
   "nip04_decrypt",
 ].join(",");
 
-type Mode = "extension" | "remote" | "local" | "create" | "readonly";
+type Mode = "extension" | "signerApp" | "remote" | "local" | "create" | "readonly";
+
+/** Android の新しいビルドだけ、この端末の署名アプリ（NIP-55。Amber など）でのログインを出す */
+const withNip55 = nip55Available();
 
 /** Web 版だけ、ブラウザ拡張（NIP-07）でのログインを出す */
 const isWeb = Platform.OS === "web";
@@ -188,6 +190,7 @@ function Option({
 /** ログインの方式の色（パステルの空に合わせた、やさしい色） */
 const OPTION_COLORS = {
   extension: "#8b7cf6",
+  signerApp: "#2bb3a3",
   remote: "#3fa2e0",
   local: "#f28c3a",
   create: "#ec6a9c",
@@ -211,7 +214,9 @@ export default function LoginScreen() {
   }, [ext]);
   // 本人が方式を押すまでは、使えるものを開いておく（拡張があれば拡張、なければリモート署名）。押したあとは変えない
   const [picked, setPicked] = useState<Mode | null>(null);
-  const mode: Mode = picked ?? (withExtension && ext ? "extension" : "remote");
+  const mode: Mode = picked ?? (withExtension && ext ? "extension" : withNip55 ? "signerApp" : "remote");
+  // この端末に入っている署名アプリ（開くたびに見る。Amber を入れて戻ってきたときにも合うように）
+  const nip55Signers = withNip55 ? listNip55Signers() : [];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const openMode = (m: Mode) => {
@@ -375,6 +380,13 @@ export default function LoginScreen() {
       await finish(signer);
     });
 
+  const loginSignerApp = () =>
+    run(async () => {
+      // 署名アプリの画面で本人が承認するまで待つ（断ったら「拒否されました」）
+      const signer = await withSignerTimeout(loginWithNip55(PERMS, ndk), 120_000);
+      await finish(signer);
+    });
+
   const loginLocal = () =>
     run(async () => {
       let key = nsec.trim();
@@ -473,7 +485,7 @@ export default function LoginScreen() {
                       accessibilityRole="button"
                       accessibilityLabel={t("「新しく作る」を閉じる")}
                       hitSlop={8}
-                      onPress={() => openMode(withExtension && ext ? "extension" : "remote")}
+                      onPress={() => openMode(withExtension && ext ? "extension" : withNip55 ? "signerApp" : "remote")}
                       className="h-[30px] w-[30px] items-center justify-center rounded-full bg-chip"
                     >
                       <Icon name="close" size={15} tone="sub" />
@@ -531,11 +543,38 @@ export default function LoginScreen() {
                     </Option>
                   ) : null}
 
+                  {withNip55 ? (
+                    <Option
+                      icon="lock"
+                      color={OPTION_COLORS.signerApp}
+                      title={t("この端末の署名アプリ")}
+                      badge={nip55Signers.length > 0 ? t("推奨") : undefined}
+                      summary={t("Amber などの署名アプリでログイン（NIP-55）")}
+                      body={t("この Android に入っている署名アプリ（Amber など）に署名を頼みます。このアプリは秘密鍵を持ちません。署名アプリで「いつも許可」にすると、そのたびに画面が出なくなります。")}
+                      open={mode === "signerApp"}
+                      footer={statusFooter}
+                      onOpen={() => openMode("signerApp")}
+                    >
+                      {nip55Signers.length === 0 ? (
+                        <Txt className="text-[12.5px] leading-[19px]">
+                          {t("この端末には署名アプリが見つかりません。Amber などを入れてから、この画面を開き直してください。入れない場合は、下のリモート署名か秘密鍵でログインできます。")}
+                        </Txt>
+                      ) : (
+                        <Txt tone="sub" className="text-[12.5px] leading-[19px]">
+                          {t("見つかった署名アプリ：{names}", { names: nip55Signers.map((s) => s.label).join("、") })}
+                        </Txt>
+                      )}
+                      <View className="flex-row">
+                        <Button label={t("署名アプリでログイン")} variant="primary" disabled={busy} onPress={loginSignerApp} />
+                      </View>
+                    </Option>
+                  ) : null}
+
                   <Option
                     icon="link"
                     color={OPTION_COLORS.remote}
                     title={t("リモート署名")}
-                    badge={!withExtension || !ext ? t("推奨") : undefined}
+                    badge={(!withExtension || !ext) && !(withNip55 && nip55Signers.length > 0) ? t("推奨") : undefined}
                     summary={t("{app} などの署名アプリとつなぐ", { app: signerAppName })}
                     body={t("{app} などの署名アプリとつなぎます。このアプリは秘密鍵を持たず、署名だけを返してもらいます。", { app: signerAppName })}
                     open={mode === "remote"}

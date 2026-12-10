@@ -152,12 +152,16 @@ async function connect(opts: AudioConnectOptions): Promise<AudioSession> {
     watching.set(pubkey, entry);
   };
 
+  /** 同時に聞く声の上限 */
+  const MAX_WATCHED = 30;
   const syncAnnounced = (announced: ReadonlySet<string>) => {
     if (closed) return;
     const now = new Set<string>();
     for (const path of announced) {
       const pk = String(path);
       if (pk === opts.identity || !HEX64.test(pk)) continue;
+      // 聞く声は MAX_WATCHED まで（1 つごとに復号と再生の部品を作るので、名前を大量に知らされると CPU・メモリが埋まる）
+      if (!watching.has(pk) && watching.size >= MAX_WATCHED) continue;
       now.add(pk);
       if (!watching.has(pk)) watch(pk);
     }

@@ -36,7 +36,8 @@ import { scrollKeyboardAvoidBehavior } from "@/hooks/useKeyboardInset";
 import { Alert } from "@/lib/alert";
 import { isAndroid, signerAppName } from "@/lib/deviceWords";
 import { feedback } from "@/lib/feedback";
-import { displayName, formatNumber, npubOf } from "@/lib/format";
+import { displayName, formatNumber, npubOf, pubkeyFromInput } from "@/lib/format";
+import { legalText } from "@/lib/terms";
 import { openUrl } from "@/lib/openUrl";
 import { usePlayFlags } from "@/lib/play/flags";
 import { DEFAULT_LAYOUT, MAX_ALERT_WORDS, NOTIFY_TYPES, usePrefs, type NotifyType } from "@/lib/prefs";
@@ -74,6 +75,10 @@ import { HapticChoice, TextSizeChoice, ZapPresetEditor } from "@/components/sett
 import { useUxPrefs } from "@/lib/uxPrefs";
 import { stripTrailingSlashes } from "@/lib/urlParts";
 
+/** 開発者の連絡先（利用規約の連絡先に書いた npub とメール）。npub はプロフィールを開いて DM を送ってもらう */
+const DEVELOPER_PUBKEY = pubkeyFromInput(legalText().contact.match(/npub1[02-9ac-hj-np-z]{58}/)?.[0] ?? "");
+const DEVELOPER_MAIL = legalText().contact.match(/[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}/)?.[0] ?? "";
+
 const isWeb = Platform.OS === "web";
 /** 訳す文の印（ここでは訳さず、出すところで t() を通す。鍵は日本語の文） */
 const tr = (ja: string) => ja;
@@ -109,7 +114,7 @@ function BootLog() {
   const config = Constants.expoConfig;
   const rows: [string, string][] = [
     [t("アプリ"), `${config?.name ?? "?"} ${config?.version ?? "?"}`],
-    // 作ったときのコード（Mac アプリは desktop/build-web.mjs、iPhone は scripts/iphone.sh、EAS Build は app.config.js が入れる）。更新できたかをここで見分ける
+    // 作ったときのコード（Mac アプリは desktop/build-web.mjs、EAS Build は app.config.js が入れる。手元のビルドは EXPO_PUBLIC_BUILD_ID）。更新できたかをここで見分ける
     [t("ビルド"), process.env.EXPO_PUBLIC_BUILD_ID ?? (config?.extra as { buildId?: string } | undefined)?.buildId ?? "—"],
     // ビルドし直さずに届いた更新（EAS Update）。npm run update で送ったものが入っているかを見分ける
     [t("更新"), appUpdateLabel()],
@@ -1277,6 +1282,18 @@ export default function SettingsScreen() {
                 <Card>
                   <Row icon="article" label={t("利用規約")} onPress={() => router.push({ pathname: "/legal", params: { doc: "terms" } })} />
                   <Row icon="lock" label={t("プライバシーポリシー")} onPress={() => router.push({ pathname: "/legal", params: { doc: "privacy" } })} />
+                  {DEVELOPER_PUBKEY ? (
+                    <Row icon="user" label={t("開発者に連絡する（Nostr）")} onPress={() => router.push(`/user/${DEVELOPER_PUBKEY}`)} />
+                  ) : null}
+                  {DEVELOPER_MAIL ? (
+                    <Row
+                      icon="mail"
+                      label={t("開発者に連絡する（メール）")}
+                      value={DEVELOPER_MAIL}
+                      accessibilityRole="link"
+                      onPress={() => openUrl(`mailto:${DEVELOPER_MAIL}?subject=Noroshi`)}
+                    />
+                  ) : null}
                 </Card>
                 <SubSections parent="about" />
               </>

@@ -57,7 +57,7 @@ import { TypingBubble } from "@/components/dm/TypingBubble";
 import { scheduleDm, useSchedule } from "@/nostr/schedule";
 import { useMyLists } from "@/nostr/lists";
 import { useMutedPubkeys } from "@/nostr/mute";
-import { useStrangerCheck } from "@/nostr/shield";
+import { strangerState, useStrangerCheck } from "@/nostr/shield";
 import { CHARACTER_STAMPS, MOJI_STAMPS, stampByShortcode, stampName } from "@/nostr/stamps";
 // 細かい動き：絵文字だけのメッセージは吹き出しなしで大きく（3 つまで）
 import { jumboEmojiCount, jumboSize } from "@/lib/emojiOnly";
@@ -1057,7 +1057,13 @@ export default function DmChatScreen() {
   }, [peer, canSign, unknownGroup, warm]);
   // 既読：見えているあいだに相手の新しいメッセージが見えたら、相手にだけ知らせる（1 対 1 で、相手も Noroshi で対応しているとき。
   // 知らない人からのリクエストでは送らない＝読んだことを伝えない）。送るか・いつ送るかは receipts.ts が決める
-  useSendReadReceipts(peer, messages, focused, warm);
+  // 「知らない人ではない」とわかってから送る（調べ終わる前・調べられなかったときは送らない。前は warm と同じで、
+  // 開いて 6 秒より前や調べが失敗しているあいだは、知らない人にも既読・IP が届いていた）。自分から送った会話には送る
+  const knownPeer = useMemo(() => {
+    isStranger(peer);
+    return strangerState(peer) === false;
+  }, [peer, isStranger]);
+  useSendReadReceipts(peer, messages, focused, sentBefore || knownPeer);
   // 開いたときにどこまで読んでいたか（「ここから未読」の線。開いているあいだは動かさない。LINE・Slack と同じ）
   // （DM を読み込み終わるまで＝持ち主が決まるまでは、どこまで読んだかもわからないので線を出さない）
   const dmOwner = useDmStore((s) => s.owner);

@@ -531,12 +531,25 @@ export async function publishDmRelayList(relays: string[], basedOn?: number): Pr
   await signAndPublishReplaceable(event, (basedOn ?? 0) + 1);
 }
 
+/**
+ * name@domain か domain（NIP-05）に見えるか。空白なし・@ は 1 つまで・ドメインに . がある（端ではない）。
+ * 前は /^[^@\s]+\.[^@\s]+$/ で、"." が続く長い入力で 2 乗の時間がかかった
+ */
+function looksLikeNip05(s: string): boolean {
+  if (s.length > 320 || /\s/.test(s)) return false;
+  const parts = s.split("@");
+  if (parts.length > 2 || parts.some((p) => !p)) return false;
+  const domain = parts[parts.length - 1];
+  const dot = domain.indexOf(".");
+  return dot > 0 && dot < domain.length - 1;
+}
+
 /** 入力（npub / nprofile / hex / NIP-05）から公開鍵を得る */
 export async function resolvePubkey(input: string): Promise<string | null> {
   const direct = pubkeyFromInput(input);
   if (direct) return direct;
   const s = input.trim();
-  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s) || /^[^@\s]+\.[^@\s]+$/.test(s)) {
+  if (looksLikeNip05(s)) {
     // NDK の getUserFromNip05 は、Zap のための fetch（ndk.httpFetch）で nostr.json を捨ててしまうので、自分で読む（nip05.ts）
     return (await lookupNip05(s).catch(() => null))?.pubkey ?? null;
   }

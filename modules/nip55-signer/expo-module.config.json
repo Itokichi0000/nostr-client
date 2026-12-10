@@ -1,0 +1,6 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": ["expo.modules.nip55signer.Nip55SignerModule"]
+  }
+}
