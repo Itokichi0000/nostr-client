@@ -9,7 +9,7 @@ import { desktop } from "@/lib/desktop";
 import { fetchNoRedirect, timeoutSignal } from "@/lib/safeFetch";
 import { stripTrailingSlashes } from "@/lib/urlParts";
 import { decryptFile, encryptFile } from "@/lib/fileCrypto";
-import { MetadataStripError, stripMetadata } from "@/lib/stripMeta";
+import { MetadataStripError, sniffFormat, stripMetadata } from "@/lib/stripMeta";
 import { ndk } from "@/nostr/ndk";
 import { withSignerTimeout } from "@/nostr/signers";
 import { myBlossomServers } from "@/nostr/blossomList";
@@ -185,11 +185,11 @@ let shrinkChain: Promise<unknown> = Promise.resolve();
  * JPEG にする（HEIC はほかのアプリで見られないことがある）。描き直すと写真の中の情報（EXIF の撮った場所など）も落ちる。
  * 部品のないビルド・読めない形のときは null（そのまま送る）
  */
-function shrinkOnDevice(media: PickedMedia, maxEdge = MAX_EDGE): Promise<PickedMedia | null> {
+function shrinkOnDevice(media: PickedMedia, maxEdge = MAX_EDGE, force = false): Promise<PickedMedia | null> {
   const m = loadManipulator();
-  if (!m || !SHRINKABLE.test(media.mime) || !media.uri) return Promise.resolve(null);
+  if (!m || !media.uri || (!force && !SHRINKABLE.test(media.mime))) return Promise.resolve(null);
   // 写真を選ぶ部品が大きさを教えてくれていて、小さくて軽いものは開かずにそのまま（開くだけでも時間がかかる）
-  const heif = /heic|heif/.test(media.mime);
+  const heif = force || /heic|heif/.test(media.mime);
   if (!heif && media.width && media.height && Math.max(media.width, media.height) <= maxEdge && (media.size ?? Infinity) <= LIGHT_ENOUGH) return Promise.resolve(null);
   const job = shrinkChain.then(async () => {
     const png = media.mime === "image/png";
@@ -198,7 +198,7 @@ function shrinkOnDevice(media: PickedMedia, maxEdge = MAX_EDGE): Promise<PickedM
       let img = await ctx.renderAsync();
       const { width, height } = img;
       const long = Math.max(width, height);
-      if (long <= maxEdge && (media.size ?? Infinity) <= LIGHT_ENOUGH && !/heic|heif/.test(media.mime)) {
+      if (!heif && long <= maxEdge && (media.size ?? Infinity) <= LIGHT_ENOUGH) {
         img.release();
         return null;
       }
@@ -268,7 +268,29 @@ async function prepareMedia(media: PickedMedia, crop?: { aspect: number; maxWidt
       dropTemp(device.uri);
     }
   }
-  return done(await readBytes(media), media.mime, media);
+  const raw = await readBytes(media);
+  try {
+    return done(raw, media.mime, media);
+  } catch (e) {
+    // 情報を取り除けない形（種類のわからない写真・AVIF・読み方の珍しい JPEG など）の写真は、端末で JPEG に描き直してから送る
+    // （描き直すと撮った場所などの情報も落ちる）。描き直せなければ、わけを出して送らない
+    const again = await reencodeOnDevice(media, raw, crop ? Math.min(MAX_EDGE, crop.maxWidth) : MAX_EDGE);
+    if (!again) throw e;
+    try {
+      return done(await readBytes(again), again.mime, again);
+    } finally {
+      dropTemp(again.uri);
+    }
+  }
+}
+
+/** 取り除けなかった写真を、端末で描き直す（iPhone・Android だけ。動く GIF・動画は描き直さない） */
+async function reencodeOnDevice(media: PickedMedia, raw: Uint8Array, maxEdge: number): Promise<PickedMedia | null> {
+  if (Platform.OS === "web") return null;
+  const kind = sniffFormat(raw);
+  const image = media.mime.startsWith("image/") || kind === "isobmff" || kind === "jpeg" || kind === "png" || kind === "webp" || kind === "bmp";
+  if (!image || kind === "gif" || media.mime === "image/gif" || media.mime.startsWith("video/")) return null;
+  return shrinkOnDevice(media, maxEdge, true).catch(() => null);
 }
 
 /**

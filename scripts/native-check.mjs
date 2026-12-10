@@ -1003,6 +1003,13 @@ await checkAsync("端末のキャッシュには署名を確かめた本物だ�
       const manipulated = calls.manipulate.length;
       await upload.uploadMedia(photo("anim.gif", 4000, 3000, 3_000_000, "image/gif"), "https://b.example", undefined, signer);
       assert.strictEqual(calls.manipulate.length, manipulated, "GIF を描き直そうとした（動きが消える）");
+      // 情報を取り除けない形（種類のわからない・読めない小さな写真）は、端末で JPEG に描き直してから送る（#113）
+      const odd = photo("odd.avif", 800, 600, 150_000, "image/avif");
+      files.set(odd.uri, new Uint8Array(150_000).fill(7));
+      const beforeOdd = calls.save.length;
+      await upload.uploadMedia(odd, "https://b.example", undefined, signer);
+      assert.strictEqual(calls.save.length, beforeOdd + 1, "取り除けない写真を、描き直して送っていない");
+      assert.strictEqual(puts.at(-1).size, files.get(`file:///tmp/shrunk-${calls.save.length}.jpg`).length, "描き直した写真でなく、元の写真を置いた");
       // 3 枚を一度に：署名は 1 回、認可には 3 枚のハッシュ。縮めるのは 1 枚ずつ（大きな写真を同時に開くとメモリが足りない）
       const signsBefore = signs;
       const putsBefore = puts.length;
