@@ -3500,6 +3500,31 @@ DM：
 - Damus・Amethyst・Primal・nostter で動いて見えるか。GIF は 256 色なので、色の多い絵は少し荒れる。気になれば PNG を選べる切り替えを足す
 - 落書きの返信も動かしたいか（下に敷いた画像・カードを JavaScript で描く必要があり、手間がかかる）
 
+### 10-117. 翻訳のしかたを選べるように：LibreTranslate・DeepL（2026-12-10、GitHub issue #110）
+
+外の人からの要望（issue #110）「端末の中で訳せない iPhone・Android・Safari でもアプリの中で訳を出したい。訳し方を差し替えられるように（端末の中・自分で立てられる LibreTranslate の形の API・DeepL）、押したとき（または自分でオンにした自動）だけ送る、URL と API キーを設定で選べる」。JavaScript だけで作った（ネイティブの部品なし。EAS Update で届く）。内容は HISTORY.md の「翻訳のしかたを選べるように」。
+
+- 頼み方・返事の読み方は `src/lib/translateApi.ts`（部品・NDK・`@/` を持たない。ユニットテスト `tests/unit/translateApi.test.ts`）。送るのは `src/lib/translate.ts` の `translateOnServer`（`fetchNoRedirect`・`timeoutSignal` 15 秒・`readTextUpTo` 128KB）。設定は `translatePrefs.ts` の `backend`（device・libre・deepl・external）・`libreUrl`・`deeplPlan`・`autoServer`、API キーは `src/lib/translateKeys.ts`、画面は `components/note/TranslateSettings.tsx` の「翻訳のしかた」
+- 初期は device（いままでどおり）。初期の設定で、新しく外へ送るものはない
+
+同じ不具合を作らないための決まり：
+
+- 翻訳サーバーへの頼み・返事の形を足す・変えるときは `translateApi.ts` に書き、ユニットテストを足す。返事は形を確かめ（訳は文字列・2 万文字まで、言葉の名前は `cleanLangCode`）、エラーは種類（`TranslateFailure`）で返して画面の文は `translate.ts` の `failureMessage` で作る
+- URL は `normalizeLibreUrl`（https だけ・名前とパスワード・クエリを断る・末尾の / と /translate を外す）。このパソコンの http は開発のテスト用リレーの設定（relayMode が dev）のときだけ。ユーザーが自分で入れた URL なので、家の中のアドレスでも https なら使える
+- **外の翻訳（サーバー・Google 翻訳）に送る前に `findSecret` で止める**（押したときも自動も）。本文・API キーを記録・console に出さない
+- 外へ送るのは押したときと、サーバー用の自動（`autoServer`）を自分でオンにしたときだけ。`auto`（端末の中の自動）とまぜない。自動で訳せるかは `canAutoTranslate()` 1 か所で決める（NoteList から呼ぶ）。サーバーの自動は 1 分に 20 件まで
+- API キーは `translateKeys.ts` の `secrets`（Keychain・Keystore、Web はメモリだけ）にだけ置く。kv・prefs に書かない（自動の確認が localStorage に入っていないことを見る）。画面に出すのは「保存してあります」だけ。最後のアカウントのログアウトで `forgetTranslateSettings`（`forgetDeviceData` から）
+- 設定の「翻訳のしかた」のカードの下には、いつも本文をどこへ送るか（ホスト名）を 1 行で出す。訳の上の札にも、訳したサーバーのホスト名を出す（`Entry.via`）
+- プライバシーポリシーの翻訳の行（`src/legal/legal.json`・`legal.en.json`）は、送り先を足したら直す（`node scripts/make-legal-pages.mjs`）
+- 自動の確認：`npm run e2e -- --only=翻訳`（LibreTranslate のまねは `page.context().route("https://libre.e2e.test/**")`。CORS の下調べ（OPTIONS）にも答える。Web 版のキーはメモリだけなので、設定のあとは `goInApp` で移る）
+
+【要確認】：
+
+- 設定に、使えるサーバーの例（公開の LibreTranslate のサーバーなど）を並べるか。いまは URL を自分で入れるだけ
+- DeepL は、Web 版・Mac アプリではブラウザからの通信（CORS）を受け付けず使えないことがある（画面に書いた）。Mac アプリだけアプリの本体を通して送る窓口を足すか
+- 端末の中で訳す（iPhone の Apple の翻訳・Android の ML Kit）は、ネイティブの部品が要るので入れていない
+- 自動で訳すの 1 分 20 件でよいか
+
 ---
 
 ## 付録A 画面の見本（HTML）
