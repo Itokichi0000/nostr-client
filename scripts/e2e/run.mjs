@@ -596,7 +596,25 @@ async function open(u, { width = 390, height = 844, prefs, clock = false, locale
   await page.getByText(english ? "Log in with extension" : "拡張機能でログイン").click();
   // ホームの「フォロー」のタブ（英語の画面では Following）が出るまで待つ
   await page.getByText(english ? "Following" : "フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
+  await waitLoginSaved(page);
   return page;
+}
+
+/**
+ * Web 版はログインの記録を暗号化してから置く（lib/sealedKv.ts。暗号化は少しあとで終わる）。
+ * ログインした直後に読み込み直す（page.reload・page.goto）と、置き終わる前にページが消えてログインが残らないので、
+ * 置き終わるまで待つ。わざと置き場を壊す確かめもあるので、置けなくても 5 秒で先へ進む
+ */
+async function waitLoginSaved(page) {
+  const saved = () =>
+    page
+      .evaluate(() => ["ndk-saved-sessions", "ndk-active-pubkey"].every((k) => String(localStorage.getItem(k) ?? "").startsWith("enc1:")))
+      .catch(() => false);
+  const end = Date.now() + 5000;
+  while (Date.now() < end) {
+    if (await saved()) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
 }
 
 /** ブラウザ拡張なしで、ログイン画面を開く。terms: false で、利用規約にまだ同意していない端末にする */
@@ -3407,6 +3425,7 @@ async function loginWithNsec(page, u) {
   await page.getByLabel("nsec", { exact: true }).fill(nip19.nsecEncode(u.sk));
   await page.getByText("保存せずにログイン").first().click();
   await page.getByText("フォロー", { exact: true }).first().waitFor({ timeout: 15_000 });
+  await waitLoginSaved(page);
 }
 
 test("DM の既読と入力中：開くと相手にだけ既読が届き、打つと入力中が届く。相手の既読・入力中も出る（印のない相手には送らない）", async () => {
