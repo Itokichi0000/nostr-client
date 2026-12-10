@@ -3539,6 +3539,9 @@ DM：
 - `check:native` は `expo-sqlite/kv-store` をはじめからメモリーでまねる（`@/lib/kv` を読むファイルが増えても落ちないように）。写真の確かめのにせの写真は、メタデータを消す処理（`stripMeta.ts`）が読める JPEG・GIF の形にする（`fakeImage`）
 - 写真の位置情報を取り除けない形（種類の情報のない写真・AVIF・読み方の珍しい JPEG など）は、iPhone・Android では `upload.ts` の `reencodeOnDevice` で JPEG に描き直してから、もう一度取り除く。描き直せないもの・動く GIF・動画は、今までどおりわけを出して送らない（取り除かずに送る道を作らない）
 - Zapstore に出す手順は `docs/zapstore.md`。**はじめて出す前に Android のパッケージ名を本番の名前にする**（いまは仮の `com.example.satsosnostr`）
+- **NDK のセッションの見張りは `src/nostr/sessionMonitor.ts` の `useSessionMonitor`**（@nostr-dev-kit/react の `useNDKSessionMonitor` を使わない）。expo-router 57.0.32 は、ログイン・ログアウトで Stack.Protected の出し分けが変わると `_layout` ごと作り直すことがあり、元の見張りはそのたびに保存したログインを読み直して、いま使っている署名者を置き換えていた（保存しない鍵が読み取り専用に戻り、足あと・既読が送れなかった）。読み込んだかどうかはファイルに持ち、ページを開いたときの 1 回だけ。@nostr-dev-kit/react を上げたら、元の見張りとの違いを見る。`_layout` の部品は作り直されることがある前提で、1 回だけの処理を部品の中（useRef・useState）に持たない
+- DM の封筒から取り出した中身を端末に書くのを遅らせる（まとめ書き）ときは、`lib/flushOnHide.ts` の `flushOnHide` に書く関数を渡す（ページを閉じる・裏に回るときに待たずに書く）。封筒は「処理済み」として先に残るので、書く前に消えると中身だけが二度と読み直されない（足あと・「見ました」・既読・親しい友達だけの Kemuri）
+- e2e：同じ画面の中で `goInApp` を続けて 2 回呼ぶ（`/settings` → `/settings?section=…`）ときは、1 回目の画面が出るのを待ってから。続けて送ると、あとの移動が届かない
 
 【要確認】：
 

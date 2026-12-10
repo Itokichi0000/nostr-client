@@ -1257,6 +1257,8 @@ test("秘密鍵を控えるときは、鍵を開いたあとでも必ずパス�
   const page = await openFresh();
   await createAccount(page, "e2e-控える人", "correct horse");
   await until(() => visible(page, "フォロー"), "作ったあとホームが出ない", 15_000);
+  // ログインの記録は暗号化して置き終わるまで少しかかる（10-118 章）。置き終わる前に読み込み直すと、ログイン画面に戻る
+  await waitLoginSaved(page);
   // 作ったばかりで、鍵は開いたまま。それでも画面に出す前に、パスワードで本人を確かめる（開いたままのパソコンでほかの人が写せないように）
   await page.goto(`${BASE}/settings?section=account`);
   await page.getByRole("button", { name: "秘密鍵を控える" }).click();
@@ -5468,7 +5470,15 @@ test("Web：左のメニューから開くと、フォローの人の nsite が�
   await until(() => visible(page, "丘の上の日記"), "サイトの画面が開かない");
   const b36 = BigInt(`0x${friend.pk}`).toString(36).padStart(50, "0");
   const frame = page.locator("iframe");
+  // 開いただけでは読み込まない（だれでもサイトを置けるので、アプリの画面のふりをしたページをいきなり出さない。#109）。
+  // ほかの人のサイトであることを伝え、押してから開く
+  await until(() => visible(page, /ほかの人が作ったサイトです/), "サイトを開く前に、ほかの人のサイトであることを伝えない");
+  await sleep(800);
+  if ((await frame.count()) > 0) throw new Error("押す前に、サイトの枠（iframe）を読み込んだ");
+  await page.getByRole("button", { name: "ここでサイトを表示" }).click();
   await until(async () => (await frame.count()) > 0, "サイトの枠（iframe）が出ない");
+  // 開いているあいだも、ほかの人のサイトだと出し続ける
+  if (!(await visible(page, /ほかの人のサイト（.*nsite\.lol）です/))) throw new Error("開いているあいだ、ほかの人のサイトであることを出していない");
   const src = await frame.first().getAttribute("src");
   if (src !== `https://${b36}blog.nsite.lol/`) throw new Error(`名前つきサイトの URL が違う：${src}`);
   await until(async () => (await page.frameLocator("iframe").getByText("nsite の中身").count()) > 0, "サイトの中身が出ない（CSP で止められている？）");
@@ -12812,6 +12822,8 @@ test("プライバシーロック：Touch ID の画面が出ているあいだ�
     };
   });
   await goInApp(page, "/settings");
+  // 設定が開ききってから移る（2 つの移動を続けて送ると、あとの ?section=privacy が届かず一覧のままになる）
+  await until(async () => (await page.getByRole("button", { name: "プライバシーロックの設定" }).filter({ visible: true }).count()) > 0, "設定が開かない");
   await goInApp(page, "/settings?section=privacy");
   const appLock = page.getByRole("radio", { name: "プライバシーロック：アプリを開くときに Touch ID で確かめる" });
   await appLock.click();
