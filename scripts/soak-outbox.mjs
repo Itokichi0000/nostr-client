@@ -214,12 +214,27 @@ async function main() {
         if (c) window.__causes.push(String(c?.stack ?? c).slice(0, 1500));
       });
       window.__long = 0;
+      // SOAK_TABS：押してから（click）、次に画面が描かれる（rAF のあとの setTimeout）までの時間
+      window.__tapLag = [];
+      window.addEventListener(
+        "click",
+        () => {
+          const at = performance.now();
+          requestAnimationFrame(() => setTimeout(() => window.__tapLag.push(performance.now() - at), 0));
+        },
+        true,
+      );
       // SOAK_STEPS=1：操作ごとの描き直しの数（countRender）を見る
       window.__noroshiRenderTally = {};
       window.__noroshiRenderKeys = {};
       try {
         new PerformanceObserver((list) => {
-          for (const e of list.getEntries()) window.__long += e.duration;
+          for (const e of list.getEntries()) {
+            window.__long += e.duration;
+            // SOAK_TABS：フィードを切り替えたあとの長い処理（始まった時刻と長さ）
+            (window.__longList ??= []).push([e.startTime, e.duration]);
+            if (window.__longList.length > 2000) window.__longList.splice(0, 1000);
+          }
         }).observe({ type: "longtask", buffered: true });
       } catch {}
     },
@@ -239,6 +254,20 @@ async function main() {
   cdp.on("Network.webSocketClosed", (e) => sockets_.delete(e.requestId));
   let opened = 0;
   cdp.on("Network.webSocketCreated", () => (opened += 1));
+  // 受け取った WebSocket のメッセージの数（SOAK_TABS：タブを切り替えたあとに、どれだけ受け取り直したか）
+  let framesIn = 0;
+  /** SOAK_TABS_FRAMES=1：受け取ったメッセージを、種類（EVENT の kind・EOSE など）ごとに数える */
+  let frameKinds = new Map();
+  cdp.on("Network.webSocketFrameReceived", (e) => {
+    framesIn += 1;
+    if (!process.env.SOAK_TABS_FRAMES) return;
+    let k = "?";
+    try {
+      const m = JSON.parse(e.response.payloadData);
+      k = m[0] === "EVENT" ? `kind ${m[2]?.kind}` : String(m[0]);
+    } catch {}
+    frameKinds.set(k, (frameKinds.get(k) ?? 0) + 1);
+  });
   await cdp.send("Network.enable");
 
   // --profile-start=ファイル：開いてから 45 秒（SOAK_PROFILE_SECS で変えられる）の CPU の使い方を書き出す
@@ -303,7 +332,100 @@ async function main() {
   /** SOAK_POST：投稿にかかった時間 */
   const posts = [];
   const actorStart = Date.now();
+  /**
+   * SOAK_TABS=1：ホームのフィードのタブを順に切り替え、押してから 4 秒のあいだの長い処理（合計・いちばん長いもの）、
+   * 押してから次の描画までの時間、行（NoteRow）の描き直しを数える（#111 ホームのタブを切り替えると固まる）。
+   * SOAK_TABS_LIST='フォロー,おすすめ' で切り替えるタブを決める
+   */
+  const switches = [];
+  const TAB_LIST = (process.env.SOAK_TABS_LIST ?? "フォロー,おすすめ,ハイライト,日本語,広場").split(",");
+  const tabSwitcher = async () => {
+    await tab(/^ホーム/);
+    await sleep(8000);
+    let i = 0;
+    while (!stopped) {
+      const name = TAB_LIST[i % TAB_LIST.length];
+      i += 1;
+      const target = page.getByRole("tab", { name, exact: true }).filter({ visible: true }).first();
+      const before = await page
+        .evaluate(() => {
+          const t = window.__noroshiRenderTally ?? {};
+          return { at: performance.now(), rows: t.NoteRow ?? 0, all: { ...t } };
+        })
+        .catch(() => null);
+      if (!before) break;
+      // SOAK_TABS_PROFILE=フォルダ：切り替えごとに、押してからの 4 秒の CPU の使い方を書き出す（scripts/profile-top.mjs で読む）
+      const profDir = process.env.SOAK_TABS_PROFILE;
+      if (profDir) {
+        fs.mkdirSync(profDir, { recursive: true });
+        await cdp.send("Profiler.enable");
+        await cdp.send("Profiler.setSamplingInterval", { interval: 500 });
+        await cdp.send("Profiler.start");
+      }
+      // SOAK_TABS_TRACE=フォルダ：切り替えごとに、押してからの 4 秒のブラウザの仕事（スクリプト・見た目の計算・描画）を書き出す
+      const traceDir = process.env.SOAK_TABS_TRACE;
+      const traceChunks = [];
+      const onTrace = (e) => traceChunks.push(...e.value);
+      if (traceDir) {
+        fs.mkdirSync(traceDir, { recursive: true });
+        cdp.on("Tracing.dataCollected", onTrace);
+        await cdp.send("Tracing.start", { categories: "devtools.timeline,disabled-by-default-devtools.timeline,v8.execute,blink.user_timing", transferMode: "ReportEvents" });
+      }
+      const frames0 = framesIn;
+      frameKinds = new Map();
+      const t0 = Date.now();
+      await target.click({ timeout: 10_000, noWaitAfter: true }).catch(() => {});
+      const clicked = Date.now() - t0;
+      // 押してから、次の描画（rAF）が来るまで
+      const t1 = Date.now();
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)))).catch(() => {});
+      const paint = Date.now() - t1 + clicked;
+      // 押したあとの 4 秒、0.25 秒ごとに応答を見る（いちばん遅れた応答）
+      let worst = 0;
+      const until = Date.now() + 4000;
+      while (Date.now() < until) {
+        const s = Date.now();
+        await page.evaluate(() => 1).catch(() => {});
+        worst = Math.max(worst, Date.now() - s);
+        await sleep(250);
+      }
+      const after = await page
+        .evaluate((at) => {
+          const longs = (window.__longList ?? []).filter(([s]) => s >= at);
+          const t = window.__noroshiRenderTally ?? {};
+          return { tap: window.__tapLag.at(-1) ?? null, rows: t.NoteRow ?? 0, sum: longs.reduce((n, [, d]) => n + d, 0), max: longs.reduce((n, [, d]) => Math.max(n, d), 0), n: longs.length, all: { ...t }, dom: document.getElementsByTagName("*").length };
+        }, before.at)
+        .catch(() => null);
+      if (traceDir) {
+        await new Promise((resolve) => {
+          cdp.once("Tracing.tracingComplete", resolve);
+          void cdp.send("Tracing.end");
+        });
+        cdp.off("Tracing.dataCollected", onTrace);
+        fs.writeFileSync(path.join(traceDir, `${String(i).padStart(2, "0")}-${name}.json`), JSON.stringify(traceChunks));
+      }
+      if (profDir) {
+        const { profile } = await cdp.send("Profiler.stop");
+        fs.writeFileSync(path.join(profDir, `${String(i).padStart(2, "0")}-${name}.cpuprofile`), JSON.stringify(profile));
+      }
+      if (!after) break;
+      const renders = Object.entries(after.all)
+        .map(([k, v]) => [k, v - (before.all[k] ?? 0)])
+        .filter(([, v]) => v > 0)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 6)
+        .map(([k, v]) => `${k}=${v}`)
+        .join(" ");
+      const row = { name, paint: after.tap ?? paint, worst, sum: after.sum, max: after.max, n: after.n, rows: after.rows - before.rows, renders, frames: framesIn - frames0 };
+      switches.push(row);
+      log(`    [タブ] ${name.padEnd(6)} 描画まで ${String(Math.round(row.paint)).padStart(5)}ms · 応答の遅れ最大 ${String(worst).padStart(5)}ms · 長い処理 ${row.n} 回 合計 ${row.sum.toFixed(0)}ms 最長 ${row.max.toFixed(0)}ms · 行の描き直し ${row.rows}（${renders}）· 受け取り ${row.frames} · 部品 ${after.dom}`);
+      if (process.env.SOAK_TABS_FRAMES) log(`        受け取ったもの：${[...frameKinds].sort((x, y) => y[1] - x[1]).slice(0, 6).map(([k, v]) => `${k}=${v}`).join(" ")}`);
+      if (process.env.SOAK_SHOTS) await page.screenshot({ path: path.join(process.env.SOAK_SHOTS, `tab-${String(i).padStart(2, "0")}-${name}.png`) }).catch(() => {});
+      await sleep(1000);
+    }
+  };
   const actor = (async () => {
+    if (process.env.SOAK_TABS) return tabSwitcher();
     while (!stopped && !IDLE) {
       step += 1;
       // SOAK_STEPS=1：どの操作で行がまとめて描き直されたか（行の描き直しが 150 を超えた操作を書き出す）
@@ -519,6 +641,16 @@ async function main() {
     const sent = await page.evaluate(() => globalThis.__noroshiPublishes?.() ?? []).catch(() => []);
     log("  上げたとき：署名 · 送り先を決める · 最初に届く · 全部の返事");
     for (const t of sent.filter((x) => x.kind === 1)) log(`    ${t.signMs ?? "-"}ms · ${t.setMs}ms · ${t.firstMs ?? "-"}ms · ${t.allMs ?? "-"}ms（${t.ok}/${t.targets}${t.error ? ` ${t.error}` : ""}）`);
+  }
+
+  if (switches.length > 0) {
+    log("\n  タブの切り替え（押してからの 4 秒）：タブごとの平均");
+    const by = new Map();
+    for (const r of switches) (by.get(r.name) ?? by.set(r.name, []).get(r.name)).push(r);
+    const mean = (xs, k) => xs.reduce((s, r) => s + r[k], 0) / xs.length;
+    for (const [name, xs] of by)
+      log(`    ${name.padEnd(6)} ${xs.length} 回 · 描画まで ${mean(xs, "paint").toFixed(0)}ms · 応答の遅れ最大 ${mean(xs, "worst").toFixed(0)}ms · 長い処理 合計 ${mean(xs, "sum").toFixed(0)}ms 最長 ${mean(xs, "max").toFixed(0)}ms · 行 ${mean(xs, "rows").toFixed(0)} · 受け取り ${mean(xs, "frames").toFixed(0)}`);
+    log(`    全体 ${switches.length} 回 · 描画まで ${mean(switches, "paint").toFixed(0)}ms · 応答の遅れ最大 ${Math.max(...switches.map((r) => r.worst))}ms · 長い処理 合計 ${mean(switches, "sum").toFixed(0)}ms 最長 ${mean(switches, "max").toFixed(0)}ms · 受け取り ${mean(switches, "frames").toFixed(0)}`);
   }
 
   const avg = (xs, k) => xs.reduce((s, r) => s + r[k], 0) / xs.length;
