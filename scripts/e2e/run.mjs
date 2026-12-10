@@ -542,6 +542,46 @@ function payableInvoice(sats) {
 // 英語の画面を確かめるときは locale: "en-US"（または prefs: { language: "en" }）
 // reducedMotion: "reduce"：端末の「視差効果を減らす」がオンのブラウザにする
 // play：はじめからオンにしておく遊び機能（{ 機能の id: true }。noroshi.play.v1 に入れる）。playOpts：機能ごとの細かい設定（noroshi.play.opts.v1）
+/**
+ * 読み込み直す（page.goto・page.reload）前に、アプリが暗号化して置いている途中のもの（ログインの記録など。lib/sealedKv.ts）を
+ * 置き終わるまで待つ。ページの中の WebCrypto の暗号化の数を数え、0 になってから少し待つ（3 秒まで）。
+ * 待たないと、ログインした直後に読み込み直す確認でログインが消える（#109 のあと、main で多くの確認が落ちていた）
+ */
+async function guardSeals(ctx, page) {
+  await ctx.addInitScript(() => {
+    const subtle = globalThis.crypto?.subtle;
+    if (!subtle || subtle.__e2eCounted) return;
+    globalThis.__e2eSeals = 0;
+    const encrypt = subtle.encrypt.bind(subtle);
+    subtle.encrypt = (...args) => {
+      globalThis.__e2eSeals += 1;
+      const p = encrypt(...args);
+      p.then(
+        () => setTimeout(() => (globalThis.__e2eSeals -= 1), 0),
+        () => setTimeout(() => (globalThis.__e2eSeals -= 1), 0),
+      );
+      return p;
+    };
+    subtle.__e2eCounted = true;
+  });
+  const settle = async () => {
+    const end = Date.now() + 3000;
+    while (Date.now() < end) {
+      const busy = await page.evaluate(() => globalThis.__e2eSeals ?? 0).catch(() => 0);
+      if (!busy) break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    await new Promise((r) => setTimeout(r, 40));
+  };
+  for (const name of ["goto", "reload"]) {
+    const orig = page[name].bind(page);
+    page[name] = async (...args) => {
+      await settle();
+      return orig(...args);
+    };
+  }
+}
+
 async function open(u, { width = 390, height = 844, prefs, clock = false, locale = "ja-JP", reducedMotion, play, playOpts, touch = false } = {}) {
   // touch：触る画面のまね（navigator.maxTouchPoints が 1 になる。一覧を横にはらう動き FeedSwipe は、触る画面のときだけ）
   const ctx = await browser.newContext({ viewport: { width, height }, locale, ...(reducedMotion ? { reducedMotion } : {}), ...(touch ? { hasTouch: true } : {}) });
@@ -575,6 +615,7 @@ async function open(u, { width = 390, height = 844, prefs, clock = false, locale
     [process.env.E2E_MARMOT_LOG === "2" ? { ...(prefs ?? {}), __marmotDebug: true } : (prefs ?? null), play ?? null, playOpts ?? null],
   );
   const page = await ctx.newPage();
+  await guardSeals(ctx, page);
   page.errors = [];
   page.dialogs = [];
   page.on("pageerror", (e) => page.errors.push(String(e)));
@@ -652,6 +693,7 @@ async function openFresh({ width = 390, height = 844, terms = true, locale = "ja
   if (prefs) await ctx.addInitScript((p) => localStorage.getItem("sats-os-nostr.prefs") || localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: p, version: 1 })), prefs);
   if (terms) await ctx.addInitScript(() => localStorage.getItem("noroshi.terms") || localStorage.setItem("noroshi.terms", "1"));
   const page = await ctx.newPage();
+  await guardSeals(ctx, page);
   page.errors = [];
   page.dialogs = [];
   page.on("pageerror", (e) => page.errors.push(String(e)));
