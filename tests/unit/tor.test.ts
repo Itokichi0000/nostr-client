@@ -224,3 +224,27 @@ test("Mac アプリの本体：Tor を通すときも、家の中・このパソ
   await assert.rejects(pinnedRequest("http://nostr.build/x", { socks: { host: "127.0.0.1", port: 9 } }));
   await assert.rejects(pinnedRequest("https://127.0.0.1/x", { socks: { host: "127.0.0.1", port: 9 } }));
 });
+
+test("images・video の道：書いていなければ fetch と同じ（Mac アプリ）、iPhone の動画は止める", () => {
+  const mac: GateState = { enabled: true, phase: "connected", routes: { websocket: true, fetch: true } };
+  assert.equal(decide("https://img.example/a.png", "images", mac).allow, true);
+  assert.equal(decide("https://v.example/a.mp4", "video", mac).allow, true);
+  const ios: GateState = { enabled: true, phase: "connected", routes: { websocket: true, fetch: true, images: true, video: false } };
+  assert.equal(decide("https://img.example/a.png", "images", ios).allow, true);
+  assert.deepEqual(decide("https://v.example/a.mp4", "video", ios), { allow: false, reason: "not-routed" });
+  // つながる前は画像も止める
+  assert.equal(decide("https://img.example/a.png", "images", ON_STARTING).allow, false);
+  // 端末の中のファイル・data: は外への通信ではない
+  assert.equal(decide("file:///var/a.png", "images", ON_STARTING).allow, true);
+  assert.equal(decide("data:image/png;base64,AAAA", "images", ON_STARTING).allow, true);
+});
+
+test("cleanStatus：images・video・activeThisLaunch は書いてあるときだけ読む", () => {
+  const s = cleanStatus({ enabled: true, phase: "connected", routes: { websocket: true, fetch: true, images: true, video: false }, activeThisLaunch: true });
+  assert.deepEqual(s.routes, { websocket: true, fetch: true, images: true, video: false });
+  assert.equal(s.activeThisLaunch, true);
+  assert.deepEqual(cleanStatus({ enabled: true, phase: "connected", routes: { websocket: true, fetch: true, images: "yes" } }).routes, { websocket: true, fetch: true });
+  // 開き直すまで Tor の道を敷けないとき：つながっていない（閉じたほうに倒す）
+  const restart = cleanStatus({ enabled: true, phase: "failed", reason: "restart-required" });
+  assert.equal(gateFromStatus(restart).phase, "failed");
+});

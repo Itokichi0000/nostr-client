@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 
 import { openUrl } from "@/lib/openUrl";
+import { useTorBlocks } from "@/nostr/tor/useTorRoute";
 import { shortLink } from "@/lib/format";
 import { canShareFile, shareFile } from "@/lib/share";
 import { Icon } from "../icons/Icon";
@@ -103,6 +104,18 @@ export function VideoPlayer({
   const [failed, setFailed] = useState(false);
   const fail = useCallback(() => setFailed(true), []);
   const open = () => openUrl(url);
+  // Tor：iPhone の動画（AVPlayer）は Tor に通せない。Tor につながる前も読まない（端末の中の動画は止めない）
+  const torBlocked = useTorBlocks(local ? null : url, "video");
+
+  if (torBlocked) {
+    return (
+      <View className="items-center justify-center rounded-[12px] bg-chip px-[12px]" style={{ aspectRatio: aspect ?? 16 / 9 }} testID="video-tor-blocked">
+        <Txt tone="sub" className="text-center text-[12px] leading-[18px]">
+          {t("Tor を使っているあいだは、動画を読み込みません")}
+        </Txt>
+      </View>
+    );
+  }
 
   if (failed && fallback) return <>{fallback}</>;
   if (failed) {

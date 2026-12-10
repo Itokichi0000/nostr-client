@@ -7,8 +7,18 @@ import { parseUrl } from "../../lib/urlParts";
 
 export type TorPhase = "off" | "starting" | "connected" | "failed";
 
-/** Tor を通る経路。Mac アプリは画面の通信をまるごと Tor に通すので両方 true。iPhone・Android は部品ごとに決まる（第 2・3 段） */
-export type TorRoutes = { websocket: boolean; fetch: boolean };
+/**
+ * Tor を通る経路。Mac アプリは画面の通信をまるごと Tor に通すので全部 true。iPhone・Android は部品ごとに決まる（第 2・3 段）。
+ * images（expo-image）・video（expo-video）は iPhone・Android のネイティブの部品の道。書いていなければ fetch と同じ
+ * （Mac アプリ・自動の確認のまねは書かない）。iPhone の動画（AVPlayer）は Tor に通せないので video は false
+ */
+export type TorRoutes = { websocket: boolean; fetch: boolean; images?: boolean; video?: boolean };
+
+/** その道が Tor を通るか（images・video は書いていなければ fetch と同じ） */
+export function routed(routes: TorRoutes, kind: keyof TorRoutes): boolean {
+  if (kind === "images" || kind === "video") return routes[kind] ?? routes.fetch;
+  return routes[kind] === true;
+}
 
 export type GateState = {
   /** 本人が Tor をオンにしているか（つながる前・失敗したあとも true） */
@@ -67,7 +77,7 @@ export function decide(raw: string, kind: keyof TorRoutes, st: GateState, origin
   const onion = isOnionHost(host);
   if (!st.enabled) return onion ? { allow: false, reason: "onion-needs-tor" } : { allow: true, route: "direct" };
   if (st.phase !== "connected") return { allow: false, reason: "tor-not-ready" };
-  if (!st.routes[kind]) return { allow: false, reason: "not-routed" };
+  if (!routed(st.routes, kind)) return { allow: false, reason: "not-routed" };
   return { allow: true, route: onion ? "onion" : "tor" };
 }
 
@@ -87,8 +97,10 @@ export type TorStatus = {
   routes: TorRoutes;
   /** Mac アプリ：開いたときから名前の問い合わせ（DNS）も止めている */
   dnsLocked?: boolean;
-  /** Mac アプリ：オフにしたが、開き直すまでふつうの接続に戻らない */
+  /** Mac アプリ：オフにしたが、開き直すまでふつうの接続に戻らない。iPhone・Android：オフにしたが、開き直すまで Tor のまま */
   needsRestart?: boolean;
+  /** iPhone・Android：今回の起動で Tor の道を敷いたか（Tor の道は起動のいちばん初めにだけ敷く） */
+  activeThisLaunch?: boolean;
   /** Tor をオンにしているのに、Tor を通らない通信の道が残っている（Mac アプリのプロキシが外れていたなど） */
   warning?: string | null;
 };
@@ -112,9 +124,15 @@ export function cleanStatus(raw: unknown): TorStatus {
     phase,
     progress: phase === "connected" ? 100 : progress,
     reason: typeof r.reason === "string" ? r.reason.slice(0, 200) : null,
-    routes: { websocket: routes.websocket === true, fetch: routes.fetch === true },
+    routes: {
+      websocket: routes.websocket === true,
+      fetch: routes.fetch === true,
+      ...(typeof routes.images === "boolean" ? { images: routes.images } : {}),
+      ...(typeof routes.video === "boolean" ? { video: routes.video } : {}),
+    },
     dnsLocked: r.dnsLocked === true,
     needsRestart: r.needsRestart === true,
+    activeThisLaunch: r.activeThisLaunch === true,
     warning: typeof r.warning === "string" ? r.warning.slice(0, 200) : null,
   };
 }
