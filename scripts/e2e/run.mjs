@@ -7804,17 +7804,26 @@ async function doodleStroke(page, box, from, to) {
  * 画像の中の点を数える（ページの中で読む。CSP が eval を禁じているので、条件は数の範囲で渡す）。
  * picks：名前 → { min: [r, g, b, a], max: [r, g, b, a], box?: [x0, y0, x1, y1]（絵の中の割合） }
  */
-const countPixels = (page, src, picks) =>
+const countPixels = (page, src, picks, { frame = "first" } = {}) =>
   page.evaluate(
-    async ({ src, picks }) => {
-      const bmp = await createImageBitmap(await (await fetch(src)).blob());
+    async ({ src, picks, frame }) => {
+      const blob = await (await fetch(src)).blob();
+      let bmp;
+      let frames = 1;
+      if (frame === "last") {
+        // 動く GIF のいちばん最後のコマ（前のコマを重ねた、できあがった絵）。ImageDecoder は重ねたコマを返す
+        const dec = new ImageDecoder({ data: blob.stream(), type: "image/gif" });
+        await dec.tracks.ready;
+        frames = dec.tracks.selectedTrack.frameCount;
+        bmp = (await dec.decode({ frameIndex: frames - 1 })).image;
+      } else bmp = await createImageBitmap(blob);
       const c = document.createElement("canvas");
-      c.width = bmp.width;
-      c.height = bmp.height;
+      c.width = bmp.displayWidth ?? bmp.width;
+      c.height = bmp.displayHeight ?? bmp.height;
       const ctx = c.getContext("2d");
       ctx.drawImage(bmp, 0, 0);
       const d = ctx.getImageData(0, 0, c.width, c.height).data;
-      const out = { width: c.width, height: c.height, total: c.width * c.height };
+      const out = { width: c.width, height: c.height, total: c.width * c.height, frames };
       const rules = Object.entries(picks).map(([k, p]) => ({ k, min: p.min ?? [0, 0, 0, 0], max: p.max ?? [255, 255, 255, 255], box: p.box }));
       for (const r of rules) out[r.k] = 0;
       for (let i = 0; i < d.length; i += 4) {
@@ -7830,7 +7839,7 @@ const countPixels = (page, src, picks) =>
       }
       return out;
     },
-    { src, picks },
+    { src, picks, frame },
   );
 
 /** 投稿が指している描き順のイベント（kind 2773）を取ってきて、形を確かめる。返すのは { ref: タグ, event, doc: 中身 } */
@@ -7887,7 +7896,7 @@ const imetaOf = (ev) => {
   return Object.fromEntries(tag.slice(1).map((v) => [v.slice(0, v.indexOf(" ")), v.slice(v.indexOf(" ") + 1)]));
 };
 
-test("落書き：線を描いて（色・太さ・ひとつ戻す・やり直す）添付すると、1080 四方の PNG の URL と imeta が kind 1 に入り、描きかけは閉じても戻る", async () => {
+test("落書き：線を描いて（色・太さ・ひとつ戻す・やり直す）添付すると、描いていく様子の動く GIF（720 四方）の URL と imeta が kind 1 に入り、描きかけは閉じても戻る", async () => {
   const me = user("e2e-draw-me");
   const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom` } });
   await page.goto(`${BASE}/compose`);
@@ -7932,9 +7941,12 @@ test("落書き：線を描いて（色・太さ・ひとつ戻す・やり直�
   );
   const imeta = imetaOf(ev);
   if (!imeta.url || !ev.content.includes(imeta.url)) throw new Error("描いた絵の URL が投稿に入っていない");
-  if (imeta.m !== "image/png" || imeta.dim !== "1080x1080" || !/^[0-9a-f]{64}$/.test(imeta.x ?? "") || imeta.alt !== "落書き") throw new Error(`描いた絵の imeta がおかしい（${JSON.stringify(imeta)}）`);
+  if (imeta.m !== "image/gif" || imeta.dim !== "720x720" || !/^[0-9a-f]{64}$/.test(imeta.x ?? "") || imeta.alt !== "落書き") throw new Error(`描いた絵の imeta がおかしい（${JSON.stringify(imeta)}）`);
   const stored = blobs.get(imeta.x);
-  if (!stored || stored.subarray(1, 4).toString() !== "PNG") throw new Error("置いた絵が PNG でない");
+  if (!stored || stored.subarray(0, 6).toString() !== "GIF89a") throw new Error("置いた絵が GIF でない（ほかのクライアントで描く過程が見えない）");
+  // 最初のコマは白紙（ここから描いていく）
+  const first = await countPixels(page, imeta.url, { paper: { min: [0xfb - 7, 0xf6 - 7, 0xea - 7, 250], max: [255, 0xf6 + 7, 0xea + 7, 255] } });
+  if (first.paper !== first.total) throw new Error(`GIF の最初のコマが白紙でない（${JSON.stringify(first)}）`);
   // 紙の色でない点（線）があり、朱の線も入っている。最後の線（縦の線）は「ひとつ戻す」で消えている
   // 和紙の色（#fbf6ea）のまわり
   const PAPER_MIN = [0xfb - 7, 0xf6 - 7, 0xea - 7, 250];
@@ -7945,10 +7957,11 @@ test("落書き：線を描いて（色・太さ・ひとつ戻す・やり直�
     // 縦の線のあったところ（真ん中の上のほう）
     topAll: { box: [0.497, 0.147, 0.503, 0.153] },
     topPaper: { min: PAPER_MIN, max: PAPER_MAX, box: [0.497, 0.147, 0.503, 0.153] },
-  });
+  }, { frame: "last" });
   const ink = counts.total - counts.paper;
-  if (counts.width !== 1080 || counts.height !== 1080) throw new Error(`絵の大きさが 1080 四方でない（${counts.width}x${counts.height}）`);
-  if (ink < 2000 || counts.red < 1000) throw new Error(`描いた線が絵に入っていない（${JSON.stringify(counts)}）`);
+  if (counts.width !== 720 || counts.height !== 720) throw new Error(`絵の大きさが 720 四方でない（${counts.width}x${counts.height}）`);
+  if (counts.frames < 3) throw new Error(`GIF が動かない（コマが ${counts.frames}）`);
+  if (ink < 900 || counts.red < 450) throw new Error(`描いた線が GIF のできあがりに入っていない（${JSON.stringify(counts)}）`);
   if (counts.topAll === 0 || counts.topPaper !== counts.topAll) throw new Error(`「ひとつ戻す」で消した線が残っている（${JSON.stringify(counts)}）`);
   // 添付したあとは、描きかけを残さない（次に開くと白い紙）
   await page.goto(`${BASE}/compose`);
@@ -17027,7 +17040,7 @@ test("落書き：紙の外へはみ出してなぞっても、紙の端に沿�
     left: { ...dark, box: [0.26, 0.55, 0.34, 0.95] },
     right: { ...dark, box: [0.71, 0.55, 0.79, 0.95] },
     edge: { ...dark, box: [0.4, 0.95, 0.65, 1] },
-  });
+  }, { frame: "last" });
   if (px.left < 50 || px.right < 50) throw new Error(`紙の中の線が描かれていない（${JSON.stringify(px)}）`);
   if (px.edge > 0) throw new Error(`紙の外をなぞったぶん、下の端に沿って線が引かれた（${px.edge} 点）`);
   return page;

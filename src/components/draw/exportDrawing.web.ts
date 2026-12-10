@@ -95,3 +95,9 @@ export async function exportDrawing(_svg: Svg | null, job: ExportJob): Promise<P
   if (!blob) throw new Error(t("絵を書き出せませんでした"));
   return pngMedia(URL.createObjectURL(blob), size, { file: blob, size: blob.size });
 }
+
+/** 作った GIF（描いていく様子）を、添付と同じ形にする（Web 版：Blob で持つ） */
+export function gifMedia(bytes: Uint8Array, size: { width: number; height: number }): PickedMedia {
+  const file = new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], { type: "image/gif" });
+  return { uri: URL.createObjectURL(file), mime: "image/gif", width: size.width, height: size.height, file, size: bytes.length };
+}

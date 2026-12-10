@@ -3,6 +3,7 @@
 // Web 版は exportDrawing.web.ts（canvas）
 import type Svg from "react-native-svg";
 
+import { bytesToBase64 } from "@/lib/pngEncode";
 import type { PickedMedia } from "@/lib/upload";
 import { exportSize, pngMedia, type Sheet, type Stroke } from "./ink";
 import type { LoadedImage } from "./loadBase";
@@ -33,4 +34,10 @@ export function exportDrawing(svg: Svg | null, job: ExportJob): Promise<PickedMe
       reject(e instanceof Error ? e : new Error(String(e)));
     }
   });
+}
+
+/** 作った GIF（描いていく様子）を、添付と同じ形にする（iPhone・Android：base64 で持つ） */
+export function gifMedia(bytes: Uint8Array, size: { width: number; height: number }): PickedMedia {
+  const b64 = bytesToBase64(bytes);
+  return { uri: `data:image/gif;base64,${b64}`, mime: "image/gif", width: size.width, height: size.height, base64: b64, size: bytes.length };
 }
