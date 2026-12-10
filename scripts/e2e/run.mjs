@@ -392,6 +392,15 @@ const profile = (u) => publish(u, { kind: 0, created_at: now() - 3600, content: 
 const contacts = (u, people) => publish(u, { kind: 3, tags: people.map((p) => ["p", p.pk]) });
 const note = (u, content, ago = 0) => publish(u, { kind: 1, created_at: now() - ago, content });
 
+/**
+ * Zap のサーバー役。#109 から、自分宛ての Zap の受領は「受け取った人の Lightning アドレスのサーバー（LNURL の nostrPubkey）が書いたもの」
+ * だけを出す（開発リレーでも確かめる。zapProvider.ts）。受け取る確認では、受け取る人に zapProfile で lud16 を持たせ、
+ * 受領は ZAPPER で書く（中の Zap リクエストは、送った人が署名する）。サーバーのまねは open()・openFresh() が置く（zapProviderRoute）
+ */
+const ZAP_DOMAIN = "zap.e2e.test";
+const ZAPPER = user("e2e-zap-provider");
+const zapProfile = (u) => publish(u, { kind: 0, created_at: now() - 3000, content: JSON.stringify({ name: u.name, lud16: `zap@${ZAP_DOMAIN}` }) });
+
 // ─── ブラウザ ──────────────────────────────────────────────
 
 let browser;
@@ -532,10 +541,14 @@ async function goInApp(page, to) {
   }, to);
 }
 
-/** 払える請求書（preimage を知っている）。返すのは [請求書, preimage の 16 進数] */
-function payableInvoice(sats) {
+/**
+ * 払える請求書（preimage を知っている）。返すのは [請求書, preimage の 16 進数]。
+ * description（Zap リクエストの文字列）を渡すと、その SHA-256 を description_hash に入れる（Zap の請求書の形）
+ */
+function payableInvoice(sats, description) {
   const preimage = generateSecretKey();
-  return [fakeBolt11(sats, now(), sha256(preimage)), bytesToHex(preimage)];
+  const dh = typeof description === "string" ? sha256(new TextEncoder().encode(description)) : undefined;
+  return [fakeBolt11(sats, now(), sha256(preimage), dh), bytesToHex(preimage)];
 }
 
 // locale：ブラウザの言葉（navigator.language）。画面の言葉は「端末に合わせる」が初期値なので、ふだんは日本語で確かめる。
@@ -547,6 +560,27 @@ function payableInvoice(sats) {
  * 置き終わるまで待つ。ページの中の WebCrypto の暗号化の数を数え、0 になってから少し待つ（3 秒まで）。
  * 待たないと、ログインした直後に読み込み直す確認でログインが消える（#109 のあと、main で多くの確認が落ちていた）
  */
+/** zap.e2e.test の Lightning アドレス（LNURL）のまね。受領に署名する鍵は ZAPPER。請求書は Zap リクエストの description_hash を持つ */
+async function zapProviderRoute(ctx) {
+  await ctx.route(`https://${ZAP_DOMAIN}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    const headers = { "content-type": "application/json", "access-control-allow-origin": "*" };
+    if (url.pathname.startsWith("/.well-known/lnurlp/")) {
+      return route.fulfill({
+        status: 200,
+        headers,
+        body: JSON.stringify({ tag: "payRequest", callback: `https://${ZAP_DOMAIN}/cb`, minSendable: 1000, maxSendable: 100_000_000_000, metadata: "[]", allowsNostr: true, nostrPubkey: ZAPPER.pk }),
+      });
+    }
+    if (url.pathname === "/cb") {
+      const raw = url.searchParams.get("nostr");
+      const [pr] = payableInvoice(Number(url.searchParams.get("amount")) / 1000, raw ?? undefined);
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({ pr, routes: [] }) });
+    }
+    return route.fulfill({ status: 404, headers, body: "{}" });
+  });
+}
+
 async function guardSeals(ctx, page) {
   await ctx.addInitScript(() => {
     const subtle = globalThis.crypto?.subtle;
@@ -616,6 +650,7 @@ async function open(u, { width = 390, height = 844, prefs, clock = false, locale
   );
   const page = await ctx.newPage();
   await guardSeals(ctx, page);
+  await zapProviderRoute(ctx);
   page.errors = [];
   page.dialogs = [];
   page.on("pageerror", (e) => page.errors.push(String(e)));
@@ -694,6 +729,7 @@ async function openFresh({ width = 390, height = 844, terms = true, locale = "ja
   if (terms) await ctx.addInitScript(() => localStorage.getItem("noroshi.terms") || localStorage.setItem("noroshi.terms", "1"));
   const page = await ctx.newPage();
   await guardSeals(ctx, page);
+  await zapProviderRoute(ctx);
   page.errors = [];
   page.dialogs = [];
   page.on("pageerror", (e) => page.errors.push(String(e)));
@@ -1033,11 +1069,12 @@ test("Zap を受け取ると、空に花火と札が出る", async () => {
   const me = user("e2e-zap");
   const fan = user("e2e-fan");
   await profile(fan);
+  await zapProfile(me);
   const mine = await note(me, "Zap してね", 120);
   const page = await open(me);
   await sleep(2500);
   const request = finalizeEvent({ kind: 9734, created_at: now(), content: "", tags: [["p", me.pk], ["e", mine.id], ["amount", "2100000"]] }, fan.sk);
-  await publish(fan, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(2100)], ["description", JSON.stringify(request)]] });
+  await publish(ZAPPER, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(2100)], ["description", JSON.stringify(request)]] });
   await until(() => visible(page, "2,100 sats"), "花火の札が出ない");
   return page;
 });
@@ -2889,7 +2926,8 @@ test("通知：読んだ通知（開いたときに届く昔のもの）は、�
   const old = now() - 3600;
   for (let i = 0; i < 20; i++) await publish(user(`e2e-readalerts-liker${i}`), { kind: 7, created_at: old + i, content: "+", tags: [["e", mine.id], ["p", me.pk]] });
   const request = finalizeEvent({ kind: 9734, created_at: old, content: "前の Zap", tags: [["p", me.pk], ["e", mine.id], ["amount", "21000"]] }, fan.sk);
-  await publish(fan, { kind: 9735, created_at: old, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(21)], ["description", JSON.stringify(request)]] });
+  await publish(ZAPPER, { kind: 9735, created_at: old, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(21)], ["description", JSON.stringify(request)]] });
+  await zapProfile(me);
   const page = await open(me);
   // 通知は 30 分前まで読んだことにして開き直す
   await page.evaluate((k) => localStorage.setItem(k, String(Math.floor(Date.now() / 1000) - 1800)), `sats-os-nostr.alerts.lastSeen.${me.pk}`);
@@ -2911,16 +2949,16 @@ test("偽の Zap の受領（中のリクエストの署名が別人）は、通
   const me = user("e2e-fakezap-me");
   const fan = user("e2e-fakezap-fan");
   const liar = user("e2e-fakezap-liar");
-  await Promise.all([profile(fan), profile(liar)]);
+  await Promise.all([profile(fan), profile(liar), zapProfile(me)]);
   const mine = await note(me, "Zap してね", 120);
   const page = await open(me);
   await sleep(2000);
   // fan からに見せかけた、署名の合わないリクエストを中に入れた受領
   const fake = forge(fan, { kind: 9734, tags: [["p", me.pk], ["e", mine.id], ["amount", "1000000000"]] });
-  await publish(liar, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(1_000_000)], ["description", JSON.stringify(fake)]] });
+  await publish(ZAPPER, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(1_000_000)], ["description", JSON.stringify(fake)]] });
   // 本物の小さな Zap（これは出る）
   const real = finalizeEvent({ kind: 9734, created_at: now(), content: "本物", tags: [["p", me.pk], ["e", mine.id], ["amount", "21000"]] }, fan.sk);
-  await publish(liar, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(21)], ["description", JSON.stringify(real)]] });
+  await publish(ZAPPER, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(21)], ["description", JSON.stringify(real)]] });
   await page.getByLabel(/^通知/).filter({ visible: true }).first().click();
   await until(() => visible(page, "21 sats"), "本物の Zap が通知に出ない", 15_000);
   if (await visible(page, "1,000,000 sats")) throw new Error("偽の Zap の受領が通知に出ている");
@@ -3188,17 +3226,18 @@ test("Zap の受領：同じリクエストを包み直した受領は 1 回だ�
   const me = user("e2e-zapdup-me");
   const fan = user("e2e-zapdup-fan");
   await profile(fan);
+  await zapProfile(me);
   const mine = await note(me, "Zap してね", 120);
   // 花火の札にも額が出るので、通知の一覧だけで数えられるよう花火は止める
   const page = await open(me, { prefs: { zapFireworks: false } });
   await sleep(2000);
   const request = finalizeEvent({ kind: 9734, created_at: now(), content: "一度だけ", tags: [["p", me.pk], ["e", mine.id], ["amount", "777000"]] }, fan.sk);
-  const receipt = (extra = []) => publish(fan, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ...extra, ["description", JSON.stringify(request)]] });
+  const receipt = (extra = []) => publish(ZAPPER, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ...extra, ["description", JSON.stringify(request)]] });
   await receipt([["bolt11", fakeBolt11(777)]]);
   await receipt([["bolt11", fakeBolt11(777)], ["x", "包み直し"]]);
   // 請求書のない受領（中のリクエストの amount だけで額を決めさせない）
   const big = finalizeEvent({ kind: 9734, created_at: now(), content: "", tags: [["p", me.pk], ["e", mine.id], ["amount", "999000000"]] }, fan.sk);
-  await publish(fan, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ["description", JSON.stringify(big)]] });
+  await publish(ZAPPER, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ["description", JSON.stringify(big)]] });
   await page.getByLabel(/^通知/).filter({ visible: true }).first().click();
   await until(() => visible(page, "777 sats"), "Zap が通知に出ない", 15_000);
   await sleep(1500);
@@ -8835,8 +8874,9 @@ async function lnurlMock(page, { domain, provider }) {
     }
     if (url.pathname.startsWith("/cb/")) {
       const msat = Number(url.searchParams.get("amount"));
-      const request = JSON.parse(url.searchParams.get("nostr") ?? "null");
-      const [pr, preimage] = payableInvoice(msat / 1000);
+      const raw = url.searchParams.get("nostr");
+      const request = JSON.parse(raw ?? "null");
+      const [pr, preimage] = payableInvoice(msat / 1000, raw ?? undefined);
       m.invoices.push({ pr, preimage, request, msat });
       return route.fulfill({ status: 200, headers, body: JSON.stringify({ pr, routes: [] }) });
     }
@@ -11822,7 +11862,7 @@ test("外部データ：流れ星がオフなら mempool.space に問い合わ�
 test("端末内の統計：自分の投稿と、開いているあいだに届いた反応を数える。昔の通知は数えず、同じものは 2 回数えず、開き直しても残る（設定には出さない。端末の記録だけを見る）", async () => {
   const me = user("e2e-stats-me");
   const fan = user("e2e-stats-fan");
-  await profile(me);
+  await zapProfile(me);
   await profile(fan);
   // 開く前からある投稿と、それへの昔のいいね（記録を始める前のもの。数えない）
   const old = await note(me, "きのうの投稿", 7200);
@@ -11855,7 +11895,7 @@ test("端末内の統計：自分の投稿と、開いているあいだに届�
   await publish(fan, { kind: 7, content: "🔥", tags: [["e", mine.id], ["p", me.pk]] });
   await publish(fan, { kind: 1, content: "いいですね", tags: [["e", mine.id, "", "root"], ["p", me.pk]] });
   const request = finalizeEvent({ kind: 9734, created_at: now(), content: "", tags: [["p", me.pk], ["e", mine.id], ["amount", "21000"]] }, fan.sk);
-  await publish(fan, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(21)], ["description", JSON.stringify(request)]] });
+  await publish(ZAPPER, { kind: 9735, tags: [["p", me.pk], ["e", mine.id], ["bolt11", fakeBolt11(21)], ["description", JSON.stringify(request)]] });
   await until(async () => (await totals()).posts === 1, "投稿を数えていない", 15_000);
   await until(async () => (await totals()).reactions === 2, "いいねと返信を数えていない（2 になるはず）", 15_000);
   await until(async () => (await totals()).satsIn === 21, "もらった Zap を数えていない", 15_000);
@@ -15818,7 +15858,8 @@ const react4Like = (from, target, content = "+", extra = [], ago = 0) => publish
 /** Zap の受領（kind 9735）。投稿・瓶（e）への Zap。comment はひとこと */
 function react4Zap(from, to, eventId, sats, comment = "") {
   const request = finalizeEvent({ kind: 9734, created_at: now(), content: comment, tags: [["p", to.pk], ["e", eventId], ["amount", String(sats * 1000)]] }, from.sk);
-  return publish(from, { kind: 9735, tags: [["p", to.pk], ["e", eventId], ["bolt11", fakeBolt11(sats)], ["description", JSON.stringify(request)]] });
+  // 受け取る人の Lightning アドレスのサーバー（ZAPPER）が書いた受領にする（zapProfile）
+  return zapProfile(to).then(() => publish(ZAPPER, { kind: 9735, tags: [["p", to.pk], ["e", eventId], ["bolt11", fakeBolt11(sats)], ["description", JSON.stringify(request)]] }));
 }
 
 test("反応・燃える投稿（初期オン）：反応の数でくすぶり中・のろし中・大炎上の段階が出る。オフにすると前からの「のろし中」だけ", async () => {
@@ -16106,7 +16147,7 @@ test("反応・割り勘 Zap（初期オフ）：Zap の画面から人を足し
 test("反応・投げ銭の瓶（初期オフ）：自分のプロフィールに瓶（NIP-75 の kind 9041）を置き、瓶への Zap がたまる（同じリクエストは 1 回）。しまえる", async () => {
   const me = user("e2e-jar-me");
   const fan = user("e2e-jar-fan");
-  await profile(me);
+  await zapProfile(me);
   await profile(fan);
   const page = await open(me, { play: { zapJar: true } });
   await goInApp(page, `/user/${me.pk}`);
@@ -16129,8 +16170,8 @@ test("反応・投げ銭の瓶（初期オフ）：自分のプロフィール�
   // 瓶への Zap（同じ Zap リクエストを包み直した受領は 1 回だけ数える）
   const request = finalizeEvent({ kind: 9734, created_at: now(), content: "がんばれ", tags: [["p", me.pk], ["e", goal.id], ["amount", "300000"]] }, fan.sk);
   const receipt = { kind: 9735, tags: [["p", me.pk], ["e", goal.id], ["bolt11", fakeBolt11(300)], ["description", JSON.stringify(request)]] };
-  await publish(fan, receipt);
-  await publish(fan, { ...receipt, created_at: now() + 1 });
+  await publish(ZAPPER, receipt);
+  await publish(ZAPPER, { ...receipt, created_at: now() + 1 });
   await until(async () => (await raised.textContent().catch(() => "")) === "300 / 1,000 sats（30%）", "瓶への Zap がたまらない（同じリクエストを 2 回数えていないか）", 20_000);
   await shotIf(page, "react4-jar");
   // ほかの人のプロフィールからも見える
