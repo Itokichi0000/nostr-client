@@ -5,6 +5,7 @@
 
 ## いまの状態
 
+- **2026-12-11 追記**：落ちたわけは `NoroshiTorBoot.m` の `configuration.proxyConfigurations`（Swift からしか使えない）。`NoroshiTorProxyConfig.swift` に移して、Mac で実機向け・シミュレーター向けの組み立てが通った（CLAUDE.md 10-121 章）。下の 1〜3 は済み。残りは 4（実機で「Tor でつながっています」になるか）
 - main は `6c38b81`（PR #118 で Tor の第 2・3 段、PR #119 で App Store の審査の文書が入った）
 - main に入ったあと、EAS Workflows（`.eas/workflows/testflight.yml`）が動いた。点検・型を計る・同じ型のビルドを探す、は通り、ネイティブが変わったので「ビルドする（ネイティブが変わった）」に進んで **error で落ちた**（2026-12-10）。TestFlight には送られていない（前の版はそのまま）
 - クラウドからは Expo のログを見られなかった。落ちたわけは、まだわかっていない

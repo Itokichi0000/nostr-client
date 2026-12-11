@@ -14,7 +14,7 @@
 #import "NoroshiTorBoot.h"
 
 #import <CFNetwork/CFNetwork.h>
-#import <Network/Network.h>
+#import <objc/message.h>
 #import <objc/runtime.h>
 
 NSString *const NoroshiTorEnabledKey = @"noroshi.tor.enabled";
@@ -25,19 +25,12 @@ static BOOL NoroshiTorActive = NO;
 
 static void NoroshiTorApplyProxy(NSURLSessionConfiguration *configuration) {
   if (!NoroshiTorActive || configuration == nil) return;
+  // iOS 17 からの SOCKSv5 は Swift からしか付けられない（NoroshiTorProxyConfig.swift）
   BOOL applied = NO;
-  if (@available(iOS 17.0, *)) {
-    nw_endpoint_t endpoint = nw_endpoint_create_host("127.0.0.1", "39050");
-    nw_proxy_config_t proxy = endpoint != nil ? nw_proxy_config_create_socksv5(endpoint) : nil;
-    if (proxy != nil) {
-      // Tor につながらないとき、ふつうの道へ逃がさない
-      nw_proxy_config_set_failover_allowed(proxy, false);
-      nw_proxy_config_add_excluded_domain(proxy, "localhost");
-      nw_proxy_config_add_excluded_domain(proxy, "127.0.0.1");
-      nw_proxy_config_add_excluded_domain(proxy, "::1");
-      configuration.proxyConfigurations = @[ proxy ];
-      applied = YES;
-    }
+  Class proxyConfig = NSClassFromString(@"NoroshiTorProxyConfig");
+  SEL applySel = NSSelectorFromString(@"applyToConfiguration:port:");
+  if (proxyConfig != Nil && [proxyConfig respondsToSelector:applySel]) {
+    applied = ((BOOL (*)(id, SEL, NSURLSessionConfiguration *, uint16_t))objc_msgSend)(proxyConfig, applySel, configuration, NoroshiTorSocksPort);
   }
   if (!applied) {
     configuration.connectionProxyDictionary = @{
