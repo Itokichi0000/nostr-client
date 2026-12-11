@@ -20,11 +20,15 @@ description: |
   - Zap（NIP-57・NWC）、絵文字・スタンプ
   - 安全：知らない人の返信をたたむ、DM のリクエスト、ミュート、通報
   - ログイン：Amber などの署名アプリ（NIP-55）・リモート署名（NIP-46）なら、秘密鍵を Noroshi に渡さずに使えます
-  - Google のライブラリ（Firebase・Play Install Referrer）は入っていません。ソースは MIT で公開しています
+  - Google のライブラリ（Firebase・Play サービス・Play Install Referrer）も、追跡・解析の部品も入っていません。ソースは MIT で公開しています
+  - アプリを開いても、開発者や Expo のサーバーには何も送りません（アップデートは Zapstore から届きます）。外のサービスにつながる機能（リンクのプレビュー・ブロック高）はオフで始まり、使うときだけ設定でオンにします。翻訳で Google 翻訳は開きません
 
   Noroshi is a Nostr client with a Japanese and English interface. Use a signer app such as Amber
   (NIP-55) or a remote signer (NIP-46) so Noroshi never holds your private key.
-  This build contains no Google libraries (no Firebase, no Play Install Referrer). Source code is MIT-licensed.
+  This build contains no Google libraries (no Firebase, no Play Services, no Play Install Referrer) and no trackers or analytics.
+  It sends nothing to the developer or to Expo when you open it — updates come through Zapstore.
+  Features that contact third-party services (link previews, block height) start switched off, and translation never opens Google Translate.
+  Source code is MIT-licensed.
 license: MIT
 tags: [nostr, social, messaging, japanese]
 icon: ./assets/icon/icon-512.png

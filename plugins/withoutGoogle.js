@@ -18,6 +18,9 @@ const FCM_SERVICE = "expo.modules.notifications.service.ExpoFirebaseMessagingSer
 // 中身はないが Zapstore は名前で Google の部品と見なすので外す（古い Android ではふつうのファイル選択になる）
 const GMS_MODULE_DEPS = "com.google.android.gms.metadata.ModuleDependencies";
 const REMOVED_SERVICES = [FCM_SERVICE, GMS_MODULE_DEPS];
+// 本番では使わない権限。React Native の開発用の画面（ほかのアプリの上に重ねる）のためにライブラリが足す。
+// Zapstore の利用者は権限を見て選ぶので、Zapstore 版からは外す
+const REMOVED_PERMISSIONS = ["android.permission.SYSTEM_ALERT_WINDOW"];
 
 const GRADLE = `
 ${MARK}（plugins/withoutGoogle.js が足す。Zapstore 用の APK に Google のライブラリを入れない）
@@ -41,6 +44,8 @@ const withoutGoogle = (config) => {
     app["meta-data"] = (app["meta-data"] ?? []).filter((m) => !m.$?.["android:name"]?.startsWith("com.google.firebase."));
     app.service = (app.service ?? []).filter((s) => !REMOVED_SERVICES.includes(s.$?.["android:name"]));
     for (const name of REMOVED_SERVICES) app.service.push({ $: { "android:name": name, "tools:node": "remove" } });
+    manifest["uses-permission"] = (manifest["uses-permission"] ?? []).filter((p) => !REMOVED_PERMISSIONS.includes(p.$?.["android:name"]));
+    for (const name of REMOVED_PERMISSIONS) manifest["uses-permission"].push({ $: { "android:name": name, "tools:node": "remove" } });
     return c;
   });
   return config;
@@ -48,3 +53,4 @@ const withoutGoogle = (config) => {
 
 module.exports = withoutGoogle;
 module.exports.GROUPS = GROUPS;
+module.exports.REMOVED_PERMISSIONS = REMOVED_PERMISSIONS;

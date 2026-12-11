@@ -6,6 +6,7 @@
 // 本文を外へ送るのは、押したときだけ。自動で訳すのは、端末の中で訳せるとき（auto）と、サーバーを選んで自動で訳すを
 // 自分でオンにしたとき（autoServer）だけ。秘密鍵（nsec など）の入った本文は、どこにも送らない。訳す先は画面の言葉（日本語・英語）
 import { create } from "zustand";
+import { ZAPSTORE_BUILD } from "./zapstoreBuild";
 
 import { getLang, t } from "@/i18n";
 import { onMemoryPressure } from "./memoryTrim";
@@ -197,6 +198,11 @@ function failureMessage(f: TranslateFailure, status?: number): string {
 const SECRET_MESSAGE = () => t("秘密鍵の入った投稿は、外の翻訳に送りません");
 
 function openGoogle(id: string, text: string, from?: string) {
+  // Zapstore 版は Google 翻訳を開かない（src/lib/zapstoreBuild.ts）
+  if (ZAPSTORE_BUILD) {
+    set(id, { state: "error", message: t("この版では Google 翻訳を使いません。設定の「投稿の翻訳」で翻訳サーバー（LibreTranslate・DeepL など）を入れると訳せます") });
+    return;
+  }
   if (findSecret(text)) {
     set(id, { state: "error", message: SECRET_MESSAGE() });
     return;
