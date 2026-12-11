@@ -3632,10 +3632,12 @@ DM：
 - `relaunch` は本人が押したとき（オンにした・「開き直す」）だけ呼ぶ。起動のときに自動で呼ばない（開き直し続ける）
 - tor.xcframework の版を上げるときは、`plugins/withTorFramework.js` の版・大きさ・SHA-256（iCepa の Package.swift の checksum と同じ）を書き換える。Android は `modules/noroshi-tor/android/build.gradle` の tor-android の版。どちらも出てから 2 週間たったものにする
 - 確かめ：`npm run check:native` の「Tor（iPhone・Android）：…」（守りを外すと失敗することを確かめた）、`npm run test:unit`
+- **`NSURLSessionConfiguration.proxyConfigurations`（iOS 17 の SOCKSv5）は Objective-C から見えない**（Network の Swift の拡張にしかなく、NSURLSession.h に書かれていない）。ObjC で書くと組み立てが止まる（2026-12-10・11 の EAS のビルドが 3 回これで落ちた）。付けるのは `NoroshiTorProxyConfig.swift`、`NoroshiTorBoot.m` はクラスの名前で探して呼ぶ（Swift の見出しを import しない）。Swift でしか使えない Apple の API を ObjC から呼ぶときは同じ形にする
+- iPhone のネイティブを直したら、この Mac で `xcodebuild … -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build` が通ることを確かめてから push する（EAS のビルドは 1 回 20 分ほどかかり、落ちても TestFlight は前の版のまま）
 
 【要確認】（作業環境では Android・iPhone の組み立ても実機も動かせず、ネイティブのコードは一度も組み立てていない。Kotlin だけ、本物の部品を相手に組み立てが通った）：
 
-- iPhone：EAS のビルド（main に入ると自動）が通るか。ObjC・Swift の組み立て、`-ltor` のリンク、Network.framework の SOCKS の関数名（`nw_proxy_config_create_socksv5` など、iOS 17）
+- iPhone：2026-12-11 に、この Mac で実機向け（署名なし）・シミュレーター向けの組み立てが通った。シミュレーター（iOS 27）で Tor をオンにして開くと、落ちずに通信が 127.0.0.1:39050 の SOCKS に向かい、アプリの中の Tor が待ち受けた。「Tor でつながっています」になるまでと、実機（TestFlight）はまだ確かめていない
 - Android：`bash scripts/android.sh` で組み立てが通るか（kotlin-stdlib を外したところ・proguard）
 - オンにして開き直す → 進みが上がって「Tor でつながっています」になり、リレー・画像が Tor を通るか。つながる前・失敗したあとに、ふつうの道の接続・名前の問い合わせ（DNS）が出ないか
 - Android：tor-android は Tor の入口（SOCKS 9050・HTTP 8118）を端末の中に開くので、同じ端末のほかのアプリもこの Tor を使える。つなぎ直しで前の Tor が止まりきらないと落ちるおそれ（4 秒待つ）

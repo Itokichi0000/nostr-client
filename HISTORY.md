@@ -2032,3 +2032,15 @@ GitHub の issue #114（アプリに Tor を内蔵）・#115（Tor を通って�
 - Android の Tor の部品（tor-android 0.4.9.17）が API 37 での組み立てを求めるので、`android.compileSdkVersion` を 37 にした（targetSdk は変えていない）。これまで Android は最後まで組み立てられていなかった
 - README を短くし、開発・ビルド・配布の手順（前の 1〜8 章）は章の番号のまま `docs/development.md` に移した。`AGENTS.md` の頭に Noroshi の決まりを足した。`INSTALL.md` に TestFlight の公開リンクを載せた
 - main にブランチ保護（PR を通す・強制 push と削除の禁止。持ち主は除く）
+
+## iPhone の組み立てが Tor の部品で止まっていたのを直した（2026-12-11）
+
+12/10 から、main に入るたびに TestFlight の自動のビルドが失敗していました（3 回）。Tor の部品（`modules/noroshi-tor/ios/NoroshiTorBoot.m`）が、iOS 17 からの SOCKS の設定（`proxyConfigurations`）を Objective-C から書いていたためです。この設定は Swift からしか使えません。
+
+| 直したところ | 内容 |
+| --- | --- |
+| `NoroshiTorProxyConfig.swift`（新しく足した） | SOCKSv5（127.0.0.1:39050）を URLSession の設定に付ける。Tor につながらないときにふつうの道へ逃がさない・このパソコンだけは通さない、は前と同じ |
+| `NoroshiTorBoot.m` | 上の Swift をクラスの名前で探して呼ぶ。付けられないとき（iOS 16）は前と同じ `connectionProxyDictionary` |
+
+この Mac で、iPhone 本体向けとシミュレーター向けの組み立てが初めて最後まで通りました。シミュレーターで Tor をオンにして開くと、落ちずに通信が Tor の入口へ向かうことを確かめました。
+
