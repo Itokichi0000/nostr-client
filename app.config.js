@@ -130,6 +130,9 @@ module.exports = ({ config }) => {
     ios: { ...config.ios, bundleIdentifier },
     android: { ...config.android, package: androidPackage },
     extra: { ...config.extra, buildId: buildId(), ...(noGoogle ? { noGoogle: true } : {}) },
+    // Zapstore 版は Expo の更新サーバー（u.expo.dev）に問い合わせない。開くたびに第三者へ届く通信になり、
+    // Zapstore が確かめた APK と違うコードをあとから届けられる形にもなるため（2026-12-11）。直しは APK を出し直して届ける
+    ...(noGoogle ? { updates: { enabled: false, checkAutomatically: "NEVER" } } : {}),
     // withoutGoogle は先頭に置く（後ろのプラグインほど先に動くので、expo-notifications が足した FCM の meta-data を最後に消せる）
     plugins: [...(noGoogle ? [withoutGoogle] : []), withUnusedPurposes, ...(config.plugins ?? []), withSceneDelegate, withNfcMeetIntent, withAndroidCompileSdk, withTorFramework, ...(pushEnabled ? [] : [withoutPush])],
   };

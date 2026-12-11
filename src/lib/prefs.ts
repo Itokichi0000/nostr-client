@@ -12,6 +12,7 @@ import { kv } from "./kv";
 import { isProfileLayoutPref, type ProfileLayoutPref } from "./profileLayout";
 import type { AppTone } from "./tone";
 import type { LangPref } from "@/i18n";
+import { ZAPSTORE_BUILD } from "./zapstoreBuild";
 
 /** 広場（ホームのタブ）に集まる人：フォローの人・日本語のリレーの人 */
 export type PlazaSource = "follow" | "japanese";
@@ -269,7 +270,7 @@ export const usePrefs = create<Prefs>()(
       setLastFeed: (lastFeed) => set({ lastFeed }),
       zapAmount: 21,
       setZapAmount: (zapAmount) => set({ zapAmount }),
-      linkPreviews: true,
+      linkPreviews: !ZAPSTORE_BUILD,
       setLinkPreviews: (linkPreviews) => set({ linkPreviews }),
       globalRelay: "wss://yabu.me",
       setGlobalRelay: (globalRelay) => set({ globalRelay }),
@@ -282,7 +283,7 @@ export const usePrefs = create<Prefs>()(
       setShowReplies: (showReplies) => set({ showReplies }),
       zapFireworks: true,
       setZapFireworks: (zapFireworks) => set({ zapFireworks }),
-      blockMeteors: true,
+      blockMeteors: !ZAPSTORE_BUILD,
       setBlockMeteors: (blockMeteors) => set({ blockMeteors }),
       quickReaction: { label: "+" },
       setQuickReaction: (quickReaction) => set({ quickReaction }),

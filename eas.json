@@ -26,7 +26,8 @@
         "buildType": "apk"
       },
       "env": {
-        "NOROSHI_NO_GOOGLE": "1"
+        "NOROSHI_NO_GOOGLE": "1",
+        "EXPO_PUBLIC_ZAPSTORE": "1"
       }
     },
     "production": {

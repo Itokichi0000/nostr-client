@@ -2,6 +2,7 @@
 // 「翻訳のしかた」：端末の中（初期）・LibreTranslate（URL・API キーは任意）・DeepL（API キー）・Google 翻訳を開く。
 // どこへ本文を送るかは、カードの下にいつも 1 行で出す。API キーは src/lib/translateKeys.ts（Keychain・Web はメモリだけ）
 import { useEffect, useState } from "react";
+import { ZAPSTORE_BUILD } from "@/lib/zapstoreBuild";
 import { Platform, Pressable, View } from "react-native";
 
 import { getLang, t } from "@/i18n";
@@ -110,15 +111,20 @@ function useServerHost(): string {
 }
 
 /** 選べる翻訳のしかた（名前は出すところで t() で訳す） */
-const BACKENDS: { id: TranslateBackend; label: string }[] = [
+const ALL_BACKENDS: { id: TranslateBackend; label: string }[] = [
   { id: "device", label: "端末の中（初期）" }, // i18n-ignore（出すところで t() で訳す）
   { id: "libre", label: "LibreTranslate" },
   { id: "deepl", label: "DeepL" },
   { id: "external", label: "Google 翻訳を開く" }, // i18n-ignore（出すところで t() で訳す）
 ];
+// Zapstore 版は Google 翻訳を出さない（lib/zapstoreBuild.ts）
+const BACKENDS = ALL_BACKENDS.filter((b) => !(ZAPSTORE_BUILD && b.id === "external"));
 
 function backendDesc(id: TranslateBackend, onDevice: boolean): string {
-  if (id === "device") return onDevice ? t("このブラウザの中で訳します。本文はどこにも送りません") : t("この端末では訳せないので、Google 翻訳を開きます");
+  if (id === "device") {
+    if (onDevice) return t("このブラウザの中で訳します。本文はどこにも送りません");
+    return ZAPSTORE_BUILD ? t("この端末では訳せません。翻訳サーバーを入れると訳せます") : t("この端末では訳せないので、Google 翻訳を開きます");
+  }
   if (id === "libre") return t("自分で立てたサーバーなど、URL を入れて使います");
   if (id === "deepl") return t("DeepL の API キーを入れて使います");
   return t("いつもブラウザで Google 翻訳を開きます");
@@ -134,7 +140,9 @@ function BackendCard() {
     backend === "device"
       ? onDevice
         ? t("本文はどこにも送りません（このブラウザの中で訳します）")
-        : t("「翻訳する」を押すと Google 翻訳を開きます（そのとき本文が Google に送られます）")
+        : ZAPSTORE_BUILD
+          ? t("本文はどこにも送りません（この端末では訳せません）")
+          : t("「翻訳する」を押すと Google 翻訳を開きます（そのとき本文が Google に送られます）")
       : backend === "external"
         ? t("「翻訳する」を押すと Google 翻訳を開きます（そのとき本文が Google に送られます）")
         : host

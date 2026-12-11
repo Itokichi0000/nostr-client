@@ -27,6 +27,25 @@ Noroshi は Android で FCM（プッシュ）も Play Install Referrer も使っ
 
   何も出なければよい
 
+## プライバシーのための Zapstore 版だけの違い（2026-12-11）
+
+Zapstore の利用者は Google を避け、プライバシーを重く見る人が多い。Zapstore 版（`android-apk`）だけ、次のようにしている。
+
+| 何を | どうしたか | どこで |
+| --- | --- | --- |
+| Expo の更新サーバー（u.expo.dev） | つながない（`updates.enabled: false`・確かめない）。開くたびに第三者へ届く通信になり、Zapstore が確かめた APK と違うコードをあとから届けられる形にもなるため。直しは APK を出し直して届ける | `app.config.js` |
+| 使わない権限（`SYSTEM_ALERT_WINDOW`） | 外す（React Native の開発用の画面のためにライブラリが足すもの） | `plugins/withoutGoogle.js` |
+| 外のサービスに自動でつながる機能 | オフで始める：リンクのプレビュー（開いた人の IP が相手のサイトにわかる）・新しいブロックで流れ星（mempool.space に毎分）。設定でオンにできる | `src/lib/prefs.ts`（`EXPO_PUBLIC_ZAPSTORE`） |
+| 翻訳 | Google 翻訳を開かない（設定にも出さない）。翻訳サーバー（LibreTranslate・DeepL）を入れたときだけ訳す | `src/lib/translate.ts`・`TranslateSettings.tsx` |
+
+- 印は `eas.json` の `EXPO_PUBLIC_ZAPSTORE=1`（JavaScript で読むのは `src/lib/zapstoreBuild.ts` だけ）。iPhone・Web・Mac は今までどおり
+- 前の版から更新した人の設定（リンクのプレビューなど）は、保存してあるものをそのまま使う（変わるのは新しく入れた人の初期値だけ）
+- 確かめ方：APK のマニフェストに `expo.modules.updates.ENABLED` が false、`EXPO_UPDATE_URL` と `SYSTEM_ALERT_WINDOW` がないこと
+
+  ```bash
+  aapt2 dump xmltree app.apk --file AndroidManifest.xml | grep -E 'updates.ENABLED|EXPO_UPDATE_URL|SYSTEM_ALERT'
+  ```
+
 ## 毎回の手順
 
 1. 版を上げる：`app.json` の `version`（**版の番号は本人が決める**）。Android の versionCode は `eas.json` の `autoIncrement` が上げる
