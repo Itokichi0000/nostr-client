@@ -198,8 +198,20 @@ table.cmp{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:
 .store p{color:var(--ink-soft);margin-top:6px}
 .chip{font-size:.75rem;font-weight:800;padding:2px 10px;border-radius:999px;background:var(--ink);color:#fff}
 .chip.wait{background:#ffe0b3;color:var(--ink)}
-.store .btn{margin-top:16px}
+.store{display:flex;flex-direction:column;align-items:flex-start}
+.store .btn{margin-top:auto}
+.store p{margin-bottom:16px}
 .also{margin-top:22px;color:var(--ink);font-size:1.08rem}
+/* オープンソース */
+.oss{background:#fff;border-top:2.5px solid var(--ink)}
+.oss .eyebrow{color:#6a4cf0}
+.pts{list-style:none;padding:0;margin:32px 0 0;display:grid;gap:12px}
+.pts li{background:var(--cream);border:2.5px solid var(--ink);border-radius:18px;padding:16px 18px}
+.pts h3{display:flex;align-items:center;gap:10px;font-size:1.22rem;line-height:1.45}
+.pts h3 svg{flex:none;width:30px;height:30px;padding:5px;border-radius:50%;background:var(--violet);border:2px solid var(--ink)}
+.pts p{color:var(--ink-soft);margin-top:8px;padding-left:40px;font-size:1.08rem;line-height:1.6}
+.oss .acts2{margin-top:26px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.oss .note{color:var(--ink-soft);font-size:1rem;line-height:1.6;margin-top:16px}
 
 /* ---------- 下 ---------- */
 footer{background:var(--ink);color:#d7d1e3;padding:56px 0 calc(48px + env(safe-area-inset-bottom))}
@@ -247,6 +259,7 @@ dialog.pf[open]{animation:pfin .28s cubic-bezier(.2,.8,.2,1.2)}
   .cmp tbody th svg{display:inline-block;vertical-align:-6px;margin:0 10px 0 0}
   .cmp td::before{display:inline-block;vertical-align:-5px;margin:0 10px 0 0}
   .qa{grid-template-columns:1fr 1fr}
+  .pts{grid-template-columns:1fr 1fr}
   .kgrid{gap:22px}
   .key{padding:24px}
 }
@@ -259,7 +272,8 @@ dialog.pf[open]{animation:pfin .28s cubic-bezier(.2,.8,.2,1.2)}
   .frow{grid-template-columns:1.1fr .9fr;gap:56px}
   .qa{grid-template-columns:repeat(3,1fr)}
   .frow:nth-child(even) .pic{order:2}
-  .stores{grid-template-columns:1fr 1fr}
+  .stores{grid-template-columns:repeat(3,1fr)}
+  .pts{grid-template-columns:repeat(3,1fr)}
   .foot{grid-template-columns:1fr 1fr}
 }
 @media (prefers-reduced-motion:reduce){
@@ -281,6 +295,7 @@ dialog.pf[open]{animation:pfin .28s cubic-bezier(.2,.8,.2,1.2)}
       <a href="#start" data-i18n="navStart">はじめかた</a>
       <a href="#what" data-i18n="navWhat">Nostr って？</a>
       <a href="#faq" data-i18n="navFaq">よくある質問</a>
+<a href="#oss" data-i18n="navOss">オープンソース</a>
     </nav>
     <div class="bar-end">
       <label class="lang">
@@ -315,6 +330,7 @@ dialog.pf[open]{animation:pfin .28s cubic-bezier(.2,.8,.2,1.2)}
         <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><span data-i18n="f2">広告なし</span></li>
         <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><span data-i18n="f3">メールアドレス不要</span></li>
         <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><span data-i18n="f4">Android・iPhone・Web・Mac</span></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><span data-i18n="f5">オープンソース</span></li>
       </ul>
     </div>
     <div class="phone">
@@ -402,7 +418,7 @@ dialog.pf[open]{animation:pfin .28s cubic-bezier(.2,.8,.2,1.2)}
       <span class="eyebrow" data-i18n="startEye">はじめかた</span>
       <h2 class="h2" id="start-h" data-i18n="startH">3 ステップ、5 分で。</h2>
       <ol class="steps">
-        <li><span class="n">1</span><h3 data-i18n="s1h">アプリを入れる</h3><p data-i18n="s1p">Android は Zapstore、iPhone は TestFlight から</p></li>
+        <li><span class="n">1</span><h3 data-i18n="s1h">アプリを入れる</h3><p data-i18n="s1p">Android は Zapstore、iPhone は TestFlight。ブラウザならそのまま</p></li>
         <li><span class="n">2</span><h3 data-i18n="s2h">名前を決める</h3><p data-i18n="s2p">メールも電話番号もいりません</p></li>
         <li><span class="n">3</span><h3 data-i18n="s3h">フォローする</h3><p data-i18n="s3p">気になる人を見つけるだけ</p></li>
       </ol>
@@ -448,6 +464,24 @@ dialog.pf[open]{animation:pfin .28s cubic-bezier(.2,.8,.2,1.2)}
     </div>
   </section>
 
+  <!-- オープンソース -->
+  <section class="oss" id="oss" aria-labelledby="oss-h">
+    <div class="wrap">
+      <span class="eyebrow" data-i18n="ossEye">オープンソース</span>
+      <h2 class="h2" id="oss-h" data-i18n="ossH">コードは、<span class="mark b">ぜんぶ公開。</span></h2>
+      <p class="sub" data-i18n="ossSub">Noroshi は MIT ライセンスのオープンソースです。だれでも中身を読んで、確かめて、直せます。</p>
+      <ul class="pts">
+        <li><h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><span data-i18n="o1h">中身を確かめられる</span></h3><p data-i18n="o1p">鍵の扱いも、どこと通信するかも、コードを読めばわかります。</p></li>
+        <li><h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><span data-i18n="o2h">Google の部品なし</span></h3><p data-i18n="o2p">Zapstore 版の Android アプリは、Google のライブラリを外して作っています。</p></li>
+        <li><h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="9" r="2.5"/><path d="M6 8.5v7M18 11.5c0 3-3 4-7.5 5"/></svg><span data-i18n="o3h">いっしょに作れる</span></h3><p data-i18n="o3p">不具合の報告や改善の提案は、GitHub の Issue や Pull Request で受けつけています。</p></li>
+      </ul>
+      <div class="acts2">
+        <a class="btn primary" href="https://github.com/Itokichi0000/nostr-client" rel="noopener"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.95 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.6 9.6 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.85-2.34 4.7-4.57 4.94.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2z"/></svg><span data-i18n="ossBtn">GitHub でコードを見る</span></a>
+      </div>
+      <p class="note" data-i18n="ossMac">Mac アプリは、いまのところソースから作る形です（作り方は GitHub にあります）。</p>
+    </div>
+  </section>
+
   <!-- 入れる -->
   <section class="get" id="get" aria-labelledby="get-h">
     <div class="wrap">
@@ -463,6 +497,11 @@ dialog.pf[open]{animation:pfin .28s cubic-bezier(.2,.8,.2,1.2)}
           <h3>iPhone <span class="chip" data-i18n="giTag">TestFlight</span></h3>
           <p data-i18n="giP">TestFlight でテスト版を配信しています。</p>
           <a class="btn primary" href="https://testflight.apple.com/join/kmc6jt4E" rel="noopener"><span data-i18n="giBtn">TestFlight で入手</span></a>
+        </div>
+        <div class="store">
+          <h3>Web <span class="chip" data-i18n="gwTag">ブラウザ</span></h3>
+          <p data-i18n="gwP">入れなくても、ブラウザからすぐ使えます。パソコンでも。</p>
+          <a class="btn primary" href="https://nostr-client-umber.vercel.app" rel="noopener"><span data-i18n="gwBtn">ブラウザで開く</span></a>
         </div>
       </div>
       <p class="also" data-i18n="also">すでに Nostr を使っている人は、いまのアカウントや署名アプリでそのままログインできます。</p>
@@ -484,6 +523,8 @@ dialog.pf[open]{animation:pfin .28s cubic-bezier(.2,.8,.2,1.2)}
         <li><a href="#faq" data-i18n="navFaq">よくある質問</a></li>
         <li><a href="https://zapstore.dev/apps/com.matthew.noroshi" rel="noopener">Zapstore</a></li>
         <li><a href="https://testflight.apple.com/join/kmc6jt4E" rel="noopener">TestFlight</a></li>
+        <li><a href="https://nostr-client-umber.vercel.app" rel="noopener" data-i18n="fWeb">Web 版</a></li>
+        <li><a href="https://github.com/Itokichi0000/nostr-client" rel="noopener">GitHub</a></li>
         <li><a href="nostr:npub1p0fxutfpzsvxs0wc7gl5nt4p29j8wmkjrzaag4zx2yx0daljntdsrjkxzq" data-i18n="fFollow">Nostr でフォロー</a></li>
       </ul>
       <p style="margin-top:18px" data-i18n="fContact">Nostr での連絡先</p>
@@ -491,7 +532,7 @@ dialog.pf[open]{animation:pfin .28s cubic-bezier(.2,.8,.2,1.2)}
         <img src="https://npub1p0fxutfpzsvxs0wc7gl5nt4p29j8wmkjrzaag4zx2yx0daljntdsrjkxzq.blossom.band/81d8b10925fb8f7d6e9430a7eec09b0465ee267d14f835c35f99ff893a4db5fb.jpg" alt="" width="48" height="48" loading="lazy">
         <span><b>まちゅまちゅ</b><small data-i18n="pfSee">プロフィールを見る</small></span><span class="go" aria-hidden="true">›</span>
       </button>
-      <p class="fine" style="margin-top:18px">© Noroshi ・ MIT License</p>
+      <p class="fine" style="margin-top:18px">© Noroshi ・ <a href="https://github.com/Itokichi0000/nostr-client/blob/main/LICENSE" rel="noopener" style="color:inherit">MIT License</a></p>
     </div>
   </div>
 </footer>
@@ -540,7 +581,7 @@ dialog.pf[open]{animation:pfin .28s cubic-bezier(.2,.8,.2,1.2)}
     a4:"Compose screen",c4h:"Write",c4p:"Undo within 5 seconds of posting. Schedule posts, too.",
     moreL:"And more",m1:"Zaps (tips)",m2:"Stickers",m3:"Live streams",m4:"Translation",m5:"Mute",m6:"QR business card",
     startEye:"GET STARTED",startH:"3 steps, 5 minutes.",
-    s1h:"Install the app",s1p:"Zapstore on Android, TestFlight on iPhone",s2h:"Pick a name",s2p:"No email or phone number",s3h:"Follow people",s3p:"Just find someone you like",
+    s1h:"Install the app",s1p:"Android via Zapstore, iPhone via TestFlight, or just open it in your browser",s2h:"Pick a name",s2p:"No email or phone number",s3h:"Follow people",s3p:"Just find someone you like",
     faqEye:"FAQ",faqH:"Just 3 things people ask.",
     q1:"Does it cost money?",qa1:"<b>It's free.</b> No ads, either.",
     q2:"Do I need bitcoin?",qa2:"<b>No.</b> It's only used for Zaps (tips).",
@@ -559,7 +600,8 @@ dialog.pf[open]{animation:pfin .28s cubic-bezier(.2,.8,.2,1.2)}
     a5:"A profile shown as a business card",
     a6:"Constellation: friends linked like stars",
     fFollow:"Follow on Nostr",
-    pfSee:"See profile",pfRole:"Noroshi developer · official account",pfNpub:"Public key (npub)",pfLn:"Lightning address (Zap)",pfOpen:"Open in a Nostr app",pfWeb:"View in browser",pfClose:"Close"
+    pfSee:"See profile",pfRole:"Noroshi developer · official account",pfNpub:"Public key (npub)",pfLn:"Lightning address (Zap)",pfOpen:"Open in a Nostr app",pfWeb:"View in browser",pfClose:"Close",
+    navOss:"Open source",f5:"Open source",ossEye:"OPEN SOURCE",ossH:"All the code, <span class=\"mark b\">out in the open.</span>",ossSub:"Noroshi is open source under the MIT License. Anyone can read it, check it and improve it.",o1h:"See what it does",o1p:"How keys are handled and where it connects: it's all in the code.",o2h:"No Google parts",o2p:"The Android app on Zapstore is built without Google's libraries.",o3h:"Build it with us",o3p:"Report bugs or suggest changes through GitHub issues and pull requests.",ossBtn:"View the code on GitHub",ossMac:"The Mac app is built from source for now (instructions on GitHub).",gwTag:"Browser",gwP:"No install needed. Use it right in your browser, on a computer too.",gwBtn:"Open in browser",fWeb:"Web app"
   },
   zh:{
     skip:"跳到正文",navLabel:"本页导航",navWhat:"什么是 Nostr？",navFeat:"功能",navStart:"开始使用",navFaq:"常见问题",langLabel:"语言",barCta:"开始使用",
@@ -582,7 +624,7 @@ dialog.pf[open]{animation:pfin .28s cubic-bezier(.2,.8,.2,1.2)}
     a4:"发帖画面",c4h:"发帖",c4p:"发出后 5 秒内可以撤回，也能定时发布。",
     moreL:"还有",m1:"Zap（打赏）",m2:"贴纸",m3:"直播",m4:"翻译",m5:"静音",m6:"二维码名片",
     startEye:"开始使用",startH:"3 步，5 分钟。",
-    s1h:"安装应用",s1p:"Android 用 Zapstore，iPhone 用 TestFlight",s2h:"起个名字",s2p:"不需要邮箱和手机号",s3h:"关注别人",s3p:"找到感兴趣的人就行",
+    s1h:"安装应用",s1p:"Android 用 Zapstore，iPhone 用 TestFlight，或直接在浏览器中打开",s2h:"起个名字",s2p:"不需要邮箱和手机号",s3h:"关注别人",s3p:"找到感兴趣的人就行",
     faqEye:"常见问题",faqH:"只回答 3 个问题。",
     q1:"要花钱吗？",qa1:"<b>免费。</b>也没有广告。",
     q2:"没有比特币能用吗？",qa2:"<b>能用。</b>只有 Zap（打赏）时才用到。",
@@ -601,7 +643,8 @@ dialog.pf[open]{animation:pfin .28s cubic-bezier(.2,.8,.2,1.2)}
     a5:"以名片形式显示的个人主页",
     a6:"星座：朋友们像星星一样连在一起",
     fFollow:"在 Nostr 上关注",
-    pfSee:"查看个人主页",pfRole:"Noroshi 开发者・官方账号",pfNpub:"公钥（npub）",pfLn:"闪电地址（Zap）",pfOpen:"用 Nostr 应用打开",pfWeb:"在浏览器中查看",pfClose:"关闭"
+    pfSee:"查看个人主页",pfRole:"Noroshi 开发者・官方账号",pfNpub:"公钥（npub）",pfLn:"闪电地址（Zap）",pfOpen:"用 Nostr 应用打开",pfWeb:"在浏览器中查看",pfClose:"关闭",
+    navOss:"开源",f5:"开源",ossEye:"开源",ossH:"代码，<span class=\"mark b\">全部公开。</span>",ossSub:"Noroshi 是基于 MIT 许可证的开源软件。任何人都可以阅读、检查和改进它。",o1h:"可以检查内容",o1p:"密钥如何处理、与哪里通信，读代码就知道。",o2h:"不含 Google 组件",o2p:"Zapstore 上的 Android 应用在构建时去掉了 Google 的库。",o3h:"一起来做",o3p:"欢迎通过 GitHub 的 Issue 和 Pull Request 报告问题或提出改进。",ossBtn:"在 GitHub 上查看代码",ossMac:"Mac 应用目前需要从源码构建（方法见 GitHub）。",gwTag:"浏览器",gwP:"无需安装，在浏览器中即可使用，电脑上也行。",gwBtn:"在浏览器中打开",fWeb:"网页版"
   },
   ko:{
     skip:"본문으로",navLabel:"페이지 안내",navWhat:"Nostr란?",navFeat:"기능",navStart:"시작하기",navFaq:"자주 묻는 질문",langLabel:"언어",barCta:"시작하기",
@@ -624,7 +667,7 @@ dialog.pf[open]{animation:pfin .28s cubic-bezier(.2,.8,.2,1.2)}
     a4:"글쓰기 화면",c4h:"쓰기",c4p:"올린 뒤 5초 안에는 취소할 수 있어요. 예약 게시도.",
     moreL:"그 밖에도",m1:"Zap (후원)",m2:"스티커",m3:"라이브 방송",m4:"번역",m5:"뮤트",m6:"QR 명함",
     startEye:"시작하기",startH:"3단계, 5분이면 충분.",
-    s1h:"앱 설치하기",s1p:"Android는 Zapstore, iPhone은 TestFlight에서",s2h:"이름 정하기",s2p:"이메일도 전화번호도 필요 없어요",s3h:"팔로우하기",s3p:"관심 가는 사람을 찾기만 하면 돼요",
+    s1h:"앱 설치하기",s1p:"Android는 Zapstore, iPhone은 TestFlight, 브라우저라면 바로",s2h:"이름 정하기",s2p:"이메일도 전화번호도 필요 없어요",s3h:"팔로우하기",s3p:"관심 가는 사람을 찾기만 하면 돼요",
     faqEye:"자주 묻는 질문",faqH:"궁금한 것, 딱 3가지.",
     q1:"돈이 드나요?",qa1:"<b>무료예요.</b> 광고도 없어요.",
     q2:"비트코인이 없으면 못 쓰나요?",qa2:"<b>쓸 수 있어요.</b> Zap(후원)할 때만 써요.",
@@ -643,7 +686,8 @@ dialog.pf[open]{animation:pfin .28s cubic-bezier(.2,.8,.2,1.2)}
     a5:"명함처럼 보이는 프로필",
     a6:"별자리: 친구들이 별처럼 이어진 모습",
     fFollow:"Nostr에서 팔로우",
-    pfSee:"프로필 보기",pfRole:"Noroshi 개발자・공식 계정",pfNpub:"공개키 (npub)",pfLn:"라이트닝 주소 (Zap)",pfOpen:"Nostr 앱에서 열기",pfWeb:"브라우저에서 보기",pfClose:"닫기"
+    pfSee:"프로필 보기",pfRole:"Noroshi 개발자・공식 계정",pfNpub:"공개키 (npub)",pfLn:"라이트닝 주소 (Zap)",pfOpen:"Nostr 앱에서 열기",pfWeb:"브라우저에서 보기",pfClose:"닫기",
+    navOss:"오픈소스",f5:"오픈소스",ossEye:"오픈소스",ossH:"코드는 <span class=\"mark b\">모두 공개.</span>",ossSub:"Noroshi는 MIT 라이선스의 오픈소스예요. 누구나 읽고, 확인하고, 고칠 수 있어요.",o1h:"속을 확인할 수 있어요",o1p:"키를 어떻게 다루는지, 어디와 통신하는지 코드를 읽으면 알 수 있어요.",o2h:"Google 부품 없음",o2p:"Zapstore의 Android 앱은 Google 라이브러리를 빼고 만들어요.",o3h:"함께 만들어요",o3p:"버그 제보나 개선 제안은 GitHub의 Issue와 Pull Request로 받아요.",ossBtn:"GitHub에서 코드 보기",ossMac:"Mac 앱은 지금은 소스에서 직접 만드는 방식이에요 (방법은 GitHub에 있어요).",gwTag:"브라우저",gwP:"설치 없이 브라우저에서 바로 쓸 수 있어요. 컴퓨터에서도요.",gwBtn:"브라우저에서 열기",fWeb:"웹 버전"
   }};
   I18N.ja={copied:"コピーしました"};
   var HTML_LANG={ja:"ja",en:"en",zh:"zh-Hans",ko:"ko"};
