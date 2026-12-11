@@ -1,6 +1,4 @@
-# Noroshi（次の版）
-
-<!-- 版の番号（app.json の version）は、出す前に本人が決めて見出しに書く -->
+# Noroshi 0.2.0
 
 ソースを公開し、Google のライブラリを外しました。 / Source code is now public, and Google libraries are gone.
 
