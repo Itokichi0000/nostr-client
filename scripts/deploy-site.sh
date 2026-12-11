@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Noroshi の使い方の解説サイト（site/dist）を、Nostr（nsite）に上げる。自分の Mac で動かす。
+# Noroshi の紹介と使い方のサイト（site/dist。紹介は site/intro、使い方は /help/）を、Nostr（nsite）に上げる。自分の Mac で動かす。
 #
 #   bash scripts/deploy-site.sh npub1…（自分の npub）
 #
@@ -28,7 +28,7 @@ if ! command -v nsyte >/dev/null 2>&1; then
   exit 1
 fi
 
-echo "▶ 解説サイトを作っています（src/help/guide.json から）"
+echo "▶ サイトを作っています（site/intro と src/help/guide.json から）"
 node scripts/make-help-site.mjs
 
 cd site
@@ -44,6 +44,6 @@ cd "$ROOT"
 
 printf '{\n  "npub": "%s"\n}\n' "$NPUB" > src/config/helpSite.json
 echo
-echo "✓ 上げました：https://${NPUB}.nsite.lol/"
+echo "✓ 上げました：https://${NPUB}.nsite.lol/（紹介）・https://${NPUB}.nsite.lol/help/（使い方）"
 echo "  src/config/helpSite.json に npub を書きました。コミットしてアプリを作り直すと、左上の Noroshi からこのサイトが開きます"
 echo "  （署名した鍵と、ここで書いた npub が同じかを確かめてください。違うと、アプリからは開けません）"

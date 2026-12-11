@@ -1,0 +1,54 @@
+<!doctype html>
+<!-- X などに貼ったときのカードの画像（1200×630）の原本。node scripts/make-og-image.mjs で site/intro/img/og.jpg に書き出す -->
+<html lang="ja"><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{--sky:#4dd6ff;--sky-pale:#dff6ff;--ink:#17131f;--pink:#ff5fa2;--orange:#ff7a2f;--amber:#ffb347;--green:#7fd36b}
+*{box-sizing:border-box;margin:0}
+body{width:1200px;height:630px;overflow:hidden;position:relative;color:var(--ink);
+  font-family:"M PLUS Rounded 1c","Hiragino Maru Gothic ProN",sans-serif;font-weight:800;
+  background:var(--sky);background-image:radial-gradient(rgba(23,19,31,.13) 1.4px,transparent 1.6px);background-size:24px 24px}
+.left{position:absolute;left:68px;top:44px;width:680px}
+.brand{display:flex;align-items:center;gap:16px;font-size:38px}
+.brand img{width:62px;height:62px;border-radius:16px;border:3px solid var(--ink)}
+.kicker{display:inline-flex;align-items:center;gap:10px;margin-top:24px;font-size:22px;padding:8px 18px;border-radius:999px;background:#fff;border:3px solid var(--ink)}
+.kicker i{width:11px;height:11px;border-radius:50%;background:var(--orange)}
+h1{margin-top:16px;font-size:74px;line-height:1.16;letter-spacing:-.02em;white-space:nowrap}
+h1 span{display:inline;padding:0 .04em;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.m1{background:linear-gradient(transparent 55%,var(--pink) 55%,var(--pink) 92%,transparent 92%)}
+.m2{background:linear-gradient(transparent 55%,var(--amber) 55%,var(--amber) 92%,transparent 92%)}
+.lead{margin-top:14px;font-size:25px;line-height:1.5}
+.chips{display:flex;gap:10px;margin-top:18px;flex-wrap:nowrap}
+.chips span{font-size:21px;padding:7px 16px;border-radius:999px;background:#fff;border:3px solid var(--ink)}
+.chips .d{background:var(--ink);color:#fff}
+.duo{position:absolute;right:40px;top:44px;width:450px;height:560px}
+.ph{position:absolute;width:250px}
+.ph.back{left:6px;top:10px;transform:rotate(-6deg)}
+.ph.front{right:4px;bottom:0;transform:rotate(5deg)}
+.crop{position:relative;overflow:hidden;aspect-ratio:420/560;border-radius:26px;border:3.5px solid var(--ink);box-shadow:8px 8px 0 var(--ink);background:#ddd}
+.crop img{position:absolute;width:171.4%;left:-33.3%;bottom:0}
+.tag{display:inline-block;margin:0 0 -14px 16px;position:relative;z-index:1;transform:rotate(-4deg);font-size:19px;padding:4px 14px;border-radius:999px;color:#fff;border:3px solid var(--ink);background:var(--pink)}
+.tag.o{background:var(--orange)}
+.stk{position:absolute;z-index:2;font-size:20px;padding:6px 14px;border-radius:12px;border:3px solid var(--ink);box-shadow:4px 4px 0 var(--ink)}
+.s1{right:0;top:0;background:#ffd84d;transform:rotate(8deg)}
+.s2{left:-14px;bottom:120px;background:#fff;transform:rotate(-7deg)}
+.hill{position:absolute;bottom:-150px;border-radius:50%}
+.h1{left:-120px;width:620px;height:230px;background:var(--green)}
+.h2{left:360px;width:560px;height:200px;background:#5cc05a;bottom:-140px}
+</style></head>
+<body>
+<div class="hill h1"></div><div class="hill h2"></div>
+<div class="left">
+  <div class="brand"><img src="../intro/img/icon-512.png" alt="">Noroshi</div>
+  <div class="kicker"><i></i>オープンソースの Nostr クライアント</div>
+  <h1><span class="m1">かわいく、</span><br><span class="m2">自由につながる。</span></h1>
+  <p class="lead">ストーリーにスタンプ、焚き火の広場。<br>だれにも縛られない SNS を、もっと楽しく。</p>
+  <div class="chips"><span class="d">MIT</span><span>無料・広告なし</span><span>Android・iPhone・Web・Mac</span></div>
+</div>
+<div class="duo">
+  <div class="ph back"><span class="tag">ストーリー</span><div class="crop"><img src="../intro/img/01_home.jpg" alt=""></div></div>
+  <div class="ph front"><span class="tag o">焚き火の広場</span><div class="crop"><img src="../intro/img/02_plaza.jpg" alt=""></div></div>
+  <span class="stk s1">スタンプ</span>
+  <span class="stk s2">Kemuri</span>
+</div>
+</body></html>
