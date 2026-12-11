@@ -1,6 +1,6 @@
 # Noroshi の変更の記録
 
-日付ごとに、直したこと・足したことと、そのわけを古い順に並べています。使い方は [README](./README.md)、設計の決まりは `CLAUDE.md` の 10 章を見てください。
+日付ごとに、直したこと・足したことと、そのわけを古い順に並べています。使い方は [README](./README.md) と [docs/development.md](./docs/development.md)、設計の決まりは `CLAUDE.md` の 10 章を見てください。
 
 ## デザインの作り直し（2026-10-20）
 
@@ -2022,3 +2022,13 @@ GitHub の issue #114（アプリに Tor を内蔵）・#115（Tor を通って�
 
 - App Store に公開するための文書を `docs/app-store.md` にまとめた：載せる説明文・プロモーション用テキスト・キーワード（日本語と英語）、スクリーンショット、年齢制限、暗号の輸出の申告、App のプライバシー、審査メモ（英語の画面のボタン名）、断られやすいところ
 - Tor を入れたので、暗号の輸出の申告の答えを見直す必要があることを書いた（決めるのは本人）
+
+## ソースを公開した・Zapstore 版から Google のライブラリを外した（2026-12-11）
+
+- GitHub のリポジトリを公開した（MIT）。公開の前に、コードの全履歴・イシュー・PR・コメントに秘密の鍵やトークンがないことを確かめた
+- Zapstore の掲載ページに「Google services」「Shares data」「No source」の印が付き、利用者からもコメントで言われていた。Zapstore 用の Android の APK（EAS の `android-apk`）から、Firebase（FCM）と Play Install Referrer を外した（`plugins/withoutGoogle.js`）。どちらも Noroshi は使っていなかった。Android のプッシュの登録はこの APK ではしない（閉じているあいだの通知は自分の通知サーバー＋ntfy）
+- `zapstore.yaml` を main に入れ、ソースへのリンク（`repository`）と MIT を書いた
+- Android のパッケージ名 `com.matthew.noroshi`（Zapstore に出した名前）が main に入っていなかったので入れた
+- Android の Tor の部品（tor-android 0.4.9.17）が API 37 での組み立てを求めるので、`android.compileSdkVersion` を 37 にした（targetSdk は変えていない）。これまで Android は最後まで組み立てられていなかった
+- README を短くし、開発・ビルド・配布の手順（前の 1〜8 章）は章の番号のまま `docs/development.md` に移した。`AGENTS.md` の頭に Noroshi の決まりを足した。`INSTALL.md` に TestFlight の公開リンクを載せた
+- main にブランチ保護（PR を通す・強制 push と削除の禁止。持ち主は除く）

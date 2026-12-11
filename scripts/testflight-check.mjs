@@ -126,7 +126,7 @@ else if (/^\d+$/.test(String(eas.submit?.production?.ios?.ascAppId ?? ""))) ok(`
 else
   warn(
     "eas.json の submit.production.ios.ascAppId がない",
-    "push で動く TestFlight への送信は、聞き返せないのでこれが要る。App Store Connect → Noroshi → App 情報 の「Apple ID」（数字）を書く（README 3 章）",
+    "push で動く TestFlight への送信は、聞き返せないのでこれが要る。App Store Connect → Noroshi → App 情報 の「Apple ID」（数字）を書く（docs/development.md の 3 章）",
   );
 
 // ─── 手元とサーバーで中身の型が同じか ─────────────────────────
@@ -242,4 +242,4 @@ if (errors) {
   console.log(`× が ${errors} 件あります。直してから、もう一度 npm run testflight:check を実行してください。`);
   process.exit(1);
 }
-console.log("点検は通りました。npm run testflight でビルドして TestFlight に送れます（README の 3 章）。");
+console.log("点検は通りました。npm run testflight でビルドして TestFlight に送れます（docs/development.md の 3 章）。");

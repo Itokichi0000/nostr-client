@@ -234,7 +234,7 @@ else
   rm -f "$LOG"
   fail "入れられませんでした。${hint:+
 $hint}
-  （上の英語のメッセージは README の「うまくいかないとき」の表にも載っています）"
+  （上の英語のメッセージは docs/development.md の「うまくいかないとき」の表にも載っています）"
 fi
 if grep -Eqi "untrusted|has not been explicitly trusted|invalid code signature" "$LOG"; then
   echo

@@ -9,7 +9,7 @@
 # 手で動かす：npx eas-cli@27.11.0 workflow:run .eas/workflows/testflight.yml
 # 型が同じでもビルドし直す（TestFlight のビルドは 90 日で切れる）：npm run testflight:rebuild
 # 動かしたくないコミットは、メッセージに [eas skip] を入れる。
-# はじめの準備（GitHub とのつなぎ・App Store Connect の API キー・eas.json の ascAppId）は README の 3 章。
+# はじめの準備（GitHub とのつなぎ・App Store Connect の API キー・eas.json の ascAppId）は docs/development.md の 3 章。
 name: TestFlight に届ける
 
 on:

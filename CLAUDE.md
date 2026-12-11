@@ -3538,7 +3538,7 @@ DM：
 - **Web 版のログインの記録は、暗号化して置き終わるまで少しかかる**（`lib/sealedKv.ts`）。e2e でログインした直後に読み込み直す（`page.reload`・`page.goto`）ときは `waitLoginSaved(page)` を先に呼ぶ（`open()`・`loginWithNsec` は呼んである）。呼ばないと、ログイン画面に戻って「ホームが出ない」「投稿が出ない」で落ちる（#109 のあと、main で 26 件ほど落ちていた）
 - `check:native` は `expo-sqlite/kv-store` をはじめからメモリーでまねる（`@/lib/kv` を読むファイルが増えても落ちないように）。写真の確かめのにせの写真は、メタデータを消す処理（`stripMeta.ts`）が読める JPEG・GIF の形にする（`fakeImage`）
 - 写真の位置情報を取り除けない形（種類の情報のない写真・AVIF・読み方の珍しい JPEG など）は、iPhone・Android では `upload.ts` の `reencodeOnDevice` で JPEG に描き直してから、もう一度取り除く。描き直せないもの・動く GIF・動画は、今までどおりわけを出して送らない（取り除かずに送る道を作らない）
-- Zapstore に出す手順は `docs/zapstore.md`。**はじめて出す前に Android のパッケージ名を本番の名前にする**（いまは仮の `com.example.satsosnostr`）
+- Zapstore に出す手順は `docs/zapstore.md`。Android のパッケージ名は `com.matthew.noroshi`（2026-11-26 に決めた。2026-12-11 に main にも入れた。10-123 章）
 - **NDK のセッションの見張りは `src/nostr/sessionMonitor.ts` の `useSessionMonitor`**（@nostr-dev-kit/react の `useNDKSessionMonitor` を使わない）。expo-router 57.0.32 は、ログイン・ログアウトで Stack.Protected の出し分けが変わると `_layout` ごと作り直すことがあり、元の見張りはそのたびに保存したログインを読み直して、いま使っている署名者を置き換えていた（保存しない鍵が読み取り専用に戻り、足あと・既読が送れなかった）。読み込んだかどうかはファイルに持ち、ページを開いたときの 1 回だけ。@nostr-dev-kit/react を上げたら、元の見張りとの違いを見る。`_layout` の部品は作り直されることがある前提で、1 回だけの処理を部品の中（useRef・useState）に持たない
 - DM の封筒から取り出した中身を端末に書くのを遅らせる（まとめ書き）ときは、`lib/flushOnHide.ts` の `flushOnHide` に書く関数を渡す（ページを閉じる・裏に回るときに待たずに書く）。封筒は「処理済み」として先に残るので、書く前に消えると中身だけが二度と読み直されない（足あと・「見ました」・既読・親しい友達だけの Kemuri）
 - e2e：同じ画面の中で `goInApp` を続けて 2 回呼ぶ（`/settings` → `/settings?section=…`）ときは、1 回目の画面が出るのを待ってから。続けて送ると、あとの移動が届かない
@@ -3656,6 +3656,31 @@ DM：
 
 - 暗号の輸出の申告：Tor を入れたので、`usesNonExemptEncryption: false` のままでは正しくない可能性が高い。フランスを外して `true` にするか（おすすめ）、フランスの申告書を出すか、いまのままか（`docs/app-store.md` の 4）
 - 版の番号（いまは 0.1.0。App Store では 1.0.0 から始めるのがふつう）・年齢制限（18+ の見込み）・App のプライバシー（「収集していない」でよいか）
+
+### 10-123. ソースの公開・Zapstore 版から Google を外した・Android の組み立て（2026-12-11、ブランチ `claude/oss-zapstore`）
+
+本人の依頼「オープンソースにしましょう」「（公開したあとの残りを）全部進めて。Zapstore のコメントで言われたオープンソース対応なども」。リポジトリは本人の指示で公開にした（MIT。公開の前に、全履歴・イシュー・PR・コメントを Gitleaks と目で点検）。Zapstore の掲載ページに「Google services」「Shares data」「No source」の印があり、利用者のコメントでも言われていた。内容は HISTORY.md の「ソースを公開した・Zapstore 版から Google のライブラリを外した」。ライブラリは足していない。
+
+- Zapstore 用の APK（EAS の `android-apk`、`NOROSHI_NO_GOOGLE=1`）は `plugins/withoutGoogle.js` で、アプリに詰める部品（`*RuntimeClasspath`）から `com.google.firebase`・`com.google.android.gms`・`com.google.android.datatransport`・`com.android.installreferrer` を外し、`ExpoFirebaseMessagingService`・FCM の meta-data・expo-image-picker が足す Play 開発者サービスの目印（`com.google.android.gms.metadata.ModuleDependencies`、止まったままの service）をマニフェストから外す。手元で作った APK で、dex に定義された Google のクラスが 0 個・マニフェストに Google の名前がないこと・エミュレーター（API 37）で起動してはじめてのガイドが出ることを確かめた（Expo のコードの中に呼び出し先の名前としては残るが、呼ばない道なので落ちない）。入っていた経路は expo-notifications（firebase-messaging）と expo-application（installreferrer）の 2 つだけだった（`./gradlew :app:dependencies --configuration releaseRuntimeClasspath` で確かめた）
+- この APK では `extra.noGoogle` が立ち、`src/nostr/push.ts` が Android のプッシュの登録をしない（FCM のクラスを呼ぶと止まる）
+- `zapstore.yaml` を main に入れた（`repository`・`license: MIT`）。Android のパッケージ名 `com.matthew.noroshi`（c753833）が main に入っていなかったので入れた
+- Android の `compileSdkVersion` を 37 に（`app.config.js` の `withAndroidCompileSdk`）。tor-android 0.4.9.17 が求める。targetSdk は変えていない
+- README は短くし、前の 1〜8 章は章の番号のまま `docs/development.md` に移した。この文書の「README の N 章」は `docs/development.md` の N 章のこと
+- main にブランチ保護（PR を通す、承認は 0 人。強制 push・削除の禁止。管理者は除外）
+
+同じ不具合を作らないための決まり：
+
+- Google のライブラリ（`com.google.firebase`・`com.google.android.gms` など）を引くネイティブの部品を足したら、Zapstore 用の APK で外せるか・外して動くかを確かめる。確かめ方は `docs/zapstore.md`（APK の dex を `strings` で見る）
+- withoutGoogle のように、ほかのプラグインが足したものを消すプラグインは plugins の先頭に置く（後ろのものほど先に動く。10-48 章と同じ）
+- Android を手元で組み立てるときの Java は 17〜21（10-61 章）。この Mac では Android Studio の jbr が 25 なので、Gradle が取ってきた `~/.gradle/jdks/` の 17 を使った
+- `android/gradle.properties` を手で書き足さない（最後の行に改行がなく、前の設定とくっついて autolinking が止まった）。設定は `app.config.js` のプラグインで入れる
+- 状況を見るときは、先に `git fetch` して origin/main で見る（手元の main が古いまま話を進めてしまった）
+
+【要確認】：
+
+- 次の Zapstore の版の番号（`app.json` の `version`）と、出すかどうか
+- Zapstore 用の APK で、ログインしたあとアプリの中の通知（ローカル通知）が今までどおり出るか（エミュレーターでは起動まで確かめた）
+- ブランチ保護で困ることがないか（Claude のセッション・番頭が main に直接 push する流れはない）
 
 ---
 

@@ -1,3 +1,24 @@
+# Noroshi — AI エージェントへの決まり / Notes for AI agents
+
+Noroshi は Nostr のクライアントです（Expo / React Native ＋ EAS。iPhone・Android・Web・Mac アプリが同じコード。Tor の部品あり）。
+くわしい仕様・経緯・作業の決まりは [`CLAUDE.md`](./CLAUDE.md)（とても大きいので、見出しを検索して最後の章から読む）、
+変更の記録は [`HISTORY.md`](./HISTORY.md)、コードの地図は [`docs/review/ARCHITECTURE.md`](./docs/review/ARCHITECTURE.md)。
+
+Noroshi is a Nostr client (Expo / React Native + EAS; iPhone, Android, Web and a Mac app share one codebase; includes Tor).
+Project docs are written in Japanese. Reply to the user in the user's language.
+
+## このプロジェクトの決まり / Project rules
+
+- 返答はユーザーの言葉で（このリポジトリの持ち主には日本語）。 / Reply in the user's language (Japanese for the maintainer).
+- ネイティブのビルド（Xcode・Gradle）は持ち主の Mac で行う。手順は [`docs/notes/handoff-local-build.md`](./docs/notes/handoff-local-build.md)、Android は `scripts/android.sh`。 / Native builds run on the maintainer's Mac.
+- 暗号の輸出の申告（`app.json` の `ios.config.usesNonExemptEncryption`）と版の番号（`version`）は、変える前に必ず持ち主に聞く。 / Always ask before changing the export-compliance flag or the version number.
+- Android のパッケージ名 `com.matthew.noroshi` と、Zapstore 用 APK の署名の鍵は変えない（[`docs/zapstore.md`](./docs/zapstore.md)）。 / Never change the Android package name or the Zapstore signing key.
+- PR を作る前に、変更の内容を持ち主に見せる。 / Show the changes to the maintainer before opening a PR.
+- 秘密鍵（nsec）・NWC の接続文字列・API キーを、ログ・コード・Git に入れない。暗号処理を自分で書かない（NDK・nostr-tools など実績のあるライブラリを使う）。 / Never log or commit nsec, NWC strings or API keys; never hand-roll crypto.
+- 終わったと言う前に `npm run typecheck`・`npm run lint`・`npm run check:native`・`npm run test:unit` を通す。 / Run these checks before calling a task done.
+
+---
+
 This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
 
 ## Expo has changed — do not trust your training data
