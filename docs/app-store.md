@@ -10,7 +10,7 @@ TestFlight の外部テスト（ベータ審査）は通っています。ここ
 | --- | --- | --- |
 | 1 | 出すビルドを決める（Tor を入れたビルドは、実機で Tor をオン・オフして落ちないかを見てから） | TestFlight |
 | 2 | 【決める】暗号の輸出の申告（下の 4。Tor を入れたので、前の答えのままではおそらく正しくない） | `app.json` と App Store Connect |
-| 3 | 【決める】版の番号。いまは `0.1.0`。App Store では `1.0.0` から始めるのがふつう（`app.json` の `version`。変えると新しいビルドになる） | `app.json` |
+| 3 | 【決める】版の番号。いまは `0.2.0`（2026-12-11 に Zapstore に合わせて上げた）。App Store では `1.0.0` から始めるのがふつう（`app.json` の `version`。変えると新しいビルドになる） | `app.json` |
 | 4 | プライバシーポリシーと利用規約の URL が開けるか（`https://<Vercel の URL>/privacy.html`・`/terms.html`） | ブラウザ |
 | 5 | スクリーンショット（下の 2） | App Store Connect |
 | 6 | 説明文・キーワードなど（下の 1）、年齢制限（下の 3）、App のプライバシー（下の 5） | App Store Connect |

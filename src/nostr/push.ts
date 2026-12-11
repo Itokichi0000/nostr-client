@@ -49,6 +49,8 @@ export function pushConfigured(): boolean {
 
 async function getToken(): Promise<string | null> {
   if (!Device.isDevice) return null;
+  // Google のライブラリを外した Android の APK（Zapstore 用。plugins/withoutGoogle.js）では、FCM のトークンを取りに行くと止まる
+  if (Platform.OS === "android" && (Constants.expoConfig?.extra as { noGoogle?: boolean } | undefined)?.noGoogle) return null;
   // Android 13 以降は、通知のチャンネルがないと許可を聞く画面が出ない（Expo Push もこの "default" に届ける）
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync("default", {

@@ -1266,7 +1266,7 @@ export default function SettingsScreen() {
                       ? t("Web 版は、このページを開いているあいだだけ「通知」に新着が出ます（ブラウザのプッシュ通知は使いません）。")
                       : t("アプリを開いているあいだの通知は「通知」タブで見られます。")
                   }
-                  more={t("自分で通知サーバーを動かせる方は、ntfy というアプリで受け取れます（Noroshi のソースコードの server/ フォルダと README にやり方があります）。")}
+                  more={t("自分で通知サーバーを動かせる方は、ntfy というアプリで受け取れます（Noroshi のソースコードの server/ フォルダと docs/development.md の 4 章にやり方があります）。")}
                 >
                   <Row icon="bell" label={t("プッシュ通知は準備中です")} hint={t("いまは、アプリを開いているあいだだけ届きます")} />
                   {__DEV__ ? <Row icon="external" label={t("ntfy の使い方")} accessibilityRole="link" onPress={() => openUrl("https://docs.ntfy.sh/subscribe/phone/")} /> : null}

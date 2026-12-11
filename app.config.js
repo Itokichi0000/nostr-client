@@ -9,9 +9,11 @@
 // EAS Build で作るときは、コミットとビルドの種類を extra.buildId に入れる（設定 → アプリの情報 の「build」に出る）。
 const fs = require("node:fs");
 const path = require("node:path");
-const { withAndroidManifest, withAppDelegate, withFinalizedMod, withInfoPlist } = require("expo/config-plugins");
+const { withAndroidManifest, withAppDelegate, withFinalizedMod, withGradleProperties, withInfoPlist } = require("expo/config-plugins");
 // iPhone の Tor の本体（tor.xcframework）を prebuild のときに取ってきて確かめる（docs/notes/tor-native.md・CLAUDE.md 10-120 章）
 const withTorFramework = require("./plugins/withTorFramework");
+// Zapstore 用の Android の APK から Google のライブラリを外す（NOROSHI_NO_GOOGLE=1 のときだけ。plugins/withoutGoogle.js）
+const withoutGoogle = require("./plugins/withoutGoogle");
 
 // 名刺の交換の NFC カード（satsosnostr://meet/…）にかざすと、Android が Noroshi を開くように（2026-11-19。lib/nfc.ts）。
 // app.json の intentFilters は action の頭に android.intent.action. を付けてしまうので、ここで足す
@@ -28,6 +30,16 @@ const withNfcMeetIntent = (config) =>
         category: [{ $: { "android:name": "android.intent.category.DEFAULT" } }],
         data: [{ $: { "android:scheme": "satsosnostr", "android:host": "meet" } }],
       });
+    return c;
+  });
+
+// Android の Tor の部品（info.guardianproject:tor-android 0.4.9.17）は、API 37 で組み立てることを求める（2026-12-11）。
+// Expo の Gradle の設定は gradle.properties の android.compileSdkVersion を読む（targetSdk は変えない）
+const ANDROID_COMPILE_SDK = "37";
+const withAndroidCompileSdk = (config) =>
+  withGradleProperties(config, (c) => {
+    c.modResults = c.modResults.filter((p) => !(p.type === "property" && p.key === "android.compileSdkVersion"));
+    c.modResults.push({ type: "property", key: "android.compileSdkVersion", value: ANDROID_COMPILE_SDK });
     return c;
   });
 
@@ -111,12 +123,14 @@ module.exports = ({ config }) => {
   const pushEnabled = !!process.env.EXPO_PUBLIC_NOTIFY_SERVER_URL && process.env.NOROSHI_NO_PUSH !== "1";
   const bundleIdentifier = process.env.IOS_BUNDLE_ID || config.ios?.bundleIdentifier;
   const androidPackage = process.env.ANDROID_PACKAGE || config.android?.package;
+  const noGoogle = process.env.NOROSHI_NO_GOOGLE === "1";
 
   return {
     ...config,
     ios: { ...config.ios, bundleIdentifier },
     android: { ...config.android, package: androidPackage },
-    extra: { ...config.extra, buildId: buildId() },
-    plugins: [withUnusedPurposes, ...(config.plugins ?? []), withSceneDelegate, withNfcMeetIntent, withTorFramework, ...(pushEnabled ? [] : [withoutPush])],
+    extra: { ...config.extra, buildId: buildId(), ...(noGoogle ? { noGoogle: true } : {}) },
+    // withoutGoogle は先頭に置く（後ろのプラグインほど先に動くので、expo-notifications が足した FCM の meta-data を最後に消せる）
+    plugins: [...(noGoogle ? [withoutGoogle] : []), withUnusedPurposes, ...(config.plugins ?? []), withSceneDelegate, withNfcMeetIntent, withAndroidCompileSdk, withTorFramework, ...(pushEnabled ? [] : [withoutPush])],
   };
 };

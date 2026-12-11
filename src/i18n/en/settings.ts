@@ -693,7 +693,7 @@ const settings: Dict = {
   "ワンタップで付けるリアクション": "One-tap reaction",
   "この端末に保存した秘密鍵も消えます。控えた秘密鍵（nsec）がないと、このアカウントには二度とログインできません。まだなら、先に「秘密鍵を控える」で控えてください。\n\nこの端末の DM の記録と、送っていない予約も消えます。": "The secret key saved on this device will also be deleted. Without a backup of your secret key (nsec), you can never log in to this account again. If you haven't yet, back it up first with \"Back up secret key\".\n\nYour DM history on this device and unsent scheduled posts will also be deleted.",
   "ログアウトすると、この端末の秘密鍵・DM の記録・送っていない予約が消えます。秘密鍵の控えがないと、二度とログインできません。先に「秘密鍵を控える」を。": "Logging out deletes the secret key, DM history, and unsent scheduled posts on this device. Without a backup of your secret key, you can't log in again. Back it up first.",
-  "自分で通知サーバーを動かせる方は、ntfy というアプリで受け取れます（Noroshi のソースコードの server/ フォルダと README にやり方があります）。": "If you can run your own notification server, you can receive notifications with the ntfy app (see the server/ folder and README in Noroshi's source code).",
+  "自分で通知サーバーを動かせる方は、ntfy というアプリで受け取れます（Noroshi のソースコードの server/ フォルダと docs/development.md の 4 章にやり方があります）。": "If you can run your own notification server, you can receive notifications with the ntfy app (see the server/ folder and chapter 4 of docs/development.md in Noroshi's source code).",
   "プッシュ通知は準備中です": "Push notifications are coming soon",
   "いまは、アプリを開いているあいだだけ届きます": "For now, notifications arrive only while the app is open",
 };

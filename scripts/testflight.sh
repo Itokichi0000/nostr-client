@@ -222,7 +222,7 @@ else
     elif printf '%s' "$TAIL" | grep -qi "Apple Developer Program\|no team\|not a member"; then
       echo "  Apple Developer Program の登録が、まだ使えるようになっていないかもしれません" >&2
     elif printf '%s' "$TAIL" | grep -qiE "identifier.{0,120}not available"; then
-      echo "  アプリの ID（${BUNDLE}）がほかで使われています。README の 3 章「うまくいかないとき」を見てください" >&2
+      echo "  アプリの ID（${BUNDLE}）がほかで使われています。docs/development.md の 3 章「うまくいかないとき」を見てください" >&2
     elif printf '%s' "$TAIL" | grep -qi "credentials\|certificate\|provisioning"; then
       echo "  証明書・プロファイルの問題です。次で作り直せます：npx eas-cli@latest credentials --platform ios" >&2
     fi
