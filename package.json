@@ -82,6 +82,7 @@
   },
   "scripts": {
     "site:build": "node scripts/make-help-site.mjs",
+    "site:og": "node scripts/make-og-image.mjs",
     "site:deploy": "bash scripts/deploy-site.sh",
     "start": "expo start",
     "ios": "expo run:ios",

@@ -1,9 +1,20 @@
 {
-  "relays": ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net", "wss://yabu.me", "wss://r.kojira.io"],
-  "servers": ["https://blossom.primal.net", "https://blossom.band", "https://cdn.satellite.earth"],
+  "relays": [
+    "wss://relay.damus.io",
+    "wss://nos.lol",
+    "wss://relay.primal.net",
+    "wss://yabu.me",
+    "wss://r.kojira.io"
+  ],
+  "servers": [
+    "https://blossom.primal.net",
+    "https://blossom.band",
+    "https://cdn.satellite.earth"
+  ],
   "fallback": "/index.html",
   "publishProfile": false,
   "publishRelayList": false,
   "publishServerList": false,
-  "publishAppHandler": false
+  "publishAppHandler": false,
+  "bunkerPubkey": "0bd26e2d211418683dd8f23f49aea15164776ed218bbd45446510cf6f7f29adb"
 }
