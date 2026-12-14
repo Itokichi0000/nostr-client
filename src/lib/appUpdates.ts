@@ -34,7 +34,9 @@ export function appUpdateLabel(): string {
   if (!Updates.isEnabled) return "—";
   const when = Updates.createdAt;
   if (Updates.isEmbeddedLaunch || !when) return Updates.channel ? t("ビルドのまま（{channel}）", { channel: Updates.channel }) : t("ビルドのまま");
-  return t("{when} の更新（{id}）", { when: when.toLocaleString(getLang() === "en" ? "en-US" : "ja-JP"), id: Updates.updateId?.slice(0, 8) ?? "?" });
+  const label = t("{when} の更新（{id}）", { when: when.toLocaleString(getLang() === "en" ? "en-US" : "ja-JP"), id: Updates.updateId?.slice(0, 8) ?? "?" });
+  // 自分用（preview）とみんな用（production）のビルドを見分けるため、channel も出す
+  return Updates.channel ? `${label} · ${Updates.channel}` : label;
 }
 
 /** 根元（_layout.tsx）に 1 つ置く。取り終えたら知らせを出す */

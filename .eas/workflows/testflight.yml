@@ -2,9 +2,13 @@
 #
 #   1. 点検：型・Lint・iPhone だけの動きの点検（npm run typecheck・lint・check:native）。通らなければ何も届けない
 #   2. いまのコードの「中身の型」（runtimeVersion の fingerprint）を計る
-#   3. 同じ型の TestFlight のビルドが EAS にあるか
-#        ある → ビルドし直さずに EAS Update で届ける（数分。npm run update と同じもの）
-#        ない → ネイティブの部品・設定が変わったので、ビルドして TestFlight に送る（30〜60 分。npm run testflight と同じもの）
+#   3. 同じ型の TestFlight のビルドが EAS にあるか（自分用 preview と、みんな用 production の 2 つ）
+#        ある → ビルドし直さずに EAS Update で届ける（数分）。届けるのは自分用（channel preview）だけ
+#        ない → ネイティブの部品・設定が変わったので、ビルドして TestFlight に送る（30〜60 分）
+#
+# 外部テスターの人（channel production）には、ここからは何も届かない。
+#   JavaScript の直し：自分の iPhone（preview のビルド）で試してから npm run update:promote で届ける
+#   新しいビルド：App Store Connect で外部のグループに production のビルドを手で足す（今までどおり）
 #
 # 手で動かす：npx eas-cli@27.11.0 workflow:run .eas/workflows/testflight.yml
 # 型が同じでもビルドし直す（TestFlight のビルドは 90 日で切れる）：npm run testflight:rebuild
@@ -65,6 +69,16 @@ jobs:
       # 手元の npm run testflight で作っている途中のビルドがあれば、それを待つ
       wait_for_in_progress: true
 
+  get_preview_build:
+    name: 同じ型の自分用ビルドを探す
+    needs: [fingerprint]
+    type: get-build
+    params:
+      platform: ios
+      profile: preview
+      fingerprint_hash: ${{ needs.fingerprint.outputs.ios_fingerprint_hash }}
+      wait_for_in_progress: true
+
   build_ios:
     name: ビルドする（ネイティブが変わった）
     needs: [get_ios_build]
@@ -82,10 +96,29 @@ jobs:
       build_id: ${{ needs.build_ios.outputs.build_id }}
       profile: production
 
+  # 自分用（channel preview）のビルド。内部テストのグループにだけ置く。
+  # はじめて動いたとき（自分用のビルドがまだない）も、ここで作る
+  build_preview:
+    name: 自分用のビルドを作る（channel preview）
+    needs: [get_preview_build]
+    if: ${{ inputs.build || !needs.get_preview_build.outputs.build_id }}
+    type: build
+    params:
+      platform: ios
+      profile: preview
+
+  submit_preview:
+    name: 自分用のビルドを TestFlight に送る
+    needs: [build_preview]
+    type: submit
+    params:
+      build_id: ${{ needs.build_preview.outputs.build_id }}
+      profile: production
+
   update_ios:
-    name: ビルドし直さずに届ける（EAS Update）
-    needs: [get_ios_build]
-    if: ${{ !inputs.build && needs.get_ios_build.outputs.build_id }}
+    name: ビルドし直さずに自分用に届ける（EAS Update、channel preview）
+    needs: [get_preview_build]
+    if: ${{ !inputs.build && needs.get_preview_build.outputs.build_id }}
     type: update
     environment: production
     env:
@@ -95,5 +128,6 @@ jobs:
       # 設定 → アプリの情報 の「build」に出す（どの更新が入っているかを見分ける）
       EXPO_PUBLIC_BUILD_ID: "${{ substring(github.sha || 'manual', 0, 7) }} · 更新"
     params:
-      channel: production
+      # みんな用（production）には送らない。試してから npm run update:promote で写す
+      channel: preview
       platform: ios

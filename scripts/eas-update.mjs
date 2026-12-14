@@ -1,6 +1,8 @@
 // ビルドし直さずに、TestFlight の版へ新しい JavaScript を届ける（EAS Update）。
 //
-//   npm run update                       … iPhone（TestFlight）に届ける。説明はいまのコミットの 1 行目
+//   npm run update                       … 自分用（channel preview）の iPhone に届ける。説明はいまのコミットの 1 行目
+//   npm run update:promote               … 自分で試した preview の更新を、みんな（channel production）に写す
+//   npm run update -- --production       … 試さずに、みんな（channel production）へ直に送る
 //   npm run update -- "DM の直し"          … 説明を自分で書く
 //   npm run update -- --android          … Android（EAS の APK）にも届ける
 //   npm run update -- --force            … 同じ型のビルドが見つからなくても・main でなくても送る
@@ -20,7 +22,8 @@ const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
 const message = args.find((a) => !a.startsWith("--"));
 const platforms = flag("--android") ? ["ios", "android"] : ["ios"];
-const CHANNEL = "production";
+// はじめは自分用（preview）にだけ送る。外部テスターの人に届くのは、試してから npm run update:promote で写したときだけ
+const CHANNEL = flag("--production") ? "production" : "preview";
 
 const say = (s) => console.log(s);
 const stop = (s) => {
@@ -131,4 +134,5 @@ for (const platform of platforms) {
 say(`
 送りました。TestFlight の Noroshi を開くと裏で取りに行き、取り終えると「新しい版を読み込みました」が出ます
 （「いま切り替える」を押すか、次に開いたときに切り替わります）。入ったかは 設定 → アプリの情報 の「build」が ${commit} · 更新 になっているかで確かめられます。
+${CHANNEL === "preview" ? "届いたのは自分用（preview）のビルドだけです。試して大丈夫なら npm run update:promote で、みんなに届けます。" : "みんな（production）に届けました。"}
 まちがえたときは、前のコミットに戻してもう一度 npm run update を実行するか、npx eas-cli@27.11.0 update:rollback で戻せます。`);

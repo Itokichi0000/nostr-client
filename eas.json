@@ -30,6 +30,10 @@
         "EXPO_PUBLIC_ZAPSTORE": "1"
       }
     },
+    "preview": {
+      "extends": "production",
+      "channel": "preview"
+    },
     "production": {
       "channel": "production",
       "autoIncrement": true,

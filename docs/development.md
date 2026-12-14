@@ -292,7 +292,8 @@ node scripts/make-legal-pages.mjs
 
 **6. 次のビルドから**
 
-- JavaScript だけの直しは今までどおりです（EAS Update。審査なしで、外部テスターにも届きます）
+- JavaScript だけの直しは、まず自分用のビルド（channel preview）にだけ届きます。試して大丈夫なら `npm run update:promote` で外部テスターにも届けます（審査なし。下の「自分で試してから、みんなに届ける」）
+- 外部のグループに足すのは **production** のビルドです（preview のビルドは内部テストだけに置く）
 - **新しいビルドは、外部のグループには自動で入りません**（自動配信は内部テストだけ）。グループの「ビルド」の ＋ で足して出します。同じ版（`app.json` の `version`、いまは 0.1.0）のあいだは、審査が短いか、ありません。`version` を上げると、また最初の審査になります
 - 90 日の期限は外部テスターも同じです。60 日ほどで `npm run testflight:rebuild` → 外部のグループに足す
 - App Store に出すときに要る「App のプライバシー」「年齢制限」は、TestFlight だけなら求められません。聞かれたら：プライバシーは下の「外の人に配る前に」の 8、年齢制限は、人が書いたものを制限なく見られるので高めの年齢になります
@@ -377,12 +378,36 @@ App Store に公開するための準備（載せる説明文・キーワード�
 - TestFlight のビルドは 90 日で使えなくなります。それまでに新しい版を送ります
 - 開発ビルドを実機に入れたいときは `npx eas-cli@latest build --platform ios --profile development`
 
+### 自分で試してから、みんなに届ける（channel preview と production）
+
+TestFlight の Noroshi のビルドは 2 種類あります。どちらも同じアプリ・同じ版で、受け取る更新の channel だけが違います。
+
+| ビルド | channel | だれが入れるか | 更新が届くとき |
+| --- | --- | --- | --- |
+| 自分用（`eas.json` の `preview`） | preview | 内部テスト（自分）だけ | main に入ったとき（自動） |
+| みんな用（`eas.json` の `production`） | production | 外部テスター | `npm run update:promote` を実行したとき |
+
+1. main に入ると、JavaScript だけの直しは自分用のビルドにだけ届きます
+2. 自分の iPhone で試します（設定 → アプリの情報 の「build」がそのコミットか）
+3. 大丈夫なら：
+
+   ```bash
+   npm run update:promote
+   ```
+
+   自分用で動いていたものと同じ JavaScript を、束ね直さずに channel production へ写します。まちがえたときは `npx eas-cli@27.11.0 update:rollback --channel production`
+
+- **はじめの 1 回**：自分用のビルドがまだないので、main に入った最初の回は workflow が自分用のビルドを作って TestFlight に送ります（30〜60 分）。届いたら、TestFlight アプリの Noroshi →「以前のビルド」で、自分用（いちばん新しいビルド番号のもの）を入れます。内部テストには両方のビルドが届くので、入れ替わったときは設定 → アプリの情報 の「update」に出る channel（preview か production）で見分けます
+- 外部のグループには、今までどおり production のビルドだけを足します
+- 2 つのビルドは型（fingerprint）が同じになるようにしてあります（`preview` は `production` を `extends` し、違うのは channel だけ。channel は型に数えない）。`preview` に env を足さない
+
 ### ビルドし直さずに直しを届ける（`npm run update`）
 
 JavaScript だけの直し（画面・文言・動き・Nostr の処理など、ほとんどの直し）は、ビルドもベータ審査も通さずに届けられます（EAS Update）。
 
 ```bash
-npm run update
+npm run update                  # 自分用（channel preview）に届ける
+npm run update -- --production  # 試さずに、みんな（channel production）へ直に送る
 ```
 
 - コミットしてから実行します。説明は最後のコミットの 1 行目（`npm run update -- "DM の直し"` で自分で書ける）
@@ -452,8 +477,9 @@ main に入る → 点検（型・Lint・iPhone だけの動き）
   npm run testflight:rebuild
   ```
 
-- 手元の `npm run testflight`・`npm run update` も今までどおり使えます（同じビルド・同じ channel を使います）
-- 仲間（外部テスター）には、新しいビルドをグループに足して審査に出す手順が今までどおり要ります（EAS Update で届く直しは、審査なしで仲間にも届きます）
+- 手元の `npm run testflight`（production のビルド）・`npm run update`（preview に届ける）も使えます
+- 仲間（外部テスター）には、新しいビルドをグループに足して審査に出す手順が今までどおり要ります。JavaScript の直しは、自分で試してから `npm run update:promote` で届けます
+- ネイティブが変わったときは、production と自分用（preview）の 2 つのビルドを作ります（ビルドの回数が倍になります）
 
 ### 外の人に配る前に、本人がすること（リポジトリの外の守り）
 
