@@ -844,6 +844,19 @@ export default function SettingsScreen() {
                     />
                   </Card>
                 ) : null}
+                {/* かんたん表示（lib/simpleMode.ts）：はじめのうちはメニュー・見出しの機能をしぼる */}
+                <Card title={t("かんたん表示")} footer={t("自動では、フォローが 10 人になるまでメニューの機能をしぼり、見出しの表示をすっきりさせます。")}>
+                  <ChoiceRow
+                    label={t("かんたん表示")}
+                    options={[
+                      { id: "auto", label: t("自動") },
+                      { id: "on", label: t("いつも") },
+                      { id: "off", label: t("使わない") },
+                    ]}
+                    value={prefs.simpleMode}
+                    onChange={(id) => prefs.setSimpleMode(id)}
+                  />
+                </Card>
                 {/* 画面の言葉（src/i18n）。端末に合わせる・日本語・English */}
                 <Card title={t("言語")} footer={t("端末の言葉が日本語なら日本語、それ以外なら英語で出します")}>
                   <ChoiceRow

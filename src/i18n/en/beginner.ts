@@ -24,6 +24,13 @@ const beginner: Dict = {
   "鍵をまだ控えていません。控える": "Your key isn't backed up yet. Back it up",
   "鍵をまだ控えていません": "Your key isn't backed up yet",
   "この端末をなくすと、二度とログインできなくなります。「秘密鍵を控える」から控えてください": "If you lose this device, you can never log in again. Back it up from \"Back up private key\"",
+  "かんたん表示": "Simple mode",
+  "自動では、フォローが 10 人になるまでメニューの機能をしぼり、見出しの表示をすっきりさせます。": "In Auto, the menu shows only the basics and the header stays simple until you follow 10 people.",
+  "自動": "Auto",
+  "いつも": "Always",
+  "すべての機能を出す": "Show all features",
+  "すべて出す": "Show all",
+  "はじめのうちは、よく使う機能だけを並べています（フォローが 10 人になると全部出ます）": "While you're getting started, only the most-used features are shown (all appear once you follow 10 people)",
 };
 
 export default beginner;

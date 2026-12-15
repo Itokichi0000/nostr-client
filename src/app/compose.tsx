@@ -55,6 +55,7 @@ import {
 import { goBack } from "@/lib/nav";
 import { sendInBackground } from "@/components/compose/undoSend";
 import { useComposePlays } from "@/components/compose/play/host";
+import { useSimpleMode } from "@/lib/simpleMode";
 import { noteComposeTime } from "@/nostr/publishTimes";
 import { warmRemoteSigners } from "@/nostr/nip46";
 import { checkRelaysBeforeSending } from "@/nostr/relayHealth";
@@ -1035,6 +1036,10 @@ export default function ComposeScreen() {
   const compactTools = windowWidth < 560;
   // 「そのほか」（投稿の設定の一覧）を開いているか
   const [moreOpen, setMoreOpen] = useState(false);
+  // かんたん表示のあいだは「かざる・あそぶ」をたたむ（選んでいる札があれば出す）
+  const simple = useSimpleMode();
+  const [showPlay, setShowPlay] = useState(false);
+  const playOpen = !simple || showPlay || plays.chips.some((c) => c.active);
   // スマホの幅では、投票・閲覧注意の欄も入力欄と同じスクロールの中に置き（キーボードの下に隠れて届かなくならないように）、
   // 開いた欄・打ち始めた欄を見えるところまで動かす。spots は欄の上の位置（選択肢は投票の欄の中の位置）
   const scrollRef = useRef<ScrollView>(null);
@@ -1447,17 +1452,23 @@ export default function ComposeScreen() {
                       }}
                     />
                   ) : null}
-                  <Txt tone="sub" accessibilityRole="header" className="px-[16px] pt-[10px] text-[13px] font-bold">
-                    {t("かざる・あそぶ")}
-                  </Txt>
-                  <View className="flex-row flex-wrap px-[16px] pb-[4px] pt-[6px]" style={{ gap: 6 }}>
-                    <ZapSplitChip split={zapSplit} author={authorPubkey} />
-                    <DrawPlayTools place="row" att={att} owner={authorPubkey} Tool={OptionChip} />
-                    <DrawPlayTools place="chips" att={att} owner={authorPubkey} Tool={OptionChip} />
-                    {plays.chips.map((c) => (
-                      <OptionChip key={c.id} icon={c.icon} label={c.label} text={c.text} active={c.active} onPress={c.onPress} />
-                    ))}
-                  </View>
+                  {playOpen ? (
+                    <>
+                      <Txt tone="sub" accessibilityRole="header" className="px-[16px] pt-[10px] text-[13px] font-bold">
+                        {t("かざる・あそぶ")}
+                      </Txt>
+                      <View className="flex-row flex-wrap px-[16px] pb-[4px] pt-[6px]" style={{ gap: 6 }}>
+                        <ZapSplitChip split={zapSplit} author={authorPubkey} />
+                        <DrawPlayTools place="row" att={att} owner={authorPubkey} Tool={OptionChip} />
+                        <DrawPlayTools place="chips" att={att} owner={authorPubkey} Tool={OptionChip} />
+                        {plays.chips.map((c) => (
+                          <OptionChip key={c.id} icon={c.icon} label={c.label} text={c.text} active={c.active} onPress={c.onPress} />
+                        ))}
+                      </View>
+                    </>
+                  ) : (
+                    <MoreLink icon="smile" label={t("かざる・あそぶ")} onPress={() => setShowPlay(true)} />
+                  )}
                 </View>
               ) : null}
               <View className="flex-row items-center gap-[2px] py-[8px] pl-[6px] pr-[10px]">

@@ -638,7 +638,7 @@ async function open(u, { width = 390, height = 844, prefs, clock = false, locale
       // 投稿の見た目（theme/uiStyle.ts）：前からの確かめは、もちもち（カード・枠つきのボタン）で動かす。
       // はじめの値（シンプル）の確かめは、prefs に uiStyle を渡す（「投稿の見た目：…」）
       const design = { post: "design", actions: "design" };
-      if (!localStorage.getItem("sats-os-nostr.prefs")) localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: { undoSend: false, uiStyle: design, ...(p ?? {}) }, version: 1 }));
+      if (!localStorage.getItem("sats-os-nostr.prefs")) localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: { undoSend: false, simpleMode: "off", uiStyle: design, ...(p ?? {}) }, version: 1 }));
       // E2E_MARMOT_LOG=2：アプリの中の marmot-ts の記録も出す（E2E_CONSOLE=kind-445 と一緒に使う）
       if (p?.__marmotDebug) localStorage.setItem("debug", "marmot-ts:group-crypto");
       // 利用規約には同意したことにする（lib/terms.ts の TERMS_VERSION。同意の画面は「はじめて開くと」の確認で見る）
