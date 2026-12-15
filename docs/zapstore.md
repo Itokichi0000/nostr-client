@@ -1,7 +1,7 @@
 # Zapstore に Android 版を出す手順
 
 Android 版の Noroshi を [Zapstore](https://zapstore.dev)（Nostr で配るアプリの置き場）に出すときの手順です。
-掲載ページは https://zapstore.dev/apps/com.matthew.noroshi です（2026-12-01 に 0.1.0 を掲載）。
+掲載ページは https://zapstore.dev/apps/com.matthew.noroshi です（2026-12-01 に 0.1.0 を掲載。0.2.0 は出さずに 0.2.1 を出す）。
 道具の `zsp` は版で使い方が変わるので、実際に流す前に `zsp --help` と Zapstore の公式の案内でも確かめてください。
 
 ## 変えないもの
