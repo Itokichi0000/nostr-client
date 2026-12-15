@@ -45,6 +45,7 @@ import { displayName, formatNumber, npubOf, pubkeyFromInput } from "@/lib/format
 import { legalText } from "@/lib/terms";
 import { openUrl } from "@/lib/openUrl";
 import { usePlayFlags } from "@/lib/play/flags";
+import { markTip } from "@/lib/beginnerTips";
 import { DEFAULT_LAYOUT, MAX_ALERT_WORDS, NOTIFY_TYPES, usePrefs, type NotifyType } from "@/lib/prefs";
 import { usePrivacyLock } from "@/lib/privacyLock";
 import { APP_TONES } from "@/lib/tone";
@@ -726,6 +727,8 @@ export default function SettingsScreen() {
         onPress: async () => {
           try {
             const nsec = await keySigner!.exportNsec(confirmUnverifiedExport);
+            // 見せたら「控えていない」の札は外す（控えるかどうかは本人に任せる）
+            if (me) markTip(me, "keyNotBackedUp", false);
             Alert.alert(t("秘密鍵（nsec）"), `${nsec}\n\n${t("誰にも見せないでください。")}`, [
               { text: t("閉じる"), style: "cancel" },
               {

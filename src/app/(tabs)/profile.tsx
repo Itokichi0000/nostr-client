@@ -7,6 +7,7 @@ import { Pressable, View } from "react-native";
 import { Button } from "@/components/Button";
 import { ComposeFab, useHideOnScroll } from "@/components/ComposeFab";
 import { SignerBanner } from "@/components/account/SignerBanner";
+import { BackupBanner } from "@/components/beginner/BeginnerCards";
 import { useAccountSwitcher } from "@/components/account/switcher";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { MOTION, Squish } from "@/components/motion";
@@ -79,7 +80,12 @@ function MyProfile({ pubkey }: { pubkey: string }) {
         {/* 読み取り専用の知らせは一覧の上に置き、プロフィールと一緒にすべらせる（外に置くと、文字を大きくしたとき画面の大半を占めたままになった） */}
         <ProfileView
           pubkey={pubkey}
-          heading={<SignerBanner />}
+          heading={
+            <>
+              <SignerBanner />
+              <BackupBanner />
+            </>
+          }
           onScrolled={onScrolled}
           actions={
             <>

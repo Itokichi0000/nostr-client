@@ -31,6 +31,7 @@ import { HomeHeader } from "@/components/home/HomeHeader";
 import { useHomeDigest } from "@/components/home/homeDigest";
 import { SignerBanner } from "@/components/account/SignerBanner";
 import { StarterPeople } from "@/components/home/StarterPeople";
+import { HelloCard } from "@/components/beginner/BeginnerCards";
 import { ModeHost } from "@/components/modes/ModeHost";
 import { OnThisDayCard } from "@/components/scene2/OnThisDayCard";
 import { NoteList } from "@/components/NoteList";
@@ -475,6 +476,7 @@ export default function FeedScreen() {
         <View>
           <SignerBanner />
           {starter ? <StarterPeople /> : null}
+          <HelloCard />
           {/* 遊び機能（初期オン）：1 年前・2 年前…の今日の自分の投稿 */}
           <OnThisDayCard />
           <Campfires fires={fires} />

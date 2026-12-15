@@ -14,6 +14,16 @@ const beginner: Dict = {
   // ── ログインの 2 択
   "Nostr のアカウントでログイン": "Log in with a Nostr account",
   "ほかの Nostr のアプリで使っているアカウントがあれば、こちらから": "If you already use Nostr in another app, start here",
+  // ── 自己紹介・鍵の控え
+  "あとで控える（控えるまでマイページに印を出します）": "Back up later (a reminder stays on My page until you do)",
+  "はじめまして！Nostr をはじめました。よろしくお願いします。\n\n#はじめまして #introductions": "Hi! I just joined Nostr. Nice to meet you all.\n\n#introductions #hello",
+  "自己紹介を投稿する": "Post an introduction",
+  "自己紹介のカードを閉じる": "Close the introduction card",
+  "自己紹介をしてみよう": "Introduce yourself",
+  "#はじめまして を付けて投稿すると、新しく来た人を探している人に見つけてもらえます": "Posts tagged #introductions are easy to find for people welcoming newcomers",
+  "鍵をまだ控えていません。控える": "Your key isn't backed up yet. Back it up",
+  "鍵をまだ控えていません": "Your key isn't backed up yet",
+  "この端末をなくすと、二度とログインできなくなります。「秘密鍵を控える」から控えてください": "If you lose this device, you can never log in again. Back it up from \"Back up private key\"",
 };
 
 export default beginner;
