@@ -78,7 +78,10 @@ export function useAttachments(server: string, initial: UploadedMedia[] = [], si
       })
       .catch((e: unknown) => {
         feedback.error();
-        patch(key, { status: "failed", error: e instanceof Error ? e.message : String(e) });
+        const error = e instanceof Error ? e.message : String(e);
+        patch(key, { status: "failed", error });
+        // わけを出す（前は幕に「もう一度」だけで、なぜ置けなかったかが見えなかった。2026-12-15 本人の報告）
+        toast(t("写真を置けませんでした：{error}", { error }), "error", { ms: 12000 });
       })
       .finally(() => {
         if (flights.current.get(key) === flight) flights.current.delete(key);
