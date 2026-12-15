@@ -454,6 +454,7 @@ const profile: Dict = {
   "ほか {n} 個のリレー": (v) => `${plural(v.n, "more relay", "more relays")}`,
   // 添付（components/compose/Attachments.tsx）
   "添付は {n} つまでです": "You can attach up to {n}",
+  "写真を置けませんでした：{error}": "Couldn't upload the photo: {error}",
   "画像か動画を落としてください": "Drop an image or video",
   "目の見えない人の読み上げや、画像が読めないときに出る説明です": "Read aloud for blind users and shown when the image can't load",
   "例：夕焼けの丘で上がる狼煙": "e.g. A smoke signal rising from a hill at sunset",
