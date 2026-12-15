@@ -30,6 +30,7 @@ import { PhotoGrid } from "@/components/home/PhotoGrid";
 import { HomeHeader } from "@/components/home/HomeHeader";
 import { useHomeDigest } from "@/components/home/homeDigest";
 import { SignerBanner } from "@/components/account/SignerBanner";
+import { StarterPeople } from "@/components/home/StarterPeople";
 import { ModeHost } from "@/components/modes/ModeHost";
 import { OnThisDayCard } from "@/components/scene2/OnThisDayCard";
 import { NoteList } from "@/components/NoteList";
@@ -466,17 +467,20 @@ export default function FeedScreen() {
     ),
     [],
   );
+  // まだ誰もフォローしていないとわかったら（読み込み待ちで出さない）、最近よく書いている人をまとめてフォローできるように
+  const starter = follows.size === 0 && (waited || knownEmptyContacts(me));
   const listHeader = useMemo(
     () =>
       feed === "follow" ? (
         <View>
           <SignerBanner />
+          {starter ? <StarterPeople /> : null}
           {/* 遊び機能（初期オン）：1 年前・2 年前…の今日の自分の投稿 */}
           <OnThisDayCard />
           <Campfires fires={fires} />
         </View>
       ) : undefined,
-    [feed, fires],
+    [feed, fires, starter],
   );
   const noFollows = follows.size === 0;
   // はじめての人（フォロー 0 人）は、まず日本語のタイムラインを眺めて、気になる人を見つけられるように（すぐ結果の出るほうを主のボタンに）。

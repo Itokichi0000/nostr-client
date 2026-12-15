@@ -229,6 +229,10 @@ export default function LoginScreen() {
   // 「新しく作る」は、一度開いたら画面を離れるまで置いたままにする
   // （ほかの方式を見て戻ったときに、控えている途中の鍵が黙って別の鍵に変わらないように。鍵はメモリの中だけで、端末には書かない）
   const [createStarted, setCreateStarted] = useState(false);
+  // はじめての人に、ログインの方式（5 つ）を最初から並べない。「作る」と「持っている」の 2 択にして、
+  // 持っている人が押したときに方式を出す（アカウントを追加するとき・ブラウザ拡張が入っているときは、はじめから出す）
+  const [showMethods, setShowMethods] = useState(false);
+  const methodsOpen = adding || showMethods || (withExtension && ext);
   const creating = mode === "create";
   const scrollToCreate = () => {
     if (!wantScroll.current || createY.current === null) return;
@@ -517,6 +521,21 @@ export default function LoginScreen() {
 
               {gate ? (
                 <TermsGate />
+              ) : !methodsOpen ? (
+                <View className="items-center gap-[8px] px-[24px] pb-[6px] pt-[10px]">
+                  <Button
+                    size="lg"
+                    icon="key"
+                    label={t("Nostr のアカウントでログイン")}
+                    onPress={() => {
+                      feedback.tap();
+                      setShowMethods(true);
+                    }}
+                  />
+                  <Txt tone="sub" className="text-center text-[11.5px] leading-[17px]">
+                    {t("ほかの Nostr のアプリで使っているアカウントがあれば、こちらから")}
+                  </Txt>
+                </View>
               ) : (
                 <>
                   {withExtension ? (
