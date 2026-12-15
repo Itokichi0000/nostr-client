@@ -7,6 +7,8 @@ import { useRef } from "react";
 import { Pressable, View } from "react-native";
 
 import { playFx } from "@/components/fx/fxBus";
+import { Txt } from "@/components/Txt";
+import { useSimpleMode } from "@/lib/simpleMode";
 import { explainReadonly, runAction } from "@/components/note/noteMenu";
 import { openSheet } from "@/components/overlay/ActionSheet";
 import { Icon } from "@/components/icons/Icon";
@@ -41,6 +43,7 @@ function Button({ me }: { me: string }) {
   const { colors } = useTheme();
   const canSign = useCanSign();
   const mine = useStatus(me);
+  const simple = useSimpleMode();
   const ref = useRef<View>(null);
 
   const smoke = () =>
@@ -83,7 +86,7 @@ function Button({ me }: { me: string }) {
         accessibilityLabel={mine ? t("狼煙ボタン（いまの合図：{text}）", { text: mine.text }) : t("狼煙ボタン：合図をすぐ上げる")}
         hitSlop={8}
         onPress={open}
-        className="h-[30px] w-[30px] items-center justify-center rounded-full"
+        className={simple ? "h-[30px] flex-row items-center gap-[5px] rounded-full px-[10px]" : "h-[30px] w-[30px] items-center justify-center rounded-full"}
         style={{ backgroundColor: mine ? colors.soft : colors.chip }}
       >
         {/* ロゴ・投稿のボタンと同じ炎にしない（見出しに炎が並ぶと、投稿のボタンと取りちがえる）。合図が広がる波の絵に
@@ -92,6 +95,12 @@ function Button({ me }: { me: string }) {
         <View>
           <Icon name="live" size={16} tone={mine ? "accent" : "fg"} />
         </View>
+        {/* かんたん表示では、絵だけでは何かわからないので名前を付ける（見出しのリレーの札を出さないぶん、幅がある） */}
+        {simple ? (
+          <Txt className="text-[12px] font-bold" numberOfLines={1} maxFontSizeMultiplier={1.15} tone={mine ? "accent" : "fg"}>
+            {t("合図")}
+          </Txt>
+        ) : null}
         {mine ? (
           <View
             pointerEvents="none"
