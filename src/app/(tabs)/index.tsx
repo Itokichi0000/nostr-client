@@ -1,3 +1,4 @@
+import { useTipDone } from "@/lib/beginnerTips";
 import { countRender } from "@/nostr/diagnostics";
 import { getReplyTag, NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { useFollows } from "@nostr-dev-kit/react";
@@ -243,7 +244,9 @@ export default function FeedScreen() {
     return () => clearTimeout(id);
   }, []);
   // まだ誰もフォローしていないあいだは、フォローをもとにするタブ（おすすめ・ハイライト）は中身がないので出さない
-  const noFollowYet = follows.size === 0 && (waited || knownEmptyContacts(me));
+  // このアプリで作ったばかりのアカウント（印は作ったときに付く）は、フォロー一覧を待たずに決める
+  const createdHere = useTipDone(me, "newAccount") && !!me;
+  const noFollowYet = follows.size === 0 && (waited || createdHere || knownEmptyContacts(me));
   const homeFeeds = useMemo(
     () => (noFollowYet ? savedOrder.filter((id) => !FOLLOW_BASED_FEEDS.has(id)) : savedOrder),
     [savedOrder, noFollowYet],

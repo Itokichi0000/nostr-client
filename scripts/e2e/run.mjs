@@ -18177,6 +18177,46 @@ test("Tor：ブラウザの Web 版では使えないこと（Tor Browser で開
   return page;
 });
 
+test("はじめての人：鍵を「あとで控える」で始めると、ホームに自己紹介のカード、マイページに控える札が出る。フォロー 0 人のあいだ、おすすめ・ハイライトのタブは出さない", async () => {
+  const page = await openFresh();
+  await page.getByText("はじめての方：アカウントを作る").filter({ visible: true }).first().click();
+  await page.getByLabel("名前", { exact: true }).fill("あとで控える人");
+  await page.getByText("鍵を作る").click();
+  await page.getByLabel("鍵を暗号化するパスワード").fill("e2e-password-123");
+  await page.getByLabel("パスワードをもう一度").fill("e2e-password-123");
+  await page.getByRole("button", { name: /^あとで控える/ }).click();
+  await until(() => visible(page, "自己紹介をしてみよう"), "作ったばかりのホームに、自己紹介のカードが出ない", 15_000);
+  for (const tab of ["おすすめ", "ハイライト"]) {
+    if ((await page.getByRole("tab", { name: tab, exact: true }).filter({ visible: true }).count()) > 0) throw new Error(`フォロー 0 人なのに「${tab}」のタブがある`);
+  }
+  // 自己紹介のカードは閉じられる
+  await page.getByLabel("自己紹介のカードを閉じる").filter({ visible: true }).first().click();
+  await until(async () => !(await visible(page, "自己紹介をしてみよう")), "自己紹介のカードが閉じない");
+  await goInApp(page, "/profile");
+  await until(() => visible(page, "鍵をまだ控えていません"), "マイページに、控えていない印が出ない", 10_000);
+  await page.getByLabel("鍵をまだ控えていません。控える").filter({ visible: true }).first().click();
+  await until(() => visible(page, /秘密鍵を控える/), "控える札を押しても、アカウントの設定が開かない");
+  return page;
+});
+
+test("かんたん表示：オンのあいだ、メニューはよく使う機能だけ。さがすと奥の機能も出て、「すべて出す」で全部並ぶ。設定で切り替えられる", async () => {
+  const me = user("e2e-simple-me");
+  await profile(me);
+  const page = await open(me, { prefs: { simpleMode: "on" } });
+  await goInApp(page, "/me");
+  await until(() => visible(page, "ブックマーク"), "メニューにブックマークが出ない", 10_000);
+  if (await visible(page, "足あと")) throw new Error("かんたん表示なのに、メニューに足あとがある");
+  await page.getByLabel("すべての機能を出す").filter({ visible: true }).first().click();
+  await until(() => visible(page, "足あと"), "「すべて出す」を押しても、足あとが出ない");
+  // 設定：かんたん表示を「いつも」に戻すと、また絞る
+  await goInApp(page, "/settings?section=look");
+  await until(() => visible(page, "かんたん表示"), "設定にかんたん表示が出ない");
+  await page.getByRole("radio", { name: "かんたん表示：いつも" }).filter({ visible: true }).first().click();
+  await goInApp(page, "/me");
+  await until(async () => (await visible(page, "ブックマーク")) && !(await visible(page, "足あと")), "「いつも」にしても、メニューが絞られない");
+  return page;
+});
+
 // ↑ ここより上に足す（遊び機能の確認）
 
 async function main() {
