@@ -13,6 +13,7 @@ import { ZapCharge } from "@/components/zap/ZapCharge";
 import { TextField } from "@/components/TextField";
 import { Txt } from "@/components/Txt";
 import { ZapInvoices } from "@/components/zap/ZapInvoices";
+import { ZapIntro } from "@/components/zap/ZapIntro";
 import { ZapSplitList } from "@/components/zap/ZapSplitList";
 import { SplitZapLink } from "@/components/zap/SplitZapLink";
 import { ScreenOverlays } from "@/components/overlay/ScreenOverlays";
@@ -308,6 +309,7 @@ export default function ZapSheet() {
               </Pressable>
             </View>
 
+            <ZapIntro show={!walletReady && wallet.status !== "loading"} />
             {!walletReady ? (
               <View className="mx-[16px] mb-[10px] flex-row items-center gap-[10px] rounded-[16px] rounded-bl-[6px] bg-chip px-[12px] py-[10px]">
                 <Icon name="zap" size={16} tone={wallet.status === "error" ? "hot" : "sub"} />

@@ -31,6 +31,10 @@ const beginner: Dict = {
   "すべての機能を出す": "Show all features",
   "すべて出す": "Show all",
   "はじめのうちは、よく使う機能だけを並べています（フォローが 10 人になると全部出ます）": "While you're getting started, only the most-used features are shown (all appear once you follow 10 people)",
+  "Zap ってなに？": "What's a Zap?",
+  "Zap は、ビットコインの小さな投げ銭です。sats（サッツ）は 1 億分の 1 ビットコインで、21 sats はだいたい数円です": "A zap is a small bitcoin tip. A sat is one hundred-millionth of a bitcoin; 21 sats is just a few cents",
+  "送るには、ライトニングに対応したウォレットのアプリ（Wallet of Satoshi・Alby・Phoenix など）が要ります。下の「Zap する」を押すと請求書ができるので、そのアプリで払えます。設定 → ウォレットでつなぐと、押すだけで送れます": "To send one you need a Lightning wallet app (Wallet of Satoshi, Alby, Phoenix, etc.). Tap “Zap” below to get an invoice you can pay with that app, or connect it under Settings → Wallet to zap with one tap",
+  "送ったお金は戻せません。金額を確かめてから送ってください": "Sent zaps can't be undone. Check the amount before sending",
 };
 
 export default beginner;

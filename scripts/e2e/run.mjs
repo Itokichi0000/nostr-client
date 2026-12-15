@@ -18217,6 +18217,27 @@ test("かんたん表示：オンのあいだ、メニューはよく使う機�
   return page;
 });
 
+test("はじめての人：ウォレットをつないでいない人が Zap の画面をはじめて開くと「Zap ってなに？」の案内が出て、閉じたら次から出ない", async () => {
+  const me = user("e2e-zapintro-me");
+  const friend = user("e2e-zapintro-friend");
+  await profile(me);
+  await lnProfile(friend, "friend@ln.example.com");
+  const post = await note(friend, "はじめての Zap", 60);
+  const page = await open(me);
+  await goInApp(page, `/zap?event=${post.id}`);
+  await until(() => visible(page, /ウォレットをつないでいません/), "Zap の画面が出ない", 15_000);
+  await until(() => visible(page, "Zap ってなに？"), "はじめての案内が出ない", 10_000);
+  if (!(await visible(page, /送ったお金は戻せません/))) throw new Error("戻せないことの注意がない");
+  await page.getByTestId("zap-intro").getByRole("button", { name: "わかった" }).click();
+  await until(async () => !(await visible(page, "Zap ってなに？")), "わかったを押しても案内が消えない", 5_000);
+  await goInApp(page, "/");
+  await goInApp(page, `/zap?event=${post.id}`);
+  await until(() => visible(page, /ウォレットをつないでいません/), "Zap の画面をもう一度開けない", 15_000);
+  await sleep(800);
+  if (await visible(page, "Zap ってなに？")) throw new Error("閉じた案内がまた出た");
+  return page;
+});
+
 // ↑ ここより上に足す（遊び機能の確認）
 
 async function main() {
