@@ -1499,7 +1499,7 @@ export default function ComposeScreen() {
               <Button
                 // 見える名前は短く（道具の名前と並べても 375 の幅に収まるように）、読み上げは今までの名前
                 accessibilityLabel={sendLabel}
-                label={sendLabel === t("のろしを上げる") ? tc("send", "上げる") : sendLabel}
+                label={sendLabel === t("のろしを上げる") ? tc("send", "投稿する") : sendLabel}
                 icon={sendAt ? "clock" : "flame"}
                 variant="primary"
                 size="md"

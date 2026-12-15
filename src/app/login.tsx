@@ -657,7 +657,7 @@ export default function LoginScreen() {
                     icon="key"
                     color={OPTION_COLORS.local}
                     title={onMac ? t("Mac に保存") : isWeb ? t("秘密鍵を入れる") : t("アプリ内保存")}
-                    summary={t("秘密鍵（nsec）を入れてログイン")}
+                    summary={t("秘密鍵（nsec1… で始まる文字列）を入れてログイン")}
                     body={
                       onMac
                         ? t("nsec を Mac のキーチェーンで守って保存し、アプリを開いたあと最初に使うときに Touch ID で確認します。")
@@ -727,7 +727,7 @@ export default function LoginScreen() {
                     icon="eye"
                     color={OPTION_COLORS.readonly}
                     title={t("読み取り専用")}
-                    summary={t("npub を入れて見るだけ")}
+                    summary={t("見るだけ（投稿・DM はできません）")}
                     body={t("npub を入れるだけで、タイムラインやプロフィールを見られます。投稿・DM・Zap はできません。")}
                     open={mode === "readonly"}
                     footer={statusFooter}

@@ -20,6 +20,7 @@ import { displayName } from "@/lib/format";
 import { shareText } from "@/lib/share";
 import { useAccount, useAccounts, useCanSign } from "@/nostr/account";
 import { t } from "@/i18n";
+import { useSimpleMode } from "@/lib/simpleMode";
 
 /**
  * 下の「マイページ」タブ：自分のプロフィールと投稿。
@@ -33,6 +34,7 @@ export default function ProfileTab() {
 
 function MyProfile({ pubkey }: { pubkey: string }) {
   const profile = useProfileValue(pubkey);
+  const simple = useSimpleMode();
   const name = displayName(profile, pubkey);
   const accounts = useAccounts();
   const openAccounts = useAccountSwitcher();
@@ -73,7 +75,7 @@ function MyProfile({ pubkey }: { pubkey: string }) {
         right={
           <View className="flex-row gap-[4px]">
             <HeadButton icon="qr" label={t("QR コード")} onPress={() => router.push(`/qr/${pubkey}`)} />
-            <HeadButton icon="gear" label={t("設定")} onPress={() => router.push("/settings")} />
+            <HeadButton icon="gear" label={t("設定")} withText={simple} onPress={() => router.push("/settings")} />
           </View>
         }
       >
@@ -101,7 +103,7 @@ function MyProfile({ pubkey }: { pubkey: string }) {
 }
 
 /** 見出しの右のアイコンのボタン。押すと沈み、離すとばねで戻る */
-function HeadButton({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
+function HeadButton({ icon, label, onPress, withText }: { icon: IconName; label: string; onPress: () => void; withText?: boolean }) {
   return (
     <Squish
       accessibilityRole="button"
@@ -109,9 +111,25 @@ function HeadButton({ icon, label, onPress }: { icon: IconName; label: string; o
       hitSlop={4}
       onPress={onPress}
       to={MOTION.pressIcon}
-      faceStyle={({ pressed }) => ({ height: 38, width: 38, alignItems: "center", justifyContent: "center", borderRadius: 19, opacity: pressed ? 0.7 : 1 })}
+      faceStyle={({ pressed }) => ({
+        height: 38,
+        minWidth: 38,
+        paddingHorizontal: withText ? 10 : 0,
+        flexDirection: "row",
+        gap: 4,
+        alignItems: "center",
+        justifyContent: "center",
+        borderRadius: 19,
+        opacity: pressed ? 0.7 : 1,
+      })}
     >
       <Icon name={icon} size={21} tone="fg" />
+      {/* かんたん表示のときは、歯車が何かわかるよう名前も出す */}
+      {withText ? (
+        <Txt className="text-[13px]" numberOfLines={1} maxFontSizeMultiplier={1.2}>
+          {label}
+        </Txt>
+      ) : null}
     </Squish>
   );
 }

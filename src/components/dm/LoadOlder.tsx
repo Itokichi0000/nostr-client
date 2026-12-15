@@ -7,6 +7,7 @@ import { useCanSign } from "@/nostr/account";
 import { Alert } from "@/lib/alert";
 import { loadOlderDms, rereadAllDms, useDmStore } from "@/nostr/dm/store";
 import { t } from "@/i18n";
+import { useSimpleMode } from "@/lib/simpleMode";
 
 export function LoadOlderDms({ compact = false }: { compact?: boolean }) {
   const { colors } = useTheme();
@@ -17,7 +18,10 @@ export function LoadOlderDms({ compact = false }: { compact?: boolean }) {
   if (!canSign || !ready) return null;
   const showOlder = hasAny && older !== "done";
   // 会話の中（compact）は「もっと前」だけ。一覧では、会話が 1 つもなくても「最初から読み直す」を出す
+  // かんたん表示で会話が 1 つもないあいだは、取り戻しの入り口を出さない（はじめての人には関係がない）
+  const simple = useSimpleMode();
   if (!showOlder && compact) return null;
+  if (!showOlder && simple && !hasAny) return null;
   return (
     <View
       className={`items-center ${compact ? "pb-[6px] pt-[2px]" : "py-[14px]"}`}

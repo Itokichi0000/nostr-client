@@ -500,6 +500,7 @@ export default function ProfileEditScreen() {
                       placeholder="name@wallet.example"
                       keyboardType="email-address"
                       status={lnStatus}
+                      hint={t("入れると Zap（ビットコインの投げ銭）を受け取れます。ウォレットのアプリに書いてあります")}
                     />
                   </Card>
 

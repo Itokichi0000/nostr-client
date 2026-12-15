@@ -1,3 +1,4 @@
+import { useSimpleMode } from "@/lib/simpleMode";
 import { countRender } from "@/nostr/diagnostics";
 import { useFollows, useProfileValue, useUserProfilesStore } from "@nostr-dev-kit/react";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
@@ -315,6 +316,7 @@ function SuggestedRecipient({ pubkey }: { pubkey: string }) {
 export default function DmListScreen() {
   countRender("DmListScreen");
   const canSign = useCanSign();
+  const simple = useSimpleMode();
   // 一覧に要るものだけを見る（相手の DM 用リレー・開いている会話などが変わるたびに描き直さない）
   const state = useDmStore(
     useShallow((s) => ({ ready: s.ready, owner: s.owner, byPeer: s.byPeer, lastRead: s.lastRead, pending: s.pending, failed: s.failed })),
@@ -457,6 +459,8 @@ export default function DmListScreen() {
         right={
           canSign ? (
             <View className="flex-row items-center gap-[2px]">
+              {/* かんたん表示では、スター（あとで見返す印）の入り口は出さない（メッセージの長押しから付けられる） */}
+              {simple ? null : (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t("スター付きのメッセージ")}
@@ -466,6 +470,7 @@ export default function DmListScreen() {
               >
                 <Icon name="star" size={21} tone="accent" />
               </Pressable>
+              )}
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t("新しいメッセージ")}
@@ -489,7 +494,7 @@ export default function DmListScreen() {
               ? t("読み取り専用のログインです")
               : state.pending > 0
                 ? t("メッセージを読み込み中（{n}件）", { n: state.pending })
-                : t("暗号化済み。本文はこの端末でだけ読めます")}
+                : t("暗号化されていて、あなたと相手にしか読めません")}
           </Txt>
         </View>
         {canSign && state.failed > 0 ? (
@@ -700,7 +705,7 @@ export default function DmListScreen() {
                     ) : (
                       <EmptyState
                         title={t("メッセージはまだありません")}
-                        body={t("相手を名前・npub で選んで始められます。メッセージは暗号化され、相手にしか読めません")}
+                        body={t("相手を名前で選んで始められます。メッセージは暗号化され、相手にしか読めません")}
                         action={composing ? undefined : { label: t("メッセージを書く"), icon: "edit", onPress: () => setComposing(true) }}
                       />
                     )}
