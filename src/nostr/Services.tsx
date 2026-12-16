@@ -37,6 +37,7 @@ import { keepLiveFresh } from "./live";
 import { useOnlineHeartbeat } from "./presence";
 import { stopStatuses, watchStatuses } from "./status";
 import { verified } from "./sigQueue";
+import { startWatchSync } from "./watch/watchSync";
 import { applyRelays } from "./userRelays";
 import { useTorStore } from "./tor";
 import { startTorRelayWatch } from "./tor/relays";
@@ -122,6 +123,9 @@ export function Services() {
     startAlerts(me);
     return () => stopAlerts();
   }, [me]);
+
+  // Apple Watch に通知の一覧を渡し、ウォッチからの返信・リアクションを済ませる（iPhone だけ。docs/watch-app.md）
+  useEffect(() => (me ? startWatchSync(me) : undefined), [me]);
 
   // キーワード通知：言葉が変わったら購読し直す（startAlerts の中でも始まる）
   const alertWords = usePrefs((s) => s.alertWords);

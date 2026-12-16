@@ -1,0 +1,7 @@
+{
+  "name": "noroshi-watch",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Noroshi の Apple Watch とのやり取り（iPhone だけ）。WatchConnectivity で通知の一覧を渡し、返信・リアクションの頼みを受け取る",
+  "license": "MIT"
+}

@@ -34,6 +34,7 @@ import kemuriView from "./kemuriView";
 import kemuriCreate from "./kemuriCreate";
 import kemuriHighlights from "./kemuriHighlights";
 import tor from "./tor";
+import watch from "./watch";
 import beginner from "./beginner";
 
 export const EN_PARTS: Record<string, Dict> = {
@@ -69,6 +70,7 @@ export const EN_PARTS: Record<string, Dict> = {
   kemuriCreate,
   kemuriHighlights,
   tor,
+  watch,
   beginner,
 };
 

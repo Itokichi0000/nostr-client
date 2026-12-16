@@ -644,6 +644,11 @@ export function setAlertFollows(follows: Set<string>) {
   followSnapshot = follows;
 }
 
+/** いまの設定で、出さない通知を決める（画面の外で使う。Apple Watch に渡す一覧など） */
+export function currentAlertSilencer(): AlertSilencer {
+  return silencer();
+}
+
 function silencer(): AlertSilencer {
   const p = usePrefs.getState();
   const sp = useShieldPrefs.getState();
