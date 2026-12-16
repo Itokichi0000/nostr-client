@@ -20,7 +20,7 @@
       "supportsTablet": false,
       "bundleIdentifier": "com.itokichi.noroshi",
       "config": {
-        "usesNonExemptEncryption": false
+        "usesNonExemptEncryption": true
       },
       "infoPlist": {
         "NSFaceIDUsageDescription": "署名のときに Face ID で本人確認をして、Keychain に保存した秘密鍵を使います",

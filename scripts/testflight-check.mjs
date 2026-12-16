@@ -51,8 +51,8 @@ if (config) {
   if (config.extra?.eas?.projectId) ok("EAS のプロジェクトにつながっている");
   else ng("EAS のプロジェクト ID がない", "npx eas-cli@latest init");
   // ios.config は公開の設定（expo config --type public）には出てこないので、app.json から読む
-  if (readJson("app.json").expo?.ios?.config?.usesNonExemptEncryption === false) ok("暗号化の申告：標準の暗号だけ（ITSAppUsesNonExemptEncryption = NO）");
-  else warn("暗号化の申告（ios.config.usesNonExemptEncryption）がない", "TestFlight に送るたびに、App Store Connect で暗号化の質問に答えることになる");
+  if (readJson("app.json").expo?.ios?.config?.usesNonExemptEncryption === true) ok("暗号化の申告：OS の外の標準の暗号を使う（ITSAppUsesNonExemptEncryption = YES。フランスは配信しない）");
+  else warn("暗号化の申告（ios.config.usesNonExemptEncryption）が true でない", "Tor の OpenSSL・DM の暗号など OS の外の暗号を使っているので true にする（docs/app-store.md の 4）");
   if (config.ios?.supportsTablet) warn("iPad にも対応する設定です", "iPad のスクリーンショットも求められる");
 }
 
@@ -204,7 +204,7 @@ if (quick) {
       if (has(key)) ok(`${what}の説明文（${key}）`);
       else ng(`${what}の説明文（${key}）がない`, "app.json の infoPlist か、app.config.js の UNUSED_PURPOSES に足す");
     }
-    if (/<key>ITSAppUsesNonExemptEncryption<\/key>\s*<false\/>/.test(plist)) ok("Info.plist の暗号化の申告");
+    if (/<key>ITSAppUsesNonExemptEncryption<\/key>\s*<true\/>/.test(plist)) ok("Info.plist の暗号化の申告");
     if (/<key>NSAllowsArbitraryLoads<\/key>\s*<true\/>/.test(plist)) warn("http の通信をすべて許している（NSAllowsArbitraryLoads）");
     const manifest = path.join(dir, app, "PrivacyInfo.xcprivacy");
     const privacy = fs.existsSync(manifest) ? fs.readFileSync(manifest, "utf8") : "";

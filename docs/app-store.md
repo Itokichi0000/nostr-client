@@ -9,7 +9,7 @@ TestFlight の外部テスト（ベータ審査）は通っています。ここ
 | | やること | どこで |
 | --- | --- | --- |
 | 1 | 出すビルドを決める（Tor を入れたビルドは、実機で Tor をオン・オフして落ちないかを見てから） | TestFlight |
-| 2 | 【決める】暗号の輸出の申告（下の 4。Tor を入れたので、前の答えのままではおそらく正しくない） | `app.json` と App Store Connect |
+| 2 | 暗号の輸出の申告（下の 4。2026-12-16 に決めた：申告する・フランスは外す）。フランスの配信をオフにし、ビルドごとの質問に答える | App Store Connect |
 | 3 | 【決める】版の番号。いまは `0.2.0`（2026-12-11 に Zapstore に合わせて上げた）。App Store では `1.0.0` から始めるのがふつう（`app.json` の `version`。変えると新しいビルドになる） | `app.json` |
 | 4 | プライバシーポリシーと利用規約の URL が開けるか（`https://<Vercel の URL>/privacy.html`・`/terms.html`） | ブラウザ |
 | 5 | スクリーンショット（下の 2） | App Store Connect |
@@ -160,23 +160,28 @@ App Store での最初の版です。
 
 人が書いたものに大人向けのものが混ざりうるので、**18+**（前の 17+ にあたる）になると考えておく。【決める】答えたあとに出る年齢で出す。
 
-## 4. 暗号の輸出の申告【決める】
+## 4. 暗号の輸出の申告（2026-12-16 に決めた）
 
-いま `app.json` は `ios.config.usesNonExemptEncryption: false`（「申告の要る暗号を使っていない」）で、ビルドごとの質問を自動で答えています。
-Apple の案内では、**OS が用意した暗号（URLSession の HTTPS など）だけ**なら申告は要りません。一方で、**OS の外の標準の暗号**を使うアプリは、フランスで配るときにフランスの暗号の申告書が要ります。
+決めたこと（本人）：**申告する・フランスは外す**。`app.json` は `ios.config.usesNonExemptEncryption: true`（Info.plist の `ITSAppUsesNonExemptEncryption = YES`）。
 
-Noroshi は次を OS の外で行っています：
+わけ：Noroshi は OS の外で暗号を使っている。どれも標準の方式。
 
-- Tor（tor 0.4.9.17 と、その中の OpenSSL。今回入れた）
-- DM・グループチャットの暗号（NIP-44 の ChaCha20・AES-GCM、MLS。JavaScript のライブラリ）
+- Tor（tor 0.4.9.17 と、static でリンクした OpenSSL 3.6.5）
+- DM・グループチャット・保存の暗号（AES-GCM、XChaCha20-Poly1305、scrypt、HKDF、X25519・Ed25519、HPKE、MLS、secp256k1。JavaScript のライブラリ）
 
-なので、`false` のままは正しくない可能性が高いです。選び方：
+App Store Connect での答え方：
 
-1. **おすすめ：フランスを外して出す**。「価格および配信状況」でフランスの配信をオフにする。`usesNonExemptEncryption` を `true` にして、ビルドごとの質問に「暗号を使う → 独自の暗号ではない → OS の外の標準の暗号を使う」と答える（フランスに出さなければ、書類は求められない）。`true` にすると、TestFlight に届いたビルドごとに App Store Connect で質問に答えるまで配られない（自動の配信が止まる）。毎回の手間を減らすには、一度書類を出して `ITSEncryptionExportComplianceCode` をもらう
-2. フランスでも出す：上に加えて、フランスの暗号の申告書（ANSSI）を出して、App Store Connect に書類を上げる
-3. いまのまま（`false`）：手間はないが、申告がまちがっているおそれがある
+1. 「価格および配信状況」で**フランスの配信をオフ**にする（フランスに出すときだけ、フランスの暗号の申告書が要る）
+2. ビルドごとの質問に「暗号を使う → 独自の暗号ではない → OS の外の標準の暗号を使う」と答える。標準の方式なので、米国の書類（CCATS）は出さない
+3. `true` にしたので、TestFlight に届いたビルドは、この質問に答えるまで配られない（内部テストの自動の配信も止まる）。毎回の手間をなくすには、書類を出して `ITSEncryptionExportComplianceCode` をもらい、`ios.infoPlist` に入れる
 
-`app.json` を変えるとネイティブの型が変わり、新しいビルドになります（審査に出すビルドの前に決める）。
+年ごとの報告（self-classification report）：米国が 2021 年に、ふつうの mass market の品目には要らなくした（Apple の案内には、まだ要るかもしれないと書いてある）。
+
+確かでないこと：Tor の CGO（Counter Galois Onion）は論文から作られた方式で、IETF などの規格ではない。中身は AES などの標準の部品なので標準の方式として答えているが、法律の判断ではない。
+
+参考：ほかの Nostr クライアント（Damus・Nos・Nostur・Clave）と Tor のアプリ Orbot は、どれも `false` にしている（2026-12-16 に GitHub で確かめた）。
+
+フランスでも出すときは、フランスの暗号の申告書（ANSSI）を出して App Store Connect に上げ、もらった番号を `ITSEncryptionExportComplianceCode` に入れる。
 
 参考：[輸出コンプライアンスの概要](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance)、[暗号の書類](https://developer.apple.com/help/app-store-connect/reference/export-compliance-documentation-for-encryption/)
 

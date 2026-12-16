@@ -3656,7 +3656,7 @@ DM：
 
 【要確認】：
 
-- 暗号の輸出の申告：Tor を入れたので、`usesNonExemptEncryption: false` のままでは正しくない可能性が高い。フランスを外して `true` にするか（おすすめ）、フランスの申告書を出すか、いまのままか（`docs/app-store.md` の 4）
+- 暗号の輸出の申告：2026-12-16 に本人が「申告する・フランスは外す」に決めた。`usesNonExemptEncryption: true`、App Store Connect ではフランスの配信をオフにし、ビルドごとに「OS の外の標準の暗号を使う」と答える（`docs/app-store.md` の 4）。`true` のあいだ、TestFlight に届いたビルドは質問に答えるまで配られない
 - 版の番号（いまは 0.1.0。App Store では 1.0.0 から始めるのがふつう）・年齢制限（18+ の見込み）・App のプライバシー（「収集していない」でよいか）
 
 ### 10-123. ソースの公開・Zapstore 版から Google を外した・Android の組み立て（2026-12-11、ブランチ `claude/oss-zapstore`）
