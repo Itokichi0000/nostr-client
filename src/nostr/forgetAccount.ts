@@ -8,6 +8,7 @@ import { clearRecordedErrors } from "@/lib/crashGuard";
 import { forgetDrafts, useDrafts } from "@/lib/drafts";
 import { forgetHashtags } from "@/lib/hashtagHistory";
 import { kv } from "@/lib/kv";
+import { forgetBeginnerTips } from "@/lib/beginnerTips";
 import { forgetMeetings } from "@/lib/meetings";
 import { forgetMentioned } from "@/lib/mentionHistory";
 import { forgetPersonNotes } from "@/lib/personNotes";
@@ -78,6 +79,8 @@ export async function forgetAccountData(pubkey: string): Promise<void> {
   // 共同投稿の返事（断った・承認したもの。nostr/collab.ts）
   forgetCollab(pubkey);
   forgetMeetings(pubkey);
+  // はじめての人への案内（閉じた・済ませた印。lib/beginnerTips.ts）
+  forgetBeginnerTips(pubkey);
   forgetReminders(pubkey);
   forgetPlazaRead(pubkey);
   // 端末内の統計（投稿数・もらった反応・連続投稿日数。lib/localStats.ts）

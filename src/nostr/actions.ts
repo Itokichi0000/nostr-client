@@ -446,7 +446,8 @@ export class NoContactsError extends Error {
  */
 export function setFollow(
   current: NDKEvent | undefined,
-  target: string,
+  /** 1 人か、まとめて（はじめての人のおすすめから選んだ人など。署名は 1 回） */
+  target: string | string[],
   follow: boolean,
   /** フォロー一覧がどこにもないとき、空から作る（NoContactsError のあと、本人が「作る」と答えたとき） */
   { startEmpty = false }: { startEmpty?: boolean } = {},
@@ -460,8 +461,9 @@ export function setFollow(
     if (!base && follow && startEmpty) base = new NDKEvent(ndk, { kind: NDKKind.Contacts, content: "", tags: [], created_at: 0 });
     if (!base && follow && fetched.answered) throw new NoContactsError();
     if (!base) throw new Error(t("フォロー一覧（kind 3）を取得できませんでした。通信を確かめて、もう一度お試しください"));
-    const tags: NDKTag[] = base.tags.filter((t) => !(t[0] === "p" && t[1] === target));
-    if (follow) tags.push(["p", target]);
+    const targets = new Set(Array.isArray(target) ? target : [target]);
+    const tags: NDKTag[] = base.tags.filter((t) => !(t[0] === "p" && targets.has(t[1])));
+    if (follow) for (const pk of targets) tags.push(["p", pk]);
     // 書き手を決めておく（取り直しのあいだにアカウントを切り替えたら、署名しない。signers.ts の signEvent）
     const next = new NDKEvent(ndk, { kind: NDKKind.Contacts, content: base.content, tags, pubkey: me });
     await signAndPublishReplaceable(next, (base.created_at ?? 0) + 1);
