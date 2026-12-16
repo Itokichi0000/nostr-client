@@ -3,6 +3,7 @@
 // Zap の花火・ブロックの流れ星（SkyShows）は、この見出しとけむりの上に重ねて上げる。
 // リレーの札の点：つながっていないあいだ（開いた直後のつないでいる途中も）は、ゆっくり明るさが変わる（待っていることがわかるように）。
 // つながった・切れたに替わったときは、点がぽんっと替わる（ぱっと色だけ替えない）
+import { useSimpleMode } from "@/lib/simpleMode";
 import { memo, type ReactNode, useEffect, useState } from "react";
 import { router } from "expo-router";
 import { Animated as RNAnimated, Easing as RNEasing, Platform, Pressable, View } from "react-native";
@@ -138,6 +139,9 @@ const RelayChip = memo(function RelayChip() {
         : tone === "leak"
           ? t("Tor を通らない接続があります。{base}", { base })
           : base;
+  // かんたん表示では、ふつうにつながっているあいだは札を出さない（つながらないとき・Tor のときだけ出す）
+  const simple = useSimpleMode();
+  if (simple && tone === "off" && lit > 0) return null;
   const bg = tone === "tor" ? TOR_BLUE_BG : tone === "leak" ? withAlpha(colors.hot, 0.16) : colors.chip;
   const fg = tone === "tor" ? TOR_BLUE : tone === "leak" ? colors.hot : undefined;
   return (

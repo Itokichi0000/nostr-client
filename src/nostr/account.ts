@@ -111,7 +111,7 @@ export const SIGNER_LABEL: Record<SignerMode, string> = {
     return isDesktop() ? t("Mac に保存（Touch ID）") : Platform.OS === "web" ? t("秘密鍵") : t("アプリ内保存（{bio}）", { bio: t(bioName) });
   },
   get extension() {
-    return t("ブラウザ拡張（NIP-07）");
+    return t("ブラウザの拡張機能");
   },
 };
 

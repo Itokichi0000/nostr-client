@@ -1,6 +1,6 @@
 # Apple Watch 版（v1）
 
-iPhone の Noroshi に届いた通知を Apple Watch で見て、短く返すためのアプリです。設計は Claude Doc「noroshi Apple Watch版 設計書（Claude Code向け）」、決めたことは `CLAUDE.md` の 10-124 章。
+iPhone の Noroshi に届いた通知を Apple Watch で見て、短く返すためのアプリです。設計は Claude Doc「noroshi Apple Watch版 設計書（Claude Code向け）」、決めたことは `CLAUDE.md` の 10-125 章。
 
 ## できること・しないこと
 

@@ -35,6 +35,7 @@ import kemuriCreate from "./kemuriCreate";
 import kemuriHighlights from "./kemuriHighlights";
 import tor from "./tor";
 import watch from "./watch";
+import beginner from "./beginner";
 
 export const EN_PARTS: Record<string, Dict> = {
   common,
@@ -70,6 +71,7 @@ export const EN_PARTS: Record<string, Dict> = {
   kemuriHighlights,
   tor,
   watch,
+  beginner,
 };
 
 export const EN: Dict = Object.assign({}, ...Object.values(EN_PARTS)) as Dict;

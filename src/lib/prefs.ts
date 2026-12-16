@@ -15,6 +15,9 @@ import type { LangPref } from "@/i18n";
 import { ZAPSTORE_BUILD } from "./zapstoreBuild";
 
 /** 広場（ホームのタブ）に集まる人：フォローの人・日本語のリレーの人 */
+/** かんたん表示：auto（フォロー 10 人まで）・on（いつも）・off（すべての機能を出す） */
+export type SimpleModePref = "auto" | "on" | "off";
+
 export type PlazaSource = "follow" | "japanese";
 
 /** 触覚の強さ（lib/feedback.ts） */
@@ -85,6 +88,9 @@ type Prefs = {
   /** 投稿したあと 5 秒だけ「取り消す」を出してから上げる（Gmail・X の送信の取り消し） */
   undoSend: boolean;
   setUndoSend: (on: boolean) => void;
+  /** かんたん表示：auto はフォローが 10 人になるまで、上級者向けの道具を隠す（lib/simpleMode.ts） */
+  simpleMode: SimpleModePref;
+  setSimpleMode: (m: SimpleModePref) => void;
   /** プッシュ通知の種類ごとのオン・オフ */
   notify: Record<NotifyType, boolean>;
   /** 最後に見ていたフィード（follow / topic / japanese / list:…） */
@@ -256,6 +262,8 @@ export const usePrefs = create<Prefs>()(
       setQuietHours: (quietHours) => set({ quietHours }),
       undoSend: true,
       setUndoSend: (undoSend) => set({ undoSend }),
+      simpleMode: "auto",
+      setSimpleMode: (simpleMode) => set({ simpleMode }),
       alertWords: [],
       addAlertWord: (word) =>
         set((s) => {
@@ -436,6 +444,7 @@ export const usePrefs = create<Prefs>()(
         if (p.appTone !== undefined && !["normal", "kansai", "bushi", "gyaru"].includes(p.appTone)) delete p.appTone;
         if (p.language !== undefined && !["auto", "ja", "en"].includes(p.language)) delete p.language;
         if (p.mascot !== undefined && typeof p.mascot !== "boolean") delete p.mascot;
+        if (p.simpleMode !== undefined && !["auto", "on", "off"].includes(p.simpleMode)) delete p.simpleMode;
         if (p.readReceipts !== undefined && typeof p.readReceipts !== "boolean") delete p.readReceipts;
         if (p.typingIndicator !== undefined && typeof p.typingIndicator !== "boolean") delete p.typingIndicator;
         if (p.showOnline !== undefined && typeof p.showOnline !== "boolean") delete p.showOnline;

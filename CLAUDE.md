@@ -3686,9 +3686,27 @@ DM：
 
 - **Zapstore 版はプライバシーを先に考える**（2026-12-11 本人の依頼「Zapstore はアンチ Google・プライバシーの界隈なので、そこを意識して」）。Expo の更新サーバーにつながない・使わない権限を外す・外のサービスに自動でつながる機能はオフで始める・Google 翻訳を開かない。一覧と確かめ方は `docs/zapstore.md` の「プライバシーのための Zapstore 版だけの違い」。Zapstore 版で新しく外へ自動でつながる機能を足すときは、オフで始めるか、`ZAPSTORE_BUILD`（`src/lib/zapstoreBuild.ts`）で分ける。Google のサービス・追跡の部品は足さない
 
+### 10-124. はじめての人が迷わないように（2026-12-15、ブランチ `claude/project-thread-1mkjzo`）
+
+本人の依頼「Nostr も知らない初心者の目で改善点を出して、必要なものを優先度順に実装して」。改善点の一覧は `/mnt/project-files/notes/beginner-ux-review.md`（30 件）。内容は HISTORY.md の「はじめての人が迷わないように」。ライブラリは足していない（EAS Update で届く）。
+
+- 案内の済んだ印は `src/lib/beginnerTips.ts`（`TipId`：hello・newAccount・keyNotBackedUp・zapIntro。アカウントごと・端末の中だけ。`forgetBeginnerTips`）。部品は `components/beginner/`（自己紹介のカード・鍵を控える札・おすすめの人）、`components/zap/ZapIntro.tsx`
+- かんたん表示は `prefs.simpleMode`（auto・on・off）と `lib/simpleMode.ts` の `useSimpleMode()`（auto はフォロー 10 人まで）。メニューの `menuItems.ts` の `advanced` は、かんたん表示のあいだ出さない。設定 → 見た目 の「かんたん表示」
+- フォローが 0 人のあいだ（作ったばかりのアカウントはすぐ）、ホームのおすすめ・ハイライトのタブは出さない
+- 送るボタンの表示は「投稿する」（読み上げの名前は「のろしを上げる」のまま）
+
+同じことを起こさないための決まり：
+
+- はじめての人向けの案内を足すときは `TipId` に足し、閉じたら `markTip` で覚える。何度も出さない
+- 初心者に要らない入り口を足すときは `advanced: true`（メニュー）か `useSimpleMode()` で隠す。消さない
+- 自動の確認の `open()` は `simpleMode: "off"`（前からの確認が全部の機能を見るため）。かんたん表示を確かめるときは `prefs: { simpleMode: "on" }`
+- フックは早く返す（return null）より前に呼ぶ（Lint の rules-of-hooks）
+
+【要確認】：iPhone で、自己紹介のカード・鍵の札・Zap の案内の見た目と、かんたん表示で足りない機能がないか。残りの改善点（一覧の 1・2・3・6・8・12・21〜24・28・29）は未実装
+
 ---
 
-### 10-124. Apple Watch 版（v1）（2026-12-16、ブランチ `feature/watch-app`）
+### 10-125. Apple Watch 版（v1）（2026-12-16、ブランチ `feature/watch-app`）
 
 本人の依頼「Apple watchに対応させましょうか。それを進めてください」「最後まで全部進めてください、細かい判断はあなたに一任します」。設計は Claude Doc「noroshi Apple Watch版 設計書（Claude Code向け）」。内容と実機での確かめ方は `docs/watch-app.md`。足したライブラリは `@bacons/apple-targets`（MIT、prebuild でウォッチのターゲットを作るため。CNG なので `ios/` を手で直せない）。
 
