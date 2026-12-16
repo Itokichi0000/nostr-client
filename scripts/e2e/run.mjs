@@ -644,7 +644,7 @@ async function open(u, { width = 390, height = 844, prefs, clock = false, locale
       // 投稿の見た目（theme/uiStyle.ts）：前からの確かめは、もちもち（カード・枠つきのボタン）で動かす。
       // はじめの値（シンプル）の確かめは、prefs に uiStyle を渡す（「投稿の見た目：…」）
       const design = { post: "design", actions: "design" };
-      if (!localStorage.getItem("sats-os-nostr.prefs")) localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: { undoSend: false, uiStyle: design, ...(p ?? {}) }, version: 1 }));
+      if (!localStorage.getItem("sats-os-nostr.prefs")) localStorage.setItem("sats-os-nostr.prefs", JSON.stringify({ state: { undoSend: false, simpleMode: "off", uiStyle: design, ...(p ?? {}) }, version: 1 }));
       // E2E_MARMOT_LOG=2：アプリの中の marmot-ts の記録も出す（E2E_CONSOLE=kind-445 と一緒に使う）
       if (p?.__marmotDebug) localStorage.setItem("debug", "marmot-ts:group-crypto");
       // 利用規約には同意したことにする（lib/terms.ts の TERMS_VERSION。同意の画面は「はじめて開くと」の確認で見る）
@@ -745,6 +745,14 @@ async function openFresh({ width = 390, height = 844, terms = true, locale = "ja
   if (process.env.E2E_CONSOLE) page.on("console", (m) => m.text().includes(process.env.E2E_CONSOLE) && log(`      [console] ${m.text()}`));
   await page.goto(BASE);
   return page;
+}
+
+/** ログイン画面の「Nostr のアカウントでログイン」を押して、ログインの方法を出す（アカウントの追加・拡張のあるときははじめから出ている） */
+async function openLoginMethods(page) {
+  const btn = page.getByRole("button", { name: "Nostr のアカウントでログイン", exact: true }).filter({ visible: true });
+  await until(async () => (await btn.count()) > 0 || (await visible(page, "読み取り専用")), "ログイン画面に「Nostr のアカウントでログイン」もログインの方法も出ない", 15_000);
+  if (await btn.count()) await btn.first().click();
+  await until(() => visible(page, "読み取り専用"), "「Nostr のアカウントでログイン」を押しても、ログインの方法が出ない");
 }
 
 /** ログイン画面（またはアカウントを追加）の「新しく作る」で作る。返すのは作った人の公開鍵 */
@@ -896,9 +904,12 @@ test("はじめて開くと、使い方のガイドを 1 枚ずつ見てから�
   await page.goBack();
   await until(() => visible(page, "はじめる前に"), "プライバシーポリシーから戻れない");
   await page.getByRole("button", { name: "同意して始める" }).click();
-  await until(() => visible(page, "読み取り専用"), "同意しても、ログインの方法が出ない");
+  // はじめての人には「アカウントを作る」と「Nostr のアカウントでログイン」の 2 つだけ。方法は押してから出す
+  await until(() => visible(page, "Nostr のアカウントでログイン"), "同意しても、ログインの入口が出ない");
+  if (await visible(page, "読み取り専用")) throw new Error("はじめから、ログインの方法が全部並んでいる（2 択になっていない）");
+  await openLoginMethods(page);
   await page.reload();
-  await until(() => visible(page, "読み取り専用"), "開き直すとログインの方法が出ない");
+  await until(() => visible(page, "Nostr のアカウントでログイン"), "開き直すとログインの入口が出ない");
   if (await visible(page, "はじめる前に")) throw new Error("開き直すと、もう一度同意を求める");
   if (await visible(page, "1 / 6")) throw new Error("開き直すと、もう一度ガイドが出る");
   // App Store Connect に入れる URL：アプリの中と同じ文の Web のページ（index.html に化けない）
@@ -940,6 +951,7 @@ test("読み取り専用は NIP-05（name@domain）でもログインできる�
   await page.route("https://nip05ro.e2e.example/.well-known/nostr.json**", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ names: { bob: me.pk } }) }),
   );
+  await openLoginMethods(page);
   await page.getByText("読み取り専用", { exact: true }).first().click();
   await page.getByLabel("npub または NIP-05").fill("bob@nip05ro.e2e.example");
   await page.getByRole("button", { name: "ログイン", exact: true }).click();
@@ -950,6 +962,7 @@ test("読み取り専用は NIP-05（name@domain）でもログインできる�
 test("npub だけでログインしたら、読み取り専用だと知らせる", async () => {
   const me = user("e2e-readonly");
   const page = await openFresh();
+  await openLoginMethods(page);
   await page.getByText("読み取り専用", { exact: true }).first().click();
   await page.getByLabel("npub または NIP-05").fill(nip19.npubEncode(me.pk));
   await page.getByRole("button", { name: "ログイン", exact: true }).click();
@@ -1158,6 +1171,7 @@ test("リモート署名（bunker://）：接続文字列でつなぎ、署名�
   const bunker = fakeBunker(me);
   await bunker.reconnect();
   const page = await openFresh();
+  await openLoginMethods(page);
   await page.getByText("リモート署名", { exact: true }).click();
   await page.getByLabel("bunker 接続文字列").fill(bunker.uri("s3cret"));
   await page.getByRole("button", { name: "接続", exact: true }).click();
@@ -1185,6 +1199,7 @@ test("リモート署名：署名アプリで断ると「拒否されました�
   const bunker = fakeBunker(me);
   await bunker.reconnect();
   const page = await openFresh();
+  await openLoginMethods(page);
   await page.getByText("リモート署名", { exact: true }).click();
   await page.getByLabel("bunker 接続文字列").fill(bunker.uri());
   await page.getByRole("button", { name: "接続", exact: true }).click();
@@ -1204,6 +1219,7 @@ test("リモート署名：署名アプリとのつながりが黙って切れ�
   const bunker = fakeBunker(me);
   await bunker.reconnect();
   const page = await openFresh();
+  await openLoginMethods(page);
   await page.getByText("リモート署名", { exact: true }).click();
   await page.getByLabel("bunker 接続文字列").fill(bunker.uri());
   await page.getByRole("button", { name: "接続", exact: true }).click();
@@ -1234,6 +1250,7 @@ test("リモート署名（nostrconnect://）：secret を返した署名アプ�
   const bunker = fakeBunker(me);
   await bunker.reconnect();
   const page = await openFresh();
+  await openLoginMethods(page);
   await page.getByText("リモート署名", { exact: true }).click();
   await page.getByRole("button", { name: "接続を作る" }).click();
   const uri = await page.getByText(/^nostrconnect:\/\//).filter({ visible: true }).first().textContent();
@@ -1380,6 +1397,7 @@ test("リモート署名：ログアウトしたあと、返事を待ってい�
   const bunker = fakeBunker(me);
   await bunker.reconnect();
   const page = await openFresh();
+  await openLoginMethods(page);
   await page.getByText("リモート署名", { exact: true }).click();
   await page.getByLabel("bunker 接続文字列").fill(bunker.uri());
   await page.getByRole("button", { name: "接続", exact: true }).click();
@@ -1423,6 +1441,7 @@ test("リモート署名（NIP-05）：nostr.json に書かれたリレーを確
       body: JSON.stringify({ names: { alice: bunker.pk }, nip46: { [bunker.pk]: ["ws://e2e-plain.example:7777", "javascript:alert(1)", RELAY] } }),
     }),
   );
+  await openLoginMethods(page);
   await page.getByText("リモート署名", { exact: true }).click();
   await page.getByLabel("bunker 接続文字列").fill("alice@nip05.e2e.example");
   await page.getByRole("button", { name: "接続", exact: true }).click();
@@ -1441,6 +1460,7 @@ test("リモート署名：署名アプリが別の鍵で署名したら、送�
   const bunker = fakeBunker(me, { signWith: generateSecretKey() });
   await bunker.reconnect();
   const page = await openFresh();
+  await openLoginMethods(page);
   await page.getByText("リモート署名", { exact: true }).click();
   await page.getByLabel("bunker 接続文字列").fill(bunker.uri());
   await page.getByRole("button", { name: "接続", exact: true }).click();
@@ -1726,6 +1746,7 @@ test("足あと：ほかの人のプロフィールを見ると、相手にだ�
   // 足あとを残すのは、署名の確認が出ないとき（秘密鍵でログイン）だけ。ページを開き直すと鍵が消えるので、画面の中で動く。
   // 足あとは、はじめはオフ（本人が選んだときだけ送る）なので、オンにして開く
   const page = await openFresh({ prefs: { leaveFootprints: true } });
+  await openLoginMethods(page);
   await page.getByText("秘密鍵を入れる").first().click();
   await page.getByLabel("nsec", { exact: true }).fill(nip19.nsecEncode(visitor.sk));
   await page.getByText("保存せずにログイン").first().click();
@@ -2587,6 +2608,7 @@ test("DM：会話を開いておけば、遠くて認証の要る相手の DM �
   await profile(peer);
   await dmRelays(peer, [SLOW_AUTH_RELAY]);
   const page = await openFresh();
+  await openLoginMethods(page);
   await page.getByText("秘密鍵を入れる").first().click();
   await page.getByLabel("nsec", { exact: true }).fill(nip19.nsecEncode(me.sk));
   await page.getByText("保存せずにログイン").first().click();
@@ -3541,6 +3563,7 @@ const dmRumorsTo = async (who) =>
     .filter((r) => r && r.kind === 14);
 /** 秘密鍵でログインする（既読・入力中を送るのは、署名の確認が出ないときだけ。ページを開き直すと鍵が消える） */
 async function loginWithNsec(page, u) {
+  await openLoginMethods(page);
   await page.getByText("秘密鍵を入れる").first().click();
   await page.getByLabel("nsec", { exact: true }).fill(nip19.nsecEncode(u.sk));
   await page.getByText("保存せずにログイン").first().click();
@@ -5386,6 +5409,7 @@ test("けむりを見る：見たことが上げた人にだけ届き「見た�
   const viewsTo = async () => (await query({ kinds: [1059], "#p": [owner.pk] })).filter((e) => e.tags.some((t) => t[0] === "k" && t[1] === "2772"));
   // 見たことを知らせるのは、署名の確認が出ないとき（秘密鍵でログイン）だけ。はじめはオフなので、オンにして開く
   const page = await openFresh({ prefs: { storyViews: true } });
+  await openLoginMethods(page);
   await page.getByText("秘密鍵を入れる").first().click();
   await page.getByLabel("nsec", { exact: true }).fill(nip19.nsecEncode(viewer.sk));
   await page.getByText("保存せずにログイン").first().click();
@@ -6744,6 +6768,7 @@ test("Amethyst・アカウントと安全：アカウントを消すと、全部
 
   // 読み取り専用のログインでは「アカウントを消す」を出さず、わけを出す
   const ro = await openFresh();
+  await openLoginMethods(ro);
   await ro.getByText("読み取り専用", { exact: true }).first().click();
   await ro.getByLabel("npub または NIP-05").fill(nip19.npubEncode(user("e2e-vanish-ro").pk));
   await ro.getByRole("button", { name: "ログイン", exact: true }).click();
@@ -6840,6 +6865,7 @@ test("Amethyst・アカウントと安全：新しく作ると 12 語の言葉�
   await page.context().close();
 
   const login = await openFresh();
+  await openLoginMethods(login);
   await login.getByText("秘密鍵を入れる", { exact: true }).first().click();
   await login.getByText("12 語の言葉（シード）で入れる").click();
   const field = login.getByLabel("12 語の言葉");
@@ -12277,6 +12303,7 @@ test("投稿の速さ（リモート署名）：署名アプリの返事が遅�
   const bunker = fakeBunker(me);
   await bunker.reconnect();
   const page = await openFresh();
+  await openLoginMethods(page);
   await page.getByText("リモート署名", { exact: true }).click();
   await page.getByLabel("bunker 接続文字列").fill(bunker.uri());
   await page.getByRole("button", { name: "接続", exact: true }).click();
@@ -12687,6 +12714,7 @@ test("読み取り専用のログインは、64 文字の 16 進数を受け付�
   const sk = generateSecretKey();
   const secretHex = bytesToHex(sk);
   const page = await openFresh();
+  await openLoginMethods(page);
   await page.getByText("読み取り専用", { exact: true }).first().click();
   await page.getByLabel("npub または NIP-05").fill(secretHex);
   await page.getByRole("button", { name: "ログイン", exact: true }).click();
@@ -13673,6 +13701,7 @@ test("足あと・「見ました」は、はじめはオフ：選んでいな�
   await publish(owner, { kind: 10050, content: "", tags: [["relay", RELAY]] });
   await note(owner, "足あとを残さない相手の投稿", 30);
   const page = await openFresh();
+  await openLoginMethods(page);
   await page.getByText("秘密鍵を入れる").first().click();
   await page.getByLabel("nsec", { exact: true }).fill(nip19.nsecEncode(visitor.sk));
   await page.getByText("保存せずにログイン").first().click();
@@ -18176,6 +18205,67 @@ test("写真の添付：設定のサーバーが断ったら（403。Tor の出�
   );
   const url = (ev.tags.find((t) => t[0] === "imeta") ?? []).find((v) => v.startsWith("url "))?.slice(4) ?? "";
   if (!url.startsWith(`${BASE}/blossom/`)) throw new Error(`一覧のサーバーに置いていない：${url}`);
+  return page;
+});
+
+test("はじめての人：鍵を「あとで控える」で始めると、ホームに自己紹介のカード、マイページに控える札が出る。フォロー 0 人のあいだ、おすすめ・ハイライトのタブは出さない", async () => {
+  const page = await openFresh();
+  await page.getByText("はじめての方：アカウントを作る").filter({ visible: true }).first().click();
+  await page.getByLabel("名前", { exact: true }).fill("あとで控える人");
+  await page.getByText("鍵を作る").click();
+  await page.getByLabel("鍵を暗号化するパスワード").fill("e2e-password-123");
+  await page.getByLabel("パスワードをもう一度").fill("e2e-password-123");
+  await page.getByRole("button", { name: /^あとで控える/ }).click();
+  await until(() => visible(page, "自己紹介をしてみよう"), "作ったばかりのホームに、自己紹介のカードが出ない", 15_000);
+  for (const tab of ["おすすめ", "ハイライト"]) {
+    if ((await page.getByRole("tab", { name: tab, exact: true }).filter({ visible: true }).count()) > 0) throw new Error(`フォロー 0 人なのに「${tab}」のタブがある`);
+  }
+  // 自己紹介のカードは閉じられる
+  await page.getByLabel("自己紹介のカードを閉じる").filter({ visible: true }).first().click();
+  await until(async () => !(await visible(page, "自己紹介をしてみよう")), "自己紹介のカードが閉じない");
+  await goInApp(page, "/profile");
+  await until(() => visible(page, "鍵をまだ控えていません"), "マイページに、控えていない印が出ない", 10_000);
+  await page.getByLabel("鍵をまだ控えていません。控える").filter({ visible: true }).first().click();
+  await until(() => visible(page, /秘密鍵を控える/), "控える札を押しても、アカウントの設定が開かない");
+  return page;
+});
+
+test("かんたん表示：オンのあいだ、メニューはよく使う機能だけ。さがすと奥の機能も出て、「すべて出す」で全部並ぶ。設定で切り替えられる", async () => {
+  const me = user("e2e-simple-me");
+  await profile(me);
+  const page = await open(me, { prefs: { simpleMode: "on" } });
+  await goInApp(page, "/me");
+  await until(() => visible(page, "ブックマーク"), "メニューにブックマークが出ない", 10_000);
+  if (await visible(page, "足あと")) throw new Error("かんたん表示なのに、メニューに足あとがある");
+  await page.getByLabel("すべての機能を出す").filter({ visible: true }).first().click();
+  await until(() => visible(page, "足あと"), "「すべて出す」を押しても、足あとが出ない");
+  // 設定：かんたん表示を「いつも」に戻すと、また絞る
+  await goInApp(page, "/settings?section=look");
+  await until(() => visible(page, "かんたん表示"), "設定にかんたん表示が出ない");
+  await page.getByRole("radio", { name: "かんたん表示：いつも" }).filter({ visible: true }).first().click();
+  await goInApp(page, "/me");
+  await until(async () => (await visible(page, "ブックマーク")) && !(await visible(page, "足あと")), "「いつも」にしても、メニューが絞られない");
+  return page;
+});
+
+test("はじめての人：ウォレットをつないでいない人が Zap の画面をはじめて開くと「Zap ってなに？」の案内が出て、閉じたら次から出ない", async () => {
+  const me = user("e2e-zapintro-me");
+  const friend = user("e2e-zapintro-friend");
+  await profile(me);
+  await lnProfile(friend, "friend@ln.example.com");
+  const post = await note(friend, "はじめての Zap", 60);
+  const page = await open(me);
+  await goInApp(page, `/zap?event=${post.id}`);
+  await until(() => visible(page, /ウォレットをつないでいません/), "Zap の画面が出ない", 15_000);
+  await until(() => visible(page, "Zap ってなに？"), "はじめての案内が出ない", 10_000);
+  if (!(await visible(page, /送ったお金は戻せません/))) throw new Error("戻せないことの注意がない");
+  await page.getByTestId("zap-intro").getByRole("button", { name: "わかった" }).click();
+  await until(async () => !(await visible(page, "Zap ってなに？")), "わかったを押しても案内が消えない", 5_000);
+  await goInApp(page, "/");
+  await goInApp(page, `/zap?event=${post.id}`);
+  await until(() => visible(page, /ウォレットをつないでいません/), "Zap の画面をもう一度開けない", 15_000);
+  await sleep(800);
+  if (await visible(page, "Zap ってなに？")) throw new Error("閉じた案内がまた出た");
   return page;
 });
 

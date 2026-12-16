@@ -1,5 +1,6 @@
 // ログイン画面の「新しく作る」。名前を決めて鍵を作り、nsec を控えてもらってから始める。
 // nsec は画面に出すだけで、ログ・AsyncStorage には入れない（iPhone は Keychain、Web はパスワードで暗号化して保存）
+import { markTip } from "@/lib/beginnerTips";
 import { copySecret, SECRET_CLEAR_SEC } from "@/lib/secretClipboard";
 import { useEffect, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
@@ -185,10 +186,12 @@ export function CreateAccount({
     }, 40);
   };
 
-  const start = () => {
+  // 「あとで控える」を出せるのは、鍵がこの端末に残るときだけ（保存しない Web 版で控えずに始めると、二度と入れなくなる）
+  const canLater = !withPassword || keep;
+  const start = (later = false) => {
     if (!key || busy) return;
     // 押せないボタンにすると、なぜ進まないのかがわからない。押したら足りないものを知らせる
-    if (!saved) {
+    if (!saved && !(later && canLater)) {
       return setProblem(
         key.words
           ? t("秘密鍵（nsec）か 12 語の言葉を控えたら、下の「…安全な場所に控えました」にチェックを入れてください")
@@ -209,6 +212,9 @@ export function CreateAccount({
         setStatus(t("ログインしています…"));
         // プロフィールは先に手元に入れ、リレーへは裏で送る（リレーが遅くても待たせない）
         showStarterProfile(signer.pubkey, profile);
+        // はじめての人への案内（自己紹介のカード）と、まだ控えていない印（マイページに札を出す）
+        markTip(signer.pubkey, "newAccount");
+        if (later && !saved) markTip(signer.pubkey, "keyNotBackedUp");
         await onCreated(signer);
         publishStarterEvents(nsec, profile).catch(() =>
           toast(t("プロフィールをリレーに届けられませんでした。マイページの「編集」から保存し直してください"), "error"),
@@ -276,9 +282,16 @@ export function CreateAccount({
       {/* 12 語でも控えられる（どちらか片方でよい）と上で案内しているので、チェックの文も合わせる */}
       <Check checked={saved} onChange={setSaved} label={key.words ? t("秘密鍵（nsec）か 12 語の言葉を、安全な場所に控えました") : t("nsec を安全な場所に控えました")} />
       <View className="flex-row flex-wrap gap-[6px]">
-        <Button label={busy ? t("作っています…") : t("このアカウントで始める")} variant="primary" disabled={busy} onPress={start} />
+        <Button label={busy ? t("作っています…") : t("このアカウントで始める")} variant="primary" disabled={busy} onPress={() => start()} />
         <Button label={t("作り直す")} disabled={busy} onPress={reset} />
       </View>
+      {canLater && !saved ? (
+        <Pressable accessibilityRole="button" disabled={busy} onPress={() => start(true)} hitSlop={8} style={{ alignSelf: "flex-start" }}>
+          <Txt tone="sub" className="text-[12.5px] underline">
+            {t("あとで控える（控えるまでマイページに印を出します）")}
+          </Txt>
+        </Pressable>
+      ) : null}
       {status && busy ? (
         <Txt tone="sub" className="text-[12px]" accessibilityLiveRegion="polite">
           {status}

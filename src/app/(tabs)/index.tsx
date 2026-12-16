@@ -1,3 +1,4 @@
+import { useTipDone } from "@/lib/beginnerTips";
 import { countRender } from "@/nostr/diagnostics";
 import { getReplyTag, NDKKind, type NDKEvent } from "@nostr-dev-kit/ndk";
 import { useFollows } from "@nostr-dev-kit/react";
@@ -30,6 +31,8 @@ import { PhotoGrid } from "@/components/home/PhotoGrid";
 import { HomeHeader } from "@/components/home/HomeHeader";
 import { useHomeDigest } from "@/components/home/homeDigest";
 import { SignerBanner } from "@/components/account/SignerBanner";
+import { StarterPeople } from "@/components/home/StarterPeople";
+import { HelloCard } from "@/components/beginner/BeginnerCards";
 import { ModeHost } from "@/components/modes/ModeHost";
 import { OnThisDayCard } from "@/components/scene2/OnThisDayCard";
 import { NoteList } from "@/components/NoteList";
@@ -211,6 +214,9 @@ const noReplies = (e: NDKEvent) => {
   return to.length === 0 || to.every((p) => p === e.pubkey);
 };
 
+/** フォローをもとに選ぶフィード（フォロー 0 人のあいだは出さない） */
+const FOLLOW_BASED_FEEDS = new Set(["foryou", "highlights"]);
+
 export default function FeedScreen() {
   countRender("FeedScreen");
   const me = useAccount((s) => s.pubkey);
@@ -230,7 +236,21 @@ export default function FeedScreen() {
   const savedHomeFeeds = usePrefs((s) => s.homeFeeds);
   // 英語の画面で、はじめの並びのままなら「日本語」の代わりに「English」を出す
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 言葉が変わったら並びも変わる（effectiveHomeFeeds が言葉を読む）
-  const homeFeeds = useMemo(() => effectiveHomeFeeds(savedHomeFeeds), [savedHomeFeeds, lang]);
+  const savedOrder = useMemo(() => effectiveHomeFeeds(savedHomeFeeds), [savedHomeFeeds, lang]);
+  // フォロー一覧が届くのを少し待つ。誰もフォローしていなければ自分の投稿だけを出す
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const id = setTimeout(() => setWaited(true), 6000);
+    return () => clearTimeout(id);
+  }, []);
+  // まだ誰もフォローしていないあいだは、フォローをもとにするタブ（おすすめ・ハイライト）は中身がないので出さない
+  // このアプリで作ったばかりのアカウント（印は作ったときに付く）は、フォロー一覧を待たずに決める
+  const createdHere = useTipDone(me, "newAccount") && !!me;
+  const noFollowYet = follows.size === 0 && (waited || createdHere || knownEmptyContacts(me));
+  const homeFeeds = useMemo(
+    () => (noFollowYet ? savedOrder.filter((id) => !FOLLOW_BASED_FEEDS.has(id)) : savedOrder),
+    [savedOrder, noFollowYet],
+  );
   const appRelays = usePrefs((s) => s.relays);
   const dvmChips = useDvmChips();
   // 深夜タイムライン（遊び機能 midnightTL）：オンのあいだは、並びに足していなくても選べる
@@ -245,12 +265,6 @@ export default function FeedScreen() {
       : savedFeed;
   const setFeed = useCallback((id: FeedId) => setSavedFeed(id), [setSavedFeed]);
 
-  // フォロー一覧が届くのを少し待つ。誰もフォローしていなければ自分の投稿だけを出す
-  const [waited, setWaited] = useState(false);
-  useEffect(() => {
-    const id = setTimeout(() => setWaited(true), 6000);
-    return () => clearTimeout(id);
-  }, []);
 
   const followAuthors = useMemo(() => {
     const set = new Set(follows);
@@ -466,17 +480,21 @@ export default function FeedScreen() {
     ),
     [],
   );
+  // まだ誰もフォローしていないとわかったら（読み込み待ちで出さない）、最近よく書いている人をまとめてフォローできるように
+  const starter = noFollowYet;
   const listHeader = useMemo(
     () =>
       feed === "follow" ? (
         <View>
           <SignerBanner />
+          {starter ? <StarterPeople /> : null}
+          <HelloCard />
           {/* 遊び機能（初期オン）：1 年前・2 年前…の今日の自分の投稿 */}
           <OnThisDayCard />
           <Campfires fires={fires} />
         </View>
       ) : undefined,
-    [feed, fires],
+    [feed, fires, starter],
   );
   const noFollows = follows.size === 0;
   // はじめての人（フォロー 0 人）は、まず日本語のタイムラインを眺めて、気になる人を見つけられるように（すぐ結果の出るほうを主のボタンに）。

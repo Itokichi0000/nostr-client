@@ -256,6 +256,7 @@ const home: Dict = {
   "設定の「キーワード通知」の言葉を含む投稿が上がると、ここに出ます": "Posts containing your keyword-alert words (in Settings) will show up here",
   "プロフィールの「⋯」→「投稿したら知らせる」にした人が投稿すると、ここに出ます": "Posts from people you set to “Notify me of posts” (profile “⋯” menu) will show up here",
   "いいね・返信・リポスト・Zap が届くと、ここに並びます": "Likes, replies, reposts and zaps will show up here",
+  "いいね・返信・リポスト・Zap が届くと、ここに並びます。まずは人をフォローしたり投稿したりすると、反応が届きやすくなります": "Likes, replies, reposts and zaps will show up here. Follow a few people or post something first to start getting reactions",
   "設定で言葉を足す": "Add words in Settings",
   "あとで知らせる投稿 {n} 件。次は {time}": (v) => `${plural(v.n, "reminder", "reminders")}. Next: ${v.time}`,
   "知らない人からの通知 {n} 件を見る": (v) => `Show ${plural(v.n, "notification", "notifications")} from strangers`,
@@ -291,7 +292,7 @@ const home: Dict = {
   "リクエストはありません": "No requests",
   "知らない人からの DM は、ここに分けて置きます": "DMs from strangers are kept here",
   "メッセージはまだありません": "No messages yet",
-  "相手を名前・npub で選んで始められます。メッセージは暗号化され、相手にしか読めません": "Pick someone by name or npub to start. Messages are encrypted so only they can read them",
+  "相手を名前で選んで始められます。メッセージは暗号化され、相手にしか読めません": "Pick someone by name to start. Messages are encrypted so only they can read them",
   "メッセージを書く": "Write a message",
   "読み取り専用のログインでは、暗号化されたメッセージを読み書きできません": "Read-only logins can't read or send encrypted messages",
   "、未読 {n}件": (v) => `, ${v.n} unread`,
@@ -518,7 +519,7 @@ const home: Dict = {
   "だれとでも・自分のほか {n} 人まで（グループ DM）": "With anyone · up to {n} others (group DM)",
   "White Noise など対応アプリの人と（Marmot）": "With people on White Noise and other supporting apps (Marmot)",
   "検索（名前・最後のメッセージ）": "Search (name or last message)",
-  "暗号化済み。本文はこの端末でだけ読めます": "Encrypted. Readable only on this device",
+  "暗号化されていて、あなたと相手にしか読めません": "Encrypted. Only you and the other person can read it",
 };
 
 void plural;

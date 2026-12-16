@@ -45,6 +45,7 @@ import { displayName, formatNumber, npubOf, pubkeyFromInput } from "@/lib/format
 import { legalText } from "@/lib/terms";
 import { openUrl } from "@/lib/openUrl";
 import { usePlayFlags } from "@/lib/play/flags";
+import { markTip } from "@/lib/beginnerTips";
 import { DEFAULT_LAYOUT, MAX_ALERT_WORDS, NOTIFY_TYPES, usePrefs, type NotifyType } from "@/lib/prefs";
 import { usePrivacyLock } from "@/lib/privacyLock";
 import { APP_TONES } from "@/lib/tone";
@@ -726,6 +727,8 @@ export default function SettingsScreen() {
         onPress: async () => {
           try {
             const nsec = await keySigner!.exportNsec(confirmUnverifiedExport);
+            // 見せたら「控えていない」の札は外す（控えるかどうかは本人に任せる）
+            if (me) markTip(me, "keyNotBackedUp", false);
             Alert.alert(t("秘密鍵（nsec）"), `${nsec}\n\n${t("誰にも見せないでください。")}`, [
               { text: t("閉じる"), style: "cancel" },
               {
@@ -841,6 +844,19 @@ export default function SettingsScreen() {
                     />
                   </Card>
                 ) : null}
+                {/* かんたん表示（lib/simpleMode.ts）：はじめのうちはメニュー・見出しの機能をしぼる */}
+                <Card title={t("かんたん表示")} footer={t("自動では、フォローが 10 人になるまでメニューの機能をしぼり、見出しの表示をすっきりさせます。")}>
+                  <ChoiceRow
+                    label={t("かんたん表示")}
+                    options={[
+                      { id: "auto", label: t("自動") },
+                      { id: "on", label: t("いつも") },
+                      { id: "off", label: t("使わない") },
+                    ]}
+                    value={prefs.simpleMode}
+                    onChange={(id) => prefs.setSimpleMode(id)}
+                  />
+                </Card>
                 {/* 画面の言葉（src/i18n）。端末に合わせる・日本語・English */}
                 <Card title={t("言語")} footer={t("端末の言葉が日本語なら日本語、それ以外なら英語で出します")}>
                   <ChoiceRow

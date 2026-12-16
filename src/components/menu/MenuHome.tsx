@@ -25,6 +25,9 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { mixColor } from "@/theme/themes";
 import { MENU_SECTIONS, type MenuItem, type MenuSection } from "./menuItems";
 import { usePlayCheck } from "@/lib/play/flags";
+import { usePrefs } from "@/lib/prefs";
+import { useSimpleMode } from "@/lib/simpleMode";
+import { Notice } from "@/components/RoundIconButton";
 
 /** 一覧の 1 行：まとまりの色のアイコン・名前・ひとことの説明・› */
 function Row({ item, section, locked, count, first }: { item: MenuItem; section: MenuSection; locked: boolean; count: number; first: boolean }) {
@@ -144,17 +147,20 @@ export function MenuHome({ pubkey }: { pubkey: string }) {
   // さがす：名前・ひとこと・説明（いまの言葉）に、打った文字が入っているものだけ
   const q = query.trim().toLowerCase();
   const playOn = usePlayCheck();
+  // かんたん表示（はじめのうち）：慣れてから使う機能は隠す。さがしたときは全部から探す
+  const simple = useSimpleMode();
+  const setSimpleMode = usePrefs((s) => s.setSimpleMode);
   const sections = useMemo(
     () =>
       MENU_SECTIONS.map((sec) => {
         // 遊び機能の画面は、その機能がオンのときだけ出す
-        const items = sec.items.filter((it) => !it.play || playOn(it.play));
+        const items = sec.items.filter((it) => (!it.play || playOn(it.play)) && (q || !simple || !it.advanced));
         return {
           ...sec,
           items: q ? items.filter((it) => [it.label, it.short ?? "", it.tag, it.desc].some((w) => t(w).toLowerCase().includes(q) || w.toLowerCase().includes(q))) : items,
         };
       }).filter((sec) => sec.items.length > 0),
-    [q, playOn],
+    [q, playOn, simple],
   );
   // いちばん下の札（ほかの場所からも開けるもの）。さがしているあいだは、名前・説明が合うものだけを出す
   const allPills: { icon: IconName; label: string; hint: string; onPress: () => void }[] = [
@@ -180,6 +186,20 @@ export function MenuHome({ pubkey }: { pubkey: string }) {
   return (
     <ScrollView ref={scrollRef} className="flex-1 bg-page" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingTop: 12, paddingBottom: 28, gap: 18 }}>
       <SignerBanner />
+      {simple && !q ? (
+        <Notice
+          icon="compass"
+          label={t("すべての機能を出す")}
+          onPress={() => setSimpleMode("off")}
+          right={
+            <Txt tone="accent" round className="text-[13px]">
+              {t("すべて出す")}
+            </Txt>
+          }
+        >
+          <Txt className="text-[13px] leading-[19px]">{t("はじめのうちは、よく使う機能だけを並べています（フォローが 10 人になると全部出ます）")}</Txt>
+        </Notice>
+      ) : null}
       <View className="mx-[16px] flex-row items-center gap-[8px]">
         <View className="flex-1">
           <TextField icon="search" surface="panel" value={query} onChangeText={setQuery} placeholder={t("機能をさがす")} accessibilityLabel={t("機能をさがす")} maxFontSizeMultiplier={1.3} returnKeyType="search" clearButtonMode="while-editing" onSubmitEditing={submit} />

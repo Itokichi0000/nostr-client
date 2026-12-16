@@ -685,14 +685,16 @@ export default function AlertsScreen() {
                               ? t("Zap を受け取ると、ここに出ます")
                               : filter === "reply"
                                 ? t("返信・メンション・引用が届くと、ここに出ます")
-                                : t("いいね・返信・リポスト・Zap が届くと、ここに並びます")
+                                : t("いいね・返信・リポスト・Zap が届くと、ここに並びます。まずは人をフォローしたり投稿したりすると、反応が届きやすくなります")
                     }
                     action={
                       filter === "keyword"
                         ? { label: t("設定で言葉を足す"), icon: "gear", onPress: () => router.push({ pathname: "/settings", params: { section: "keyword" } }) }
                         : followingOnly && filter !== "post" && filter !== "zap"
                           ? { label: t("全部出す"), icon: "users", onPress: toggleFollowingOnly }
-                          : undefined
+                          : filter === "all"
+                            ? { label: t("人をさがす"), icon: "search", onPress: () => router.push("/discover") }
+                            : undefined
                     }
                   />
                   )}

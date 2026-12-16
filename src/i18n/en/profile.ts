@@ -258,6 +258,7 @@ const profile: Dict = {
   "Web サイト": "Website",
   "https:// は付けなくてもかまいません": "No need to type https://",
   "本人確認と Zap の受け取り": "Verification & Zaps",
+  "入れると Zap（ビットコインの投げ銭）を受け取れます。ウォレットのアプリに書いてあります": "Add one to receive zaps (bitcoin tips). Your wallet app shows it",
   "本人確認のアドレス（NIP-05）": "Verified address (NIP-05)",
   "例：のろし": "e.g. Noroshi",
   "例：noroshi": "e.g. noroshi",
