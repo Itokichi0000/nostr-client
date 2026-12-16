@@ -111,7 +111,7 @@ export async function ensureStampUrl(stamp: Stamp, signer?: NDKSigner): Promise<
   let lastError: unknown;
   for (const s of servers) {
     try {
-      return remember((await uploadMedia({ uri: stamp.uri, mime: "image/png", base64: stamp.png }, s, undefined, signer)).url);
+      return remember((await uploadMedia({ uri: stamp.uri, mime: "image/png", base64: stamp.png }, s, undefined, signer, { fallback: false })).url);
     } catch (e) {
       lastError = e;
       // 署名できなかった（やめた・署名アプリが返事をしない）ときは、ほかのサーバーでも同じなのでやめる

@@ -360,9 +360,67 @@ export async function uploadMedia(
   server: string,
   crop?: { aspect: number; maxWidth: number },
   signer?: NDKSigner,
+  /** fallback: false で、ほかのサーバーを試さない（呼ぶ側が自分でサーバーを順に試すとき） */
+  opts?: { fallback?: boolean },
 ): Promise<UploadedMedia> {
   const p = await prepareMedia(media, crop);
-  return uploadBytes(p.bytes, p.mime, server, p.dims, undefined, signer);
+  return uploadWithFallback(p.bytes, p.mime, server, p.dims, p.hash, undefined, signer, opts?.fallback !== false);
+}
+
+/**
+ * 設定のサーバーに送り、受け取らなかったら（403・つながらない など）、自分の Blossom サーバーの一覧とよく使われるサーバーで試す。
+ * Tor を通すと、出口のアドレスを断るサーバーがある（2026-12-16 本人の報告：blossom.band が 403 Access denied）。
+ * 設定のサーバーへは、そのサーバーだけの認可で送る（ふだんは署名が 1 回で済む）。ほかのサーバーへは、受け取らなかったときだけ、
+ * 残りのサーバーをまとめた認可を 1 回だけ署名して使い回す。署名できなかった（やめた・署名アプリが返事をしない）ときは試さない
+ */
+async function uploadWithFallback(
+  bytes: Uint8Array,
+  mime: string,
+  preferred: string,
+  dims: { width?: number; height?: number },
+  hash: string,
+  firstSigned: { auth: string; hash: string } | undefined,
+  signer: NDKSigner | undefined,
+  fallback: boolean,
+): Promise<UploadedMedia> {
+  const first = stripTrailingSlashes(preferred);
+  let firstError: UploadServerError;
+  try {
+    return await uploadBytes(bytes, mime, first, dims, firstSigned, signer);
+  } catch (e) {
+    if (!fallback || !(e instanceof UploadServerError)) throw e;
+    firstError = e;
+  }
+  return uploadElsewhere(bytes, mime, first, dims, hash, signer, firstError);
+}
+
+/** 設定のサーバー（first）が受け取らなかったあと、ほかのサーバーで試す */
+async function uploadElsewhere(
+  bytes: Uint8Array,
+  mime: string,
+  first: string,
+  dims: { width?: number; height?: number },
+  hash: string,
+  signer: NDKSigner | undefined,
+  firstError: UploadServerError,
+): Promise<UploadedMedia> {
+  const listed = myBlossomServers().filter((s) => s !== first);
+  const others = [...listed, ...KNOWN_BLOSSOM_SERVERS.filter((s) => s !== first && !listed.includes(s))];
+  if (others.length === 0) throw firstError;
+  const auth = await signUploadAuth(hash, others, signer);
+  const reasons = [firstError.message];
+  for (const s of others) {
+    try {
+      return await uploadBytes(bytes, mime, s, dims, { auth, hash });
+    } catch (e) {
+      if (!(e instanceof UploadServerError)) throw e;
+      reasons.push(e.message);
+    }
+  }
+  throw new UploadServerError(
+    t("どのサーバーにも置けませんでした（設定 →「画像・動画のアップロード（Blossom）」で、ほかのサーバーを選べます）。{reasons}", { reasons: reasons.join(t("、")) }),
+    firstError.status,
+  );
 }
 
 /**
@@ -391,8 +449,11 @@ export function uploadMediaMany(list: PickedMedia[], server: string, signer?: ND
       try {
         return await uploadBytes(p.bytes, p.mime, server, p.dims, signed);
       } catch (e) {
-        if (!(e instanceof UploadServerError) || (e.status !== 401 && e.status !== 403)) throw e;
-        return uploadBytes(p.bytes, p.mime, server, p.dims, { auth: await signUploadAuth([p.hash], [server], signer), hash: p.hash });
+        if (!(e instanceof UploadServerError)) throw e;
+        // 401・403 は、まとめた認可を受け取らないサーバーのことがあるので、その写真だけの認可で送り直す。
+        // それでもだめなら（Tor の出口を断るサーバーなど）、ほかのサーバーで試す
+        if (e.status === 401 || e.status === 403) return uploadWithFallback(p.bytes, p.mime, server, p.dims, p.hash, undefined, signer, true);
+        return uploadElsewhere(p.bytes, p.mime, stripTrailingSlashes(server), p.dims, p.hash, signer, e);
       }
     })();
   });
