@@ -62,3 +62,6 @@ site/.nsite/*
 
 # ネイティブの部品の Gradle の中間ファイル（手元で Android を組み立てると出る）
 modules/*/android/build/
+
+# Apple Watch のターゲットの画像（prebuild のたびに @bacons/apple-targets が targets/*/expo-target.config.js から作る）
+targets/*/Assets.xcassets/

@@ -4,6 +4,7 @@
   "license": "MIT",
   "main": "index.ts",
   "dependencies": {
+    "@bacons/apple-targets": "^5.0.0",
     "@bacons/text-decoder": "^0.0.0",
     "@cashu/cashu-ts": "2.9.0",
     "@cashu/crypto": "0.3.4",

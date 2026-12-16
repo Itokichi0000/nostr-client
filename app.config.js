@@ -124,16 +124,21 @@ module.exports = ({ config }) => {
   const bundleIdentifier = process.env.IOS_BUNDLE_ID || config.ios?.bundleIdentifier;
   const androidPackage = process.env.ANDROID_PACKAGE || config.android?.package;
   const noGoogle = process.env.NOROSHI_NO_GOOGLE === "1";
+  // NOROSHI_NO_WATCH=1 のときは Apple Watch のアプリ（targets/watch・targets/watch-widget）を作らない。
+  // 無料の Apple ID（個人チーム）で App Group などの署名が通らないとき用（docs/watch-app.md）
+  const noWatch = process.env.NOROSHI_NO_WATCH === "1";
+  const basePlugins = (config.plugins ?? []).filter((p) => !(noWatch && (p === "@bacons/apple-targets" || (Array.isArray(p) && p[0] === "@bacons/apple-targets"))));
 
   return {
     ...config,
-    ios: { ...config.ios, bundleIdentifier },
+    // APPLE_TEAM_ID：Apple Watch のターゲット（@bacons/apple-targets）にも同じチームを入れる。なければ Xcode で選ぶ（docs/watch-app.md）
+    ios: { ...config.ios, bundleIdentifier, ...(process.env.APPLE_TEAM_ID ? { appleTeamId: process.env.APPLE_TEAM_ID } : {}) },
     android: { ...config.android, package: androidPackage },
     extra: { ...config.extra, buildId: buildId(), ...(noGoogle ? { noGoogle: true } : {}) },
     // Zapstore 版は Expo の更新サーバー（u.expo.dev）に問い合わせない。開くたびに第三者へ届く通信になり、
     // Zapstore が確かめた APK と違うコードをあとから届けられる形にもなるため（2026-12-11）。直しは APK を出し直して届ける
     ...(noGoogle ? { updates: { enabled: false, checkAutomatically: "NEVER" } } : {}),
     // withoutGoogle は先頭に置く（後ろのプラグインほど先に動くので、expo-notifications が足した FCM の meta-data を最後に消せる）
-    plugins: [...(noGoogle ? [withoutGoogle] : []), withUnusedPurposes, ...(config.plugins ?? []), withSceneDelegate, withNfcMeetIntent, withAndroidCompileSdk, withTorFramework, ...(pushEnabled ? [] : [withoutPush])],
+    plugins: [...(noGoogle ? [withoutGoogle] : []), withUnusedPurposes, ...basePlugins, withSceneDelegate, withNfcMeetIntent, withAndroidCompileSdk, withTorFramework, ...(pushEnabled ? [] : [withoutPush])],
   };
 };

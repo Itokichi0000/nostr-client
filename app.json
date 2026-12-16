@@ -131,7 +131,8 @@
           "nfcPermission": "名刺の交換のために、NFC のカード・シールを読み書きします",
           "includeNdefEntitlement": false
         }
-      ]
+      ],
+      "@bacons/apple-targets"
     ],
     "experiments": {
       "typedRoutes": false

@@ -3688,6 +3688,30 @@ DM：
 
 ---
 
+### 10-124. Apple Watch 版（v1）（2026-12-16、ブランチ `feature/watch-app`）
+
+本人の依頼「Apple watchに対応させましょうか。それを進めてください」「最後まで全部進めてください、細かい判断はあなたに一任します」。設計は Claude Doc「noroshi Apple Watch版 設計書（Claude Code向け）」。内容と実機での確かめ方は `docs/watch-app.md`。足したライブラリは `@bacons/apple-targets`（MIT、prebuild でウォッチのターゲットを作るため。CNG なので `ios/` を手で直せない）。
+
+- ウォッチは一覧を見て短く返すだけ。リレーにはつながない（WebSocket が使えない）。iPhone の Noroshi が WatchConnectivity で一覧を渡し、頼みを受けて署名して送る
+- 頼みは iPhone の Noroshi が前に出ているときだけ済ませる。閉じているあいだはネイティブの部品が預かる（設計書は裏で送る形だったが、Face ID の鍵は裏で閉じ、NIP-46 は裏で答えを待てないため）
+- 設計書の Swift パッケージ（NoroshiShared）は作らず、形は `src/nostr/watch/watchSpec.ts`（テストあり）と `targets/watch/Models.swift` の 2 つに書いた。ウォッチとコンプリケーションは App Group で未読の数だけを分け合う
+- 既読は通知タブの `lastSeen` をそのまま使う（ウォッチで開いても既読にしない）
+- 返信できるのはメンション・返信・引用だけ（リアクション・Zap・リポストは自分の投稿への反応なので返す先がない）
+
+同じ不具合を作らないための決まり：
+
+- ウォッチに秘密鍵・接続文字列を渡さない。渡すものは `buildPayload` の形だけ。形を変えたら `WATCH_VERSION` を上げ、JS と Swift を両方直す
+- ウォッチからの頼みは `parseRequest` を通し、ウォッチに渡した一覧にある投稿だけに返す
+- Tor がオンのときは外の URL（アイコン）をウォッチに渡さない
+- 署名・送信はいつもの `publishNote`・`reactTo` を使う（assertNoSecret・NIP-10 のタグをそのまま通す）
+
+【要確認】：
+
+- Mac でのビルドと実機（iPhone ＋ Apple Watch）での確かめはまだ（Linux では Swift を組み立てられない。prebuild でターゲットができることだけ確かめた）
+- 無料の Apple ID（個人チーム）で App Group の署名が通るか。通らなければ `NOROSHI_NO_WATCH=1` で今までどおり作れる
+- EAS の `autoIncrement`（appVersionSource: remote）で、ウォッチのアプリの build 番号が iPhone と同じになるか（違うと App Store Connect が受け付けない）。はじめての TestFlight で確かめる
+- 決まった言葉の設定・ウォッチの画面の英語は v2
+
 ## 付録A 画面の見本（HTML）
 
 > 2026-10-20 のデザインの作り直し（10-3 章）で、この見本は使わなくなった。経緯として残している。

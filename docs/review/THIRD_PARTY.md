@@ -39,6 +39,7 @@ Noroshi 自体のライセンスは MIT（`LICENSE`）です。使っている�
 | [Electron](https://github.com/electron/electron)（`desktop/`） | Mac アプリの入れ物（Web 版を包む。鍵の保存は safeStorage でキーチェーンを使う） | MIT |
 | [electron-builder](https://github.com/electron-userland/electron-builder)（`desktop/`、作るときだけ） | `Noroshi.app` と `.dmg` を作る | MIT |
 | [Tor](https://www.torproject.org/)（tor expert bundle。`desktop/fetch-tor.mjs` が取ってきて Mac アプリに同梱。リポジトリには入れない） | Mac アプリの通信を Tor に通す（設定でオンにしたときだけ。10-120 章） | BSD-3-Clause（同梱の libevent・OpenSSL などのライセンスは、アプリの中の `LICENSE-tor.txt`） |
+| [@bacons/apple-targets](https://github.com/EvanBacon/expo-apple-targets)（作るときだけ） | Apple Watch のアプリと文字盤のコンプリケーションを、prebuild のときに Xcode のターゲットとして作る（10-124 章・`docs/watch-app.md`） | MIT |
 
 ## アイコン・書体
 
