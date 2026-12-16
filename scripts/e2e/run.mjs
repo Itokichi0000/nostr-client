@@ -133,6 +133,12 @@ function serve() {
       res.end("down");
       return;
     }
+    // 断る Blossom サーバーのまね（Tor の出口を断るサーバー。2026-12-16 本人の報告：blossom.band が 403 Access denied）
+    if (pathname === "/blossom-deny/upload") {
+      res.writeHead(403, { "content-type": "text/plain", "access-control-allow-origin": "*", "x-reason": "Access denied" });
+      res.end("Access denied");
+      return;
+    }
     if (pathname.startsWith("/blossom/") && req.method === "GET") {
       const blob = blobs.get(pathname.slice("/blossom/".length).replace(/\..*$/, ""));
       res.writeHead(blob ? 200 : 404, { "content-type": "application/octet-stream" });
@@ -18145,6 +18151,31 @@ test("Tor：ブラウザの Web 版では使えないこと（Tor Browser で開
   await until(() => visible(page, "Tor"), "リレーのくわしい設定に Tor が出ない");
   await page.goto(`${BASE}/settings?section=tor`);
   await until(() => visible(page, /Tor Browser で Noroshi を開く/), "Web 版で使えないわけが出ない");
+  return page;
+});
+
+test("写真の添付：設定のサーバーが断ったら（403。Tor の出口を断るサーバー）、自分の Blossom サーバーの一覧で置いて投稿できる", async () => {
+  const me = user("e2e-attach-deny-me");
+  await publish(me, { kind: 10063, created_at: now() - 300, content: "", tags: [["server", `${BASE}/blossom`]] });
+  const page = await open(me, { prefs: { mediaServer: `${BASE}/blossom-deny` } });
+  await page.goto(`${BASE}/compose`);
+  await page.locator("textarea").first().fill("断られても置ける写真");
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByLabel("画像・動画を添付").click()]);
+  await chooser.setFiles(path.join(ROOT, "assets/icon/icon-512.png"));
+  await until(async () => (await page.getByLabel("添付 1 に説明を付ける").count()) > 0, "選んだ写真が下に並ばない");
+  await until(async () => (await page.getByLabel(/^添付 1（置いています）/).count()) === 0, "写真を置き終わらない", 20_000);
+  await page.getByRole("button", { name: "のろしを上げる", exact: true }).last().click();
+  let ev;
+  await until(
+    async () => {
+      ev = (await query({ kinds: [1], authors: [me.pk] })).find((e) => e.content.startsWith("断られても置ける写真"));
+      return !!ev;
+    },
+    "設定のサーバーが断ったとき、ほかのサーバーに置いて投稿できない",
+    20_000,
+  );
+  const url = (ev.tags.find((t) => t[0] === "imeta") ?? []).find((v) => v.startsWith("url "))?.slice(4) ?? "";
+  if (!url.startsWith(`${BASE}/blossom/`)) throw new Error(`一覧のサーバーに置いていない：${url}`);
   return page;
 });
 
